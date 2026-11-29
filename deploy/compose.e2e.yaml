@@ -14,7 +14,7 @@ services:
 
   # Runtime Profileの登録（seed）が、Sandboxのイメージを確かめるために読む
   registry:
-    image: registry:3@sha256:be9a7062dd7e3316e5c0368e42740dc991a9ceb5d382317675a8738db0112af0
+    image: registry:3@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
     ports: ['127.0.0.1:5001:5000']
     networks: [backend, egress]
 

@@ -70,6 +70,7 @@ INSTALLED_APPS = [
     "task",
     "delivery",
     "plugin",
+    "audit",
     "devtools",
 ]
 
@@ -230,6 +231,7 @@ SPECTACULAR_SETTINGS = {
     ],
     # choicesのenumの名前を固定する（項目名から付けると、別のアプリの kind 等と衝突する）
     "ENUM_NAME_OVERRIDES": {
+        "AuditLogActionEnum": "audit.serializers.ACTION_CHOICES",
         "ProviderKindEnum": "llm.models.ProviderKind",
         "RunStatusEnum": "run.models.RunStatus",
         "RunEndReasonEnum": "run.models.RunEndReason",

@@ -30,6 +30,7 @@ export const ManagePagePermissions = {
   PLATFORM_SETTINGS: [PermissionCode.VIEW_PLATFORM_SETTINGS, PermissionCode.CHANGE_PLATFORM_SETTINGS],
   PYTHON_PACKAGE: [PermissionCode.VIEW_PYTHON_PACKAGE, PermissionCode.CHANGE_PYTHON_PACKAGE],
   PLUGIN: [PermissionCode.VIEW_PLUGIN, PermissionCode.CHANGE_PLUGIN],
+  AUDIT_LOG: [PermissionCode.VIEW_LOG_ENTRY],
 } satisfies Record<string, PermissionCode[]>
 
 const isGroup = (item: ManageMenuItem): item is ManageMenuGroup => 'children' in item && Array.isArray(item.children)
@@ -161,6 +162,12 @@ export const useManageMenu = () => {
       icon: 'i-lucide-puzzle',
       to: '/manage/plugins',
       permission: ManagePagePermissions.PLUGIN,
+    },
+    {
+      label: $i18n.t('監査ログ'),
+      icon: 'i-lucide-scroll-text',
+      to: '/manage/audit_logs',
+      permission: ManagePagePermissions.AUDIT_LOG,
     },
     {
       label: $i18n.t('基盤の設定'),

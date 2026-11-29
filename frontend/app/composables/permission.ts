@@ -45,6 +45,8 @@ export const PermissionCode = {
   ADD_CONNECTOR: 'connector.add_connector',
   CHANGE_CONNECTOR: 'connector.change_connector',
   DELETE_CONNECTOR: 'connector.delete_connector',
+  // 監査ログ（見るだけ。design.md §8）
+  VIEW_LOG_ENTRY: 'auditlog.view_logentry',
   // 入口の一覧と出口（連携の管理者。authorization.md §5.5）
   VIEW_TRIGGER_BINDING: 'task.view_triggerbinding',
   VIEW_DESTINATION: 'delivery.view_destination',

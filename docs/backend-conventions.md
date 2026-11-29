@@ -127,6 +127,7 @@ design.md §5.1の永続オブジェクトを、次の単位で分ける。実�
 | `connector` | DatabaseConnection（社内DBの接続先と資格情報）、Connector（1つの接続の上の範囲。範囲（個人・部門・全社・システム）と部門を持つ）、ConnectorVersion（境界の版）、操作のAdapter（社内DB、SharePoint、Google Drive、MCP。design.md §4.9） |
 | `stream` | SSEのストリームview、イベントのSerializer（realtime.md） |
 | `harness` | Modelなし。Runner（実行のループ）、Tool、RunEventからの文脈の組立、圧縮、Sandboxの操作（harness.md §3） |
+| `audit` | Modelなし。監査ログ（django-auditlogのLogEntry）を見る管理画面のAPI（design.md §8） |
 | `devtools` | Modelなし。開発の確認用の管理コマンド（確認用のデータ、偽のLLM、ログイン済みのセッション。`DEBUG` のときだけ動く。development.md §6） |
 
 ---

@@ -453,6 +453,15 @@ const createAPI = () => {
             params,
           }),
       }),
+      // 監査ログ（見るだけ。所属・持ち主で絞らず全件。design.md §8）
+      auditLogs: () => ({
+        list: (params?: AuditLogListParams) =>
+          http.get<Paginated<AuditLog>, Paginated<AuditLog>>('v1/audit_logs/', { params }),
+        // 絞り込みの選択肢：対象の種類（auditlogに登録したModel）と操作した人（無効にしたユーザーも含む）
+        contentTypes: () => http.get<AuditLogContentType[], AuditLogContentType[]>('v1/audit_logs/content_types/'),
+        actors: (params?: ListParams & { search?: string }) =>
+          http.get<Paginated<MinimumUser>, Paginated<MinimumUser>>('v1/audit_logs/actors/', { params }),
+      }),
       connectors: (id?: string) => ({
         ...resource<Connector, ConnectorWrite, ConnectorListParams>(http, 'v1/connectors', id),
         // 更新では使うDB接続を送れない

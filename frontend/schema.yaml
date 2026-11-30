@@ -4493,6 +4493,139 @@ paths:
               schema:
                 $ref: '#/components/schemas/Ping'
           description: ''
+  /api/v1/audit_logs/:
+    get:
+      operationId: v1_audit_logs_list
+      description: 監査ログ（django-auditlogの記録）の一覧（見るだけ。所属・持ち主で絞らず全件。design.md §8、authorization.md
+        §7.3）
+      parameters:
+      - in: query
+        name: actor
+        schema:
+          type: string
+        description: 操作した人（ユーザーのID。system は操作した人のない記録）
+      - in: query
+        name: content_type
+        schema:
+          type: string
+        description: 対象の種類（<app_label>.<model>）
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: timestamp_from
+        schema:
+          type: string
+          format: date
+        description: この日から（その日を含む）
+      - in: query
+        name: timestamp_to
+        schema:
+          type: string
+          format: date
+        description: この日まで（その日を含む）
+      tags:
+      - manage/audit_log
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAuditLogList'
+          description: ''
+  /api/v1/audit_logs/actors/:
+    get:
+      operationId: v1_audit_logs_actors_list
+      description: 絞り込みの操作した人の選択肢（無効にしたユーザーも含むすべて。メールアドレス・表示名で検索）
+      parameters:
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - manage/audit_log
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedMinimumUserList'
+          description: ''
+  /api/v1/audit_logs/content_types/:
+    get:
+      operationId: v1_audit_logs_content_types_list
+      description: 絞り込みの対象の種類の選択肢（auditlogに登録したModel。表示名の順）
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - manage/audit_log
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditLogContentType'
+          description: ''
   /api/v1/budgets/departments/:
     get:
       operationId: v1_budgets_departments_list
@@ -8227,6 +8360,144 @@ components:
         * `2` - 一時的な失敗
         * `3` - 失敗
         * `4` - 届いたか分からない
+    AuditLog:
+      type: object
+      description: 監査ログの1件（`auditlog.view_logentry` を持つ人。design.md §8）
+      properties:
+        id:
+          type: string
+          readOnly: true
+        timestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          title: タイムスタンプ
+        action:
+          allOf:
+          - $ref: '#/components/schemas/AuditLogActionEnum'
+          description: 操作の種類
+          readOnly: true
+        content_type:
+          type: string
+          readOnly: true
+          description: 対象の種類（`<app_label>.<model>`）
+        content_type_name:
+          type: string
+          readOnly: true
+          description: 対象の種類の表示名
+        object_pk:
+          type: string
+          readOnly: true
+          title: オブジェクトPK
+          maxLength: 255
+        object_repr:
+          type: string
+          readOnly: true
+          title: オブジェクト表現
+        actor:
+          allOf:
+          - $ref: '#/components/schemas/MinimumUser'
+          readOnly: true
+          nullable: true
+          description: 操作した人（いなければ空。システムの処理）
+        actor_email:
+          type: string
+          readOnly: true
+          nullable: true
+          title: アクターメール
+          maxLength: 254
+        remote_addr:
+          type: string
+          readOnly: true
+          nullable: true
+          title: リモートアドレス
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLogChange'
+          readOnly: true
+          description: 変わった列
+      required:
+      - action
+      - actor
+      - actor_email
+      - changes
+      - content_type
+      - content_type_name
+      - id
+      - object_pk
+      - object_repr
+      - remote_addr
+      - timestamp
+    AuditLogActionEnum:
+      enum:
+      - create
+      - update
+      - delete
+      - access
+      type: string
+    AuditLogChange:
+      type: object
+      properties:
+        field:
+          type: string
+          description: 列の名前
+        verbose_name:
+          type: string
+          description: 列の表示名
+        old:
+          type: string
+          nullable: true
+          description: 前の値（多対多の変更では空）
+        new:
+          type: string
+          nullable: true
+          description: 後の値（多対多の変更では空）
+        operation:
+          nullable: true
+          description: |-
+            多対多の変更の操作（ほかの列では空）
+
+            * `add` - add
+            * `remove` - remove
+            * `clear` - clear
+          oneOf:
+          - $ref: '#/components/schemas/AuditLogChangeOperationEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        objects:
+          type: array
+          items:
+            type: string
+          description: 多対多の変更で足した・外したもの
+      required:
+      - field
+      - new
+      - objects
+      - old
+      - operation
+      - verbose_name
+    AuditLogChangeOperationEnum:
+      enum:
+      - add
+      - remove
+      - clear
+      type: string
+      description: |-
+        * `add` - add
+        * `remove` - remove
+        * `clear` - clear
+    AuditLogContentType:
+      type: object
+      properties:
+        value:
+          type: string
+          description: '`<app_label>.<model>`（一覧の絞り込みの content_type に渡す）'
+        name:
+          type: string
+          description: 表示名
+      required:
+      - name
+      - value
     AuthMethods:
       type: object
       description: ログイン画面に出すログインの方法
@@ -12441,6 +12712,25 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Artifact'
+    PaginatedAuditLogList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLog'
     PaginatedChannelConnectionList:
       type: object
       required:
@@ -12840,6 +13130,25 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MinimumSkillVersion'
+    PaginatedMinimumUserList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/MinimumUser'
     PaginatedModelProfileList:
       type: object
       required:

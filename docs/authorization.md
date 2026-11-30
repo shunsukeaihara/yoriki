@@ -324,6 +324,7 @@ Runの中身が外へ出る経路をすべて列挙し、どれにも「結果�
 | 基盤の設定（ワークスペースの保存期限。design.md §8） | — | `/manage/settings`（`runtime.*_platformsettings`。Groupは作らず、基盤管理者が扱う） |
 | Pythonのpackageのカタログ（design.md §7.6） | — | `/manage/python_packages`（`runtime.*_pythonpackage`。Groupは作らず、基盤管理者が扱う） |
 | Pluginの有効・停止（design.md §3.11.1） | — | `/manage/plugins`（`plugin.*_plugin`。Groupは作らず、基盤管理者が扱う） |
+| 監査ログ（design.md §8） | — | `/manage/audit_logs`（`auditlog.view_logentry`。見るだけ。Groupは作らず、基盤管理者が扱う。会話の題名など利用者の操作の中身も読めるので、付ける相手を選ぶ強い権限として扱う） |
 | 予算（design.md §9.1・§9.2・§9.4） | `/usage`：所属している部門と管理できる部門、全社・システムのタスクを管理できる人と所属のない人にはシステムの枠の、今月の利用額・上限・残額と、実行回数・同時実行数とその上限（見るだけ） | `/manage/budgets`：既定の上限（金額・月の実行回数・同時実行数・Runごとの金額）、部門ごとの上書き、全部門とシステムの枠の今月の利用額・実行回数・同時実行数（`usage.*_budget`） |
 
 #### 7.3.1 業務画面の一覧（Skill・タスク共通の形）
@@ -368,7 +369,7 @@ Runの中身が外へ出る経路をすべて列挙し、どれにも「結果�
 
 ## 10 基盤の管理
 
-- 管理APIはすべてpermissionで判定する。対象：部門・全社・システムのConnector・出口、接続、入口の一覧、システムのSkill・タスク、LLMの接続・モデル設定、Runtime Profile、基盤の設定（ワークスペースの保存期限。design.md §8）、Pythonのpackageのカタログ（design.md §7.6）、予算（金額・月の実行回数・同時実行数の、既定の上限と部門ごとの上書き、Runごとの金額の上限。design.md §9.1・§9.2・§9.4）、SSOの設定、ユーザー（招待のリンクの発行を含む）、Groupの一覧（割り当ての選択肢）、部門と所属。Django標準のpermission（view・add・change・delete。changeを持てばviewもできる）か、範囲ごとのpermissionを使う。追加・削除だけを任せることはせず、add・deleteはviewかchangeと一緒に付ける（一覧を見られないと、任せた操作にたどり着けないため）。
+- 管理APIはすべてpermissionで判定する。対象：部門・全社・システムのConnector・出口、接続、入口の一覧、システムのSkill・タスク、LLMの接続・モデル設定、Runtime Profile、基盤の設定（ワークスペースの保存期限。design.md §8）、Pythonのpackageのカタログ（design.md §7.6）、予算（金額・月の実行回数・同時実行数の、既定の上限と部門ごとの上書き、Runごとの金額の上限。design.md §9.1・§9.2・§9.4）、監査ログ（見るだけ。design.md §8）、SSOの設定、ユーザー（招待のリンクの発行を含む）、Groupの一覧（割り当ての選択肢）、部門と所属。Django標準のpermission（view・add・change・delete。changeを持てばviewもできる）か、範囲ごとのpermissionを使う。追加・削除だけを任せることはせず、add・deleteはviewかchangeと一緒に付ける（一覧を見られないと、任せた操作にたどり着けないため）。
 - agentセッションの物理削除（design.md §8）は、サーバーで運用者が流す管理コマンド（`purge_deleted_sessions`）だけで行い、画面・APIの操作とpermissionは持たない。
 - permissionの指定を書き忘れた操作を閉じる既定（`DEFAULT_PERMISSION_CLASSES`）は、誰も通さないものにする（superuserも通さない。書き忘れはテストですぐ分かる）。`PlatformAdmin`はなくす。
 - 委任したときの防止策（強い役割の中での事故を減らすためのもの）：

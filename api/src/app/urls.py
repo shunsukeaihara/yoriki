@@ -29,6 +29,7 @@ urlpatterns: list[URLPattern | URLResolver] = [
                 path("", include("delivery.urls")),
                 path("", include("usage.urls")),
                 path("", include("plugin.urls")),
+                path("", include("audit.urls")),
             ]
         ),
     ),

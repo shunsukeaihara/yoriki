@@ -1584,6 +1584,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit_logs/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 監査ログ（django-auditlogの記録）の一覧（見るだけ。所属・持ち主で絞らず全件。design.md §8、authorization.md §7.3） */
+        get: operations["v1_audit_logs_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit_logs/actors/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 絞り込みの操作した人の選択肢（無効にしたユーザーも含むすべて。メールアドレス・表示名で検索） */
+        get: operations["v1_audit_logs_actors_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit_logs/content_types/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 絞り込みの対象の種類の選択肢（auditlogに登録したModel。表示名の順） */
+        get: operations["v1_audit_logs_content_types_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/budgets/departments/": {
         parameters: {
             query?: never;
@@ -2890,6 +2941,68 @@ export interface components {
          * @enum {integer}
          */
         AttemptOutcomeEnum: 1 | 2 | 3 | 4;
+        /** @description 監査ログの1件（`auditlog.view_logentry` を持つ人。design.md §8） */
+        AuditLog: {
+            readonly id: string;
+            /**
+             * タイムスタンプ
+             * Format: date-time
+             */
+            readonly timestamp: string;
+            /** @description 操作の種類 */
+            readonly action: components["schemas"]["AuditLogActionEnum"];
+            /** @description 対象の種類（`<app_label>.<model>`） */
+            readonly content_type: string;
+            /** @description 対象の種類の表示名 */
+            readonly content_type_name: string;
+            /** オブジェクトPK */
+            readonly object_pk: string;
+            /** オブジェクト表現 */
+            readonly object_repr: string;
+            /** @description 操作した人（いなければ空。システムの処理） */
+            readonly actor: components["schemas"]["MinimumUser"] | null;
+            /** アクターメール */
+            readonly actor_email: string | null;
+            /** リモートアドレス */
+            readonly remote_addr: string | null;
+            /** @description 変わった列 */
+            readonly changes: components["schemas"]["AuditLogChange"][];
+        };
+        /** @enum {string} */
+        AuditLogActionEnum: "create" | "update" | "delete" | "access";
+        AuditLogChange: {
+            /** @description 列の名前 */
+            field: string;
+            /** @description 列の表示名 */
+            verbose_name: string;
+            /** @description 前の値（多対多の変更では空） */
+            old: string | null;
+            /** @description 後の値（多対多の変更では空） */
+            new: string | null;
+            /**
+             * @description 多対多の変更の操作（ほかの列では空）
+             *
+             *     * `add` - add
+             *     * `remove` - remove
+             *     * `clear` - clear
+             */
+            operation: (components["schemas"]["AuditLogChangeOperationEnum"] | components["schemas"]["NullEnum"]) | null;
+            /** @description 多対多の変更で足した・外したもの */
+            objects: string[];
+        };
+        /**
+         * @description * `add` - add
+         *     * `remove` - remove
+         *     * `clear` - clear
+         * @enum {string}
+         */
+        AuditLogChangeOperationEnum: "add" | "remove" | "clear";
+        AuditLogContentType: {
+            /** @description `<app_label>.<model>`（一覧の絞り込みの content_type に渡す） */
+            value: string;
+            /** @description 表示名 */
+            name: string;
+        };
         /** @description ログイン画面に出すログインの方法 */
         AuthMethods: {
             readonly providers: components["schemas"]["AuthProvider"][];
@@ -4738,6 +4851,19 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["Artifact"][];
         };
+        PaginatedAuditLogList: {
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?cursor=cD00ODY%3D"
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+             */
+            previous?: string | null;
+            results: components["schemas"]["AuditLog"][];
+        };
         PaginatedChannelConnectionList: {
             /**
              * Format: uri
@@ -5010,6 +5136,19 @@ export interface components {
              */
             previous?: string | null;
             results: components["schemas"]["MinimumSkillVersion"][];
+        };
+        PaginatedMinimumUserList: {
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?cursor=cD00ODY%3D"
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+             */
+            previous?: string | null;
+            results: components["schemas"]["MinimumUser"][];
         };
         PaginatedModelProfileList: {
             /**
@@ -11243,6 +11382,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Ping"];
+                };
+            };
+        };
+    };
+    v1_audit_logs_list: {
+        parameters: {
+            query?: {
+                /** @description 操作した人（ユーザーのID。system は操作した人のない記録） */
+                actor?: string;
+                /** @description 対象の種類（<app_label>.<model>） */
+                content_type?: string;
+                /** @description The pagination cursor value. */
+                cursor?: string;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description Number of results to return per page. */
+                page_size?: number;
+                /** @description A search term. */
+                search?: string;
+                /** @description この日から（その日を含む） */
+                timestamp_from?: string;
+                /** @description この日まで（その日を含む） */
+                timestamp_to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedAuditLogList"];
+                };
+            };
+        };
+    };
+    v1_audit_logs_actors_list: {
+        parameters: {
+            query?: {
+                /** @description The pagination cursor value. */
+                cursor?: string;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description Number of results to return per page. */
+                page_size?: number;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedMinimumUserList"];
+                };
+            };
+        };
+    };
+    v1_audit_logs_content_types_list: {
+        parameters: {
+            query?: {
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditLogContentType"][];
                 };
             };
         };

@@ -295,6 +295,18 @@ export type TriggerPreview = Api<'TriggerPreview'>
 export type TriggerPreviewOutcomeEnum = Schemas['TriggerPreviewOutcomeEnum']
 export type TriggerPreviewRequest = Api<'TriggerPreviewRequest'>
 export type TriggerBindingListParams = ListParams & { search?: string; suspended?: boolean }
+// 監査ログ（見るだけ。auditlog.view_logentry を持つ人。design.md §8）
+export type AuditLog = Api<'AuditLog'>
+export type AuditLogChange = Api<'AuditLogChange'>
+export type AuditLogActionEnum = Schemas['AuditLogActionEnum']
+export type AuditLogContentType = Api<'AuditLogContentType'>
+// content_type：'<app_label>.<model>'、actor：ユーザーのIDか 'system'（操作した人のない記録）、日付は 'YYYY-MM-DD'（両端を含む）
+export type AuditLogListParams = ListParams & {
+  contentType?: string
+  actor?: string
+  timestampFrom?: string | null
+  timestampTo?: string | null
+}
 
 // archived：trueならアーカイブした会話だけ（既定はアーカイブしていない会話）
 export type ConversationListParams = ListParams & { archived?: boolean }

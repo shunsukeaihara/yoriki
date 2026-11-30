@@ -1,4 +1,4 @@
-import axios, { type AxiosError, type AxiosInstance, type AxiosRequestTransformer } from 'axios'
+import axios, { AxiosError, type AxiosInstance, type AxiosRequestTransformer } from 'axios'
 import { camelCase, snakeCase } from 'change-case'
 import qs from 'qs'
 
@@ -6,6 +6,23 @@ import qs from 'qs'
 export const API_TIMEOUT = 15 * 1000
 // ファイルを送る要求だけ長くする（例: http.post(url, formData, { timeout: UPLOAD_TIMEOUT })）
 export const UPLOAD_TIMEOUT = 60 * 1000
+// ファイルを受け取る（書き出す）要求。件数が多いと作るのに時間がかかる
+export const DOWNLOAD_TIMEOUT = 5 * 60 * 1000
+
+/**
+ * responseType: 'blob' の要求が失敗したとき、エラーの本文（JSON）も Blob で届くので、読み直して
+ * ほかの要求と同じ形（camelCase のオブジェクト）にする。makeErrorMsg 等がそのまま使える
+ */
+export const parseBlobError = async (error: unknown): Promise<void> => {
+  if (!(error instanceof AxiosError)) return
+  const res = error.response
+  if (!res || !(res.data instanceof Blob)) return
+  try {
+    res.data = JSON.parse(await res.data.text())
+  } catch {
+    // JSON でなければそのまま（getValidationError が不明なエラーとして扱う）
+  }
+}
 
 type KeyConverter = (key: string) => string
 

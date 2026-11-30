@@ -1635,6 +1635,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit_logs/export/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 一覧と同じ絞り込みの結果を、新しい順にCSV（UTF-8、BOM付き）で書き出す。1件を1行にし、変わった列は1つのセルに入れる。100000件を超えるときは400（design.md §8） */
+        get: operations["v1_audit_logs_export_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/budgets/departments/": {
         parameters: {
             query?: never;
@@ -2983,8 +3000,7 @@ export interface components {
              * @description 多対多の変更の操作（ほかの列では空）
              *
              *     * `add` - add
-             *     * `remove` - remove
-             *     * `clear` - clear
+             *     * `delete` - delete
              */
             operation: (components["schemas"]["AuditLogChangeOperationEnum"] | components["schemas"]["NullEnum"]) | null;
             /** @description 多対多の変更で足した・外したもの */
@@ -2992,11 +3008,10 @@ export interface components {
         };
         /**
          * @description * `add` - add
-         *     * `remove` - remove
-         *     * `clear` - clear
+         *     * `delete` - delete
          * @enum {string}
          */
-        AuditLogChangeOperationEnum: "add" | "remove" | "clear";
+        AuditLogChangeOperationEnum: "add" | "delete";
         AuditLogContentType: {
             /** @description `<app_label>.<model>`（一覧の絞り込みの content_type に渡す） */
             value: string;
@@ -11389,12 +11404,22 @@ export interface operations {
     v1_audit_logs_list: {
         parameters: {
             query?: {
+                /**
+                 * @description 操作の種類
+                 *
+                 *     * `create` - create
+                 *     * `update` - update
+                 *     * `delete` - delete
+                 */
+                action?: "create" | "delete" | "update";
                 /** @description 操作した人（ユーザーのID。system は操作した人のない記録） */
                 actor?: string;
                 /** @description 対象の種類（<app_label>.<model>） */
                 content_type?: string;
                 /** @description The pagination cursor value. */
                 cursor?: string;
+                /** @description 対象のID（記録に残ったIDと完全に一致） */
+                object_pk?: string;
                 /** @description Which field to use when ordering the results. */
                 ordering?: string;
                 /** @description Number of results to return per page. */
@@ -11471,6 +11496,33 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AuditLogContentType"][];
                 };
+            };
+        };
+    };
+    v1_audit_logs_export_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description 件数が上限を超える */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

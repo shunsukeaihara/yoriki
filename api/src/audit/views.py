@@ -3,12 +3,15 @@ from datetime import datetime, time, timedelta
 from auditlog.models import LogEntry
 from auditlog.registry import auditlog
 from django.contrib.contenttypes.models import ContentType
+from django.http import StreamingHttpResponse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django_filters import rest_framework as filters
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import mixins
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.viewsets import GenericViewSet
 
@@ -16,9 +19,18 @@ from user.models import User
 from user.serializers import MinimumUserSerializer
 from utils.permissions import require_permission
 
-from .serializers import AuditLogContentTypeSerializer, AuditLogSerializer, content_type_key, content_type_label
+from . import csv_export
+from .serializers import (
+    ACTIONS,
+    AuditLogContentTypeSerializer,
+    AuditLogSerializer,
+    content_type_key,
+    content_type_label,
+)
 
 SYSTEM_ACTOR = "system"
+# 絞り込みで選べる操作の種類（参照の記録は作らないので選ばせない）
+FILTER_ACTIONS = {name: value for value, name in ACTIONS.items() if value != LogEntry.Action.ACCESS}
 
 
 def _start_of(day) -> datetime:
@@ -28,6 +40,10 @@ def _start_of(day) -> datetime:
 
 class AuditLogFilter(filters.FilterSet):
     content_type = filters.CharFilter(label=_("対象の種類（<app_label>.<model>）"), method="filter_content_type")
+    object_pk = filters.CharFilter(label=_("対象のID（記録に残ったIDと完全に一致）"))
+    action = filters.ChoiceFilter(
+        label=_("操作の種類"), choices=[(name, name) for name in FILTER_ACTIONS], method="filter_action"
+    )
     actor = filters.CharFilter(
         label=_("操作した人（ユーザーのID。system は操作した人のない記録）"), method="filter_actor"
     )
@@ -36,11 +52,14 @@ class AuditLogFilter(filters.FilterSet):
 
     class Meta:
         model = LogEntry
-        fields = ["content_type", "actor", "timestamp_from", "timestamp_to"]
+        fields = ["content_type", "object_pk", "action", "actor", "timestamp_from", "timestamp_to"]
 
     def filter_content_type(self, queryset, name, value):
         app_label, _sep, model = value.partition(".")
         return queryset.filter(content_type__app_label=app_label, content_type__model=model)
+
+    def filter_action(self, queryset, name, value):
+        return queryset.filter(action=FILTER_ACTIONS[value])
 
     def filter_actor(self, queryset, name, value):
         if value == SYSTEM_ACTOR:
@@ -99,3 +118,27 @@ class AuditLogViewSet(mixins.ListModelMixin, GenericViewSet):
     def actors(self, request):
         page = self.paginate_queryset(self.filter_queryset(self.get_queryset()))
         return self.get_paginated_response(self.get_serializer(page, many=True).data)
+
+    @extend_schema(
+        description="一覧と同じ絞り込みの結果を、新しい順にCSV（UTF-8、BOM付き）で書き出す。1件を1行にし、"
+        f"変わった列は1つのセルに入れる。{csv_export.EXPORT_LIMIT}件を超えるときは400（design.md §8）",
+        responses={
+            (200, "text/csv"): OpenApiResponse(OpenApiTypes.STR, description="CSV"),
+            400: OpenApiResponse(description="件数が上限を超える"),
+        },
+    )
+    @action(detail=False, methods=["get"], pagination_class=None)
+    def export(self, request):
+        queryset = self.filter_queryset(self.get_queryset())
+        if queryset.count() > csv_export.EXPORT_LIMIT:
+            raise ValidationError(
+                _("書き出せるのは{limit}件までです。期間などで絞ってください").format(
+                    limit=f"{csv_export.EXPORT_LIMIT:,}"
+                )
+            )
+        filename = timezone.localtime().strftime("audit_logs_%Y%m%d_%H%M%S.csv")
+        return StreamingHttpResponse(
+            csv_export.stream(queryset),
+            content_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )

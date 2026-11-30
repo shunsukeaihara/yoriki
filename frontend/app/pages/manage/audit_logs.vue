@@ -6,6 +6,7 @@ definePageMeta({ permission: ManagePagePermissions.AUDIT_LOG })
 
 const api = useAPI()
 const { t } = useI18n()
+const toast = useToast()
 const reloadKey = ref(0)
 // 開いた行（行のIDで持つ。読み直したら閉じる）
 const expanded = ref<Record<string, boolean>>({})
@@ -16,6 +17,8 @@ const reload = () => {
 
 type Filter = {
   contentType?: string
+  objectPk?: string
+  action?: AuditLogListParams['action'] | null
   actor?: string | null
   system: boolean
   timestampFrom?: string | null
@@ -32,6 +35,8 @@ const clearParams = () => {
 // 「システム」を選んだときは、操作した人のない記録だけ（選んだユーザーは使わない）
 const params = computed<AuditLogListParams>(() => ({
   contentType: filter.value.contentType || undefined,
+  objectPk: filter.value.objectPk?.trim() || undefined,
+  action: filter.value.action || undefined,
   actor: filter.value.system ? 'system' : filter.value.actor || undefined,
   timestampFrom: filter.value.timestampFrom || undefined,
   timestampTo: filter.value.timestampTo || undefined,
@@ -53,10 +58,28 @@ const actionColors: Record<AuditLogActionEnum, 'success' | 'info' | 'error' | 'n
   delete: 'error',
   access: 'neutral',
 }
+// 絞り込みで選べる操作の種類（参照の記録は作らない）
+const actionItems = computed(() =>
+  (['create', 'update', 'delete'] as const).map((value) => ({ value, title: actionLabels.value[value] })),
+)
+
+// 今の絞り込みの結果をCSVで書き出す（上限を超えるとAPIが断り、その理由を出す。design.md §8）
+const exporting = ref(false)
+const exportCsv = async () => {
+  exporting.value = true
+  try {
+    saveDownloadedFile(await api.manage.auditLogs().export(params.value), 'audit_logs.csv')
+  } catch (error) {
+    toast.add({ title: t('書き出せませんでした'), description: makeErrorMsg(error), color: 'error' })
+  } finally {
+    exporting.value = false
+  }
+}
+
+// 多対多の変更の操作（auditlogは全部外したときも delete で残す）
 const operationLabels = computed<Record<string, string>>(() => ({
   add: t('追加'),
-  remove: t('削除'),
-  clear: t('すべて削除'),
+  delete: t('削除'),
 }))
 
 const columns: TableColumn<AuditLog>[] = [
@@ -79,7 +102,13 @@ const columns: TableColumn<AuditLog>[] = [
             '設定・定義・会話などの作成・変更・削除の記録です。行を開くと、変わった項目を前と後で表示します。API key・パスワード等の秘密の値は記録していません',
           )
         "
-      />
+      >
+        <template #end>
+          <DBtn icon="i-lucide-download" color="neutral" variant="outline" :loading="exporting" @click="exportCsv()">
+            {{ $t('CSVで書き出す') }}
+          </DBtn>
+        </template>
+      </ListPageTitle>
 
       <TableSearchForm :reload="reload" :clear="clearParams">
         <DSelect
@@ -89,6 +118,8 @@ const columns: TableColumn<AuditLog>[] = [
           item-title="name"
           clearable
         />
+        <DTextField v-model="filter.objectPk" :label="$t('対象のID')" />
+        <DSelect v-model="filter.action" :label="$t('操作の種類')" :items="actionItems" clearable />
         <DAutocomplete
           ref="actorField"
           v-model="filter.actor"

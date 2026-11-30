@@ -257,6 +257,8 @@ class GeminiAdapter(ProviderAdapter):
         return genai.Client(
             api_key=self.connection.api_key.reveal(),
             http_options=types.HttpOptions(
+                # SDK 3.0 から既定が v1 になった。v1 にはない `*-latest` 等のモデルも使えるよう v1beta のままにする
+                api_version="v1beta",
                 timeout=self.connection.timeout_seconds * 1000,  # ミリ秒
                 retry_options=types.HttpRetryOptions(attempts=1),  # 再試行はRunnerが判断する
                 httpx_client=self._http_client(partial(httpx.Client, follow_redirects=True)),

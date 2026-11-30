@@ -93,8 +93,7 @@ defineExpose({ onSubmit })
             <p v-if="result.eventIdError">{{ $t('イベントID：{message}', { message: result.eventIdError }) }}</p>
             <ul class="list-disc pl-4">
               <li v-for="e in result.inputErrors" :key="e.name">
-                <span class="font-mono">{{ e.name }}</span
-                >：{{ e.message }}
+                <span class="font-mono">{{ e.name }}</span>：{{ e.message }}
               </li>
             </ul>
           </template>

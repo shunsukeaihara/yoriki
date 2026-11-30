@@ -47,8 +47,7 @@ const mismatchText = (m: unknown) => {
         </UBadge>
       </div>
       <p v-if="result.judgeReason" class="text-sm">
-        <span class="text-muted">{{ $t('判定の理由（参考）：') }}</span
-        >{{ result.judgeReason }}
+        <span class="text-muted">{{ $t('判定の理由（参考）：') }}</span>{{ result.judgeReason }}
       </p>
       <p v-else-if="result.judgeNote" class="text-xs text-muted">{{ result.judgeNote }}</p>
 

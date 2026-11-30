@@ -2,7 +2,7 @@
 
 作業を引き継ぐための文書。何ができていて、何が決まっていて、次に何をするかをまとめる。作業の区切りごとに更新する。
 
-- 最終更新：2026-11-30（監査ログの画面 `/manage/audit_logs` を入れた（#164）。次の作業は利用者と決める。§4）
+- 最終更新：2026-11-30（Dependabotの #153〜#163 を #165 で取り込んだ。次の作業は利用者と決める。§4）
 - 何を作るかは [design.md](design.md)（実装の順番は §12）、どう書くかは各規約（[backend-conventions.md](backend-conventions.md)、[frontend-conventions.md](frontend-conventions.md)、[development.md](development.md)、[deployment.md](deployment.md)）を正とする。本書と食い違う場合は、それらを優先する。
 
 ---
@@ -81,6 +81,7 @@
 | #151 | タスクの実行の論理削除（design.md 0.73 §8、authorization.md §7.1）：`DELETE app/v1/tasks/{task}/runs/{run}/`（ログを見られる人。修正チャットの中の実行は400）で、実行の会話を `Conversation.close(delete=True)` する。Runの見える範囲の判定（`_visible_condition`・`results_visible_to`）で会話の削除を見る。送る直前の確認（`send_problem`。取得URLも同じ）で断り、Webhookの状態の口は404。会話のカード（`LaunchedTaskRun.deleted`）と、実行の画面の「削除」 |
 | #152 | agentセッションの物理削除（design.md 0.74 §8、authorization.md §10）：管理コマンド `purge_deleted_sessions --days N [--dry-run]`（`run/purge.py`。Scheduleには登録しない）。日数は `Conversation.workspace_discarded` から数える。利用量の記録・入口の受付・起動のカードはRunへの参照を空にして残す（カードは `purged_task_run` に写す）。BlobObjectは参照がなくなったものに `deletion_reserved` を付けてから保存先から消す。消した実行への入口の再送は200で `run_id` が空・状態 `deleted`、受付の一覧では「削除されました」 |
 | #164 | 監査ログの画面（design.md 0.75 §8、authorization.md §7.3・§10）：`GET v1/audit_logs/`（`auditlog.view_logentry`。見るだけ）と絞り込みの選択肢（`content_types/`・`actors/`）、新しいアプリ `audit`（Modelなし）、管理画面 `/manage/audit_logs`（行を開くと変わった列を前と後で出す） |
+| #165 | 依存の更新（Dependabotの #153〜#163 をまとめた）：google-genai 3.3.0（既定のAPIの版が `v1` になったので `v1beta` に固定した。既定のHTTPクライアントの `httpx2` は、`httpx.Client` を渡しているので関係しない）、anthropic 2.8.0、openai 3.51.0、psycopg 3.3.9、django-allauth 65.22.1、prettier 3.10.1（2ファイルを整形し直した）、eslint 10.15.0、sandboxの ruff 0.17.5・pytest 9.2.0、mise-action 5.2.8、cloudflared 2026.11.0 ほか |
 | #87 | 発言の渡し方（design.md 0.51 §5.5・§11.4、harness.md §7.5・§10.1・§10.2・§10.4）：発言の種類の選択をなくし、`/`・`@` を指定した発言も親へ渡す。Skill・Connectorの一覧を発言ごとに作り直し、`skill`・`connector` の引数を文字列にする。Runがアクセスできるものを権限モデルだけで決め、`/`・`@`、タスクの定義、Skillの宣言と `tools` は使用の指示にする（タスク・評価のRunも絞らない） |
 
 各PRの中身は、Pull Requestの説明と設計書を見る。
@@ -155,10 +156,14 @@
 
 **今の状態（2026-11-03。2026-11-11 に⑦まで進んだ）**：design.md §12の第1段階のうち、Skill（①〜⑤）と、Connector・タスク・配信（①〜⑦、Connectorの④a・④b）は終わった（#72・#73まで）。今は、業務（下の「第1段階の順番」の3）を作る前の整理を、利用者と決めた次の順で進めている。文書の整理は #74 と、その残り（design.md・harness.md の突き合わせ。#75）で、テストの高速化は #76 で行った（バックエンドのテスト全体は、手元（8コア）で約5分から約35秒に、4並列でも約45秒になった）。#74 では、status.md の終わった段階の「決めたこと・判断した点」を設計書と突き合わせ、設計書になかった今の動きに関わるものを design.md・authorization.md・harness.md・frontend-conventions.md・sandbox/CONTRACT.md へ移してから消した（経過・レビュー・確かめたことは消した。各PRの説明に残っている）。§1 はPRごとの短い一覧にした。確認用の道具は #77 で入れた（偽のLLM `fake_llm`、確認用のデータ `seed_dev`、ログイン済みのセッション `dev_session`。development.md §6）。 2026-11-06 に、agentセッションとSandboxのイメージの案を設計書へ反映した。実装は下の⑦（Sandboxのイメージ）まで済んだ。後回しにしていた画面・コマンドは、タスクの実行の論理削除（#151）、物理削除の管理コマンド（#152）、監査ログの画面#164で終わった。
 
-**次の作業**（#164 のマージを確かめてから）：まだ決めていない。利用者に次の候補から選んでもらう。
+**次の作業**（#165 のマージを確かめてから）：まだ決めていない。利用者に次の候補から選んでもらう。
 - 対話の連携の残り（下の「これまでの経過（#122）」）、停止・タスクの手動実行のE2Eの補強。
-- Dependabotの更新の取り込み：2026-11-29 に #153〜#163 の11件ができた（`/api` の python group・google-genai 3.3.0（メジャー）・allauth・psycopg・types-boto3、`/frontend` の npm group、`/sandbox` の ruff 0.17.5・pytest 9.2.0、mise-action、`/deploy` の cloudflared・registry）。`/sandbox` のPRができたので、#147 の修正は効いている。
 - 監査ログの画面の後回し：記録の書き出し（CSV）、対象の種類・操作した人以外の絞り込み（操作の種類、対象のID）、外部キーの値を表示名にすること（今は記録に残ったIDのまま）、真偽の値の日本語の表示（今は `True`・`False`）。
+- #165 のマージの後に、自動で閉じなかったDependabotのPR（#153〜#163）を閉じる。
+
+これまでの経過（#165）：2026-11-30 に利用者が「Dependabotの更新の取り込み」を選び、#153〜#163 の11件を1つのPRにまとめた（#127・#136・#139 と同じ形）。#158 のCIの失敗は prettier 3.10 の整形の変更（2ファイル。タグの間に空白は入らず表示は変わらない）。google-genai 3.0 の破壊的変更は2つ：① Gemini Developer APIの既定の版が `v1beta` → `v1`。`v1` には `gemini-*-latest` 等の別名や一部の `-preview` のモデルがないので、利用者に確かめずに今までの `v1beta` に固定した（`llm/providers/gemini.py`。`v1` へ移すなら、使うモデルが `v1` にあるかを確かめてから）。② 既定のHTTPクライアントが `httpx2` に：Yorikiは打ち切り（#145）のために `httpx.Client` を渡すので、そのまま使われる。
+
+#165 で確かめたこと：手元で、バックエンドのテスト全体（1610件成功、31件は飛ばした）・ruff・mypy・`makemigrations --check`・`uv lock --check`、フロントエンドのlint・整形・型・単体テスト（191件）、sandboxの `uv sync --locked`・ruff・テストの収集（170件）。版の固定は、テストでURLの `/v1beta/` を確かめ、固定を外すと落ちることも確かめた。試していないこと：実際のGemini・Anthropic・OpenAIのAPI、sandboxの契約テスト（PRのCIで確かめる）。Codexのレビューは受けていない。
 
 これまでの経過（#164）：2026-11-28 に利用者と決め、2026-11-30 に細部を確かめた（design.md §8、authorization.md §7.3・§10 に書いた）。決めたこと：`auditlog.view_logentry` を持つ人（既定では基盤管理者。Groupは作らない）が、所属・持ち主で絞らずに全件を見る。見るだけで、消す・直す・書き出す操作は作らない。1行に日時・操作の種類・対象の種類・対象（記録した時点の表示名とID）・操作した人（ユーザーが消えていれば記録に残ったメールアドレス、いなければ「システム」）・IPアドレスを出し、行を開くと変わった列を前と後で出す。対象の画面へのリンクは出さない。絞り込みは対象の種類（auditlogに登録したModelだけ）・操作した人（ユーザーか「システム」）・期間（基盤のタイムゾーンの日付で両端を含む）の3つだけ（操作の種類と対象のIDは足さなかった）。実装で決めたこと：APIは新しいアプリ `audit`（Modelなし）。操作した人の選択肢は `user.view_user` がなくても選べるよう、専用の `actors/`（無効にしたユーザーも含む）を置いた。変わった列は、auditlogの `changes_display_dict` を使わずに自分で整形する（外部キーの行ごとの読み直しをしないため）。日時の値はUTCで記録されているので基盤のタイムゾーンに直し、作成の記録に入る逆向きの関連（`run.Run.None` の形）は出さない。期間は `__date` を使わず、その日の0時からの範囲にする（索引を使うため）。
 

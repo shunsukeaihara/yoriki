@@ -17,6 +17,8 @@ from llm.factories import LLMConnectionFactory, ModelProfileFactory
 from llm.models import LLMConnection, ModelProfile
 from runtime.models import RuntimeProfile
 from runtime.registry import ImageReference, InspectedImage
+from skill.factories import SkillFactory
+from skill.models import Skill, SkillAction, SkillDraft, SkillScope, SkillVersion
 from task.models import TaskAction, TaskDefinition, TaskDefinitionRevision, TaskScope
 from user.factories import DepartmentFactory, UserFactory
 from user.models import Department, DepartmentMembership, User
@@ -42,6 +44,8 @@ def counts() -> dict[str, int]:
         "connectors": Connector.objects.count(),
         "tasks": TaskDefinition.objects.count(),
         "task_revisions": TaskDefinitionRevision.objects.count(),
+        "skills": Skill.objects.count(),
+        "skill_versions": SkillVersion.objects.count(),
     }
 
 
@@ -60,8 +64,9 @@ def test_seed_is_idempotent(seeder):
     assert "モデル設定：偽モデル（seed_dev）（そのまま）" in second.lines
     assert "Connector：確認用DB（seed_dev）（全社。そのまま）" in second.lines
     assert "タスク：確認用のタスク（seed_dev）（check-member の個人のタスク。そのまま）" in second.lines
+    assert "Skill：確認用のSkill（seed_dev）（確認用の部門（seed_dev）。そのまま）" in second.lines
 
-    member, lead, admin = (User.objects.get(username=u) for u, _, _ in seed.USERS)
+    member, lead, admin, platform = (User.objects.get(username=u) for u, _, _ in seed.USERS)
     assert member.check_password(seed.DEFAULT_PASSWORD)
     assert not member.user_permissions.exists()
     member.refresh_from_db()
@@ -71,6 +76,24 @@ def test_seed_is_idempotent(seeder):
     assert not lead.has_perm(AppPermission.PUBLISH_COMPANY_SKILLS.perm)
     assert admin.has_perm("connector.add_connector") and admin.has_perm("delivery.add_destination")
     assert all(Department.objects.joined_by(u).filter(name=seed.DEPARTMENT).exists() for u in (member, lead, admin))
+    # 管理画面の確認用。部門と所属・監査ログを扱い、LLM等は見るだけ
+    assert platform.has_perm("user.change_department") and platform.has_perm("auditlog.view_logentry")
+    assert platform.has_perm("llm.view_llmconnection") and not platform.has_perm("llm.change_llmconnection")
+    assert not platform.has_perm("user.change_user") and not platform.has_perm("user.view_ssoprovider")
+    # 所属の付け外しの確認に使う、所属する人のいない部門
+    other = Department.objects.get(name=seed.OTHER_DEPARTMENT, deleted=False)
+    assert not DepartmentMembership.objects.filter(department=other, user__username__startswith="check-").exists()
+
+    # 確認用の部門の公開済みのSkill（会話で使う。E2E）
+    skill = Skill.objects.get(name=seed.SKILL, deleted=False)
+    assert (skill.scope, skill.department, skill.created_by) == (SkillScope.DEPARTMENT, member_department(), admin)
+    assert skill.can(member, SkillAction.USE)
+    # 偽のLLMは文脈（使えるSkillの一覧）にある台本の語にも反応するので、説明・手順に [skill] 等を書かない
+    assert "[" not in seed.SKILL_CONTENT["description"] + seed.SKILL_CONTENT["instructions"]
+    assert skill.current_version is not None and skill.current_version.number == 1
+    assert [(a.key, a.resource_version.read()) for a in skill.current_version.assets.all()] == [
+        (seed.SKILL_ASSET_KEY, seed.SKILL_ASSET)
+    ]
 
     fake = ModelProfile.objects.get(name="偽モデル（seed_dev）")
     assert fake.is_default
@@ -96,6 +119,34 @@ def test_seed_is_idempotent(seeder):
         ("request", "string"),
         ("document", "file"),
     ]
+
+
+def member_department() -> Department:
+    return Department.objects.get(name=seed.DEPARTMENT, deleted=False)
+
+
+def test_seed_restores_the_skill(seeder):
+    """確認の途中で変えたSkill（中身を変えて公開した、停止した、Draftを開いた）を元に戻す"""
+    seeder.database = False
+    seeder.run()
+    skill = Skill.objects.get(name=seed.SKILL, deleted=False)
+    admin = skill.created_by
+    draft = SkillDraft.open(skill, actor=admin)
+    draft.revise(actor=admin, expected_revision=draft.revision, instructions="変えた手順")
+    skill.publish_draft(draft.uid, actor=admin, expected_revision=draft.revision)
+    skill.set_suspended(True, actor=admin)
+    SkillDraft.open(skill, actor=admin)
+
+    Seeder(database=False).run()
+    skill.refresh_from_db()
+    assert not skill.suspended
+    assert not skill.drafts.exists()
+    assert skill.current_version is not None
+    assert (skill.current_version.number, skill.current_version.instructions) == (
+        3,
+        seed.SKILL_CONTENT["instructions"],
+    )
+    assert [a.key for a in skill.current_version.assets.all()] == [seed.SKILL_ASSET_KEY]
 
 
 def test_seed_restores_the_task(seeder):
@@ -249,6 +300,12 @@ def test_seed_stops_on_data_it_did_not_make(seeder):
         lambda: LLMConnectionFactory.create(name=seed.FAKE_CONNECTION, created_by=other),
         lambda: ModelProfileFactory.create(name="偽モデル（seed_dev）", created_by=other),
         lambda: ConnectorFactory.create(name=seed.CONNECTOR, created_by=other),
+        lambda: SkillFactory.create(
+            scope=SkillScope.DEPARTMENT,
+            department=Department.objects.get_or_create(name=seed.DEPARTMENT, deleted=False)[0],
+            name=seed.SKILL,
+            created_by=other,
+        ),
     ):
         with transaction.atomic():
             made = make()

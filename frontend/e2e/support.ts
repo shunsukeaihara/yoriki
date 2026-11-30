@@ -7,8 +7,28 @@ export const MEMBER = {
   name: '確認用の社員',
 }
 
+// seed_dev の確認用の基盤の担当（管理画面の確認。部門と所属・監査ログを扱い、LLM 等は見るだけ）
+export const PLATFORM = {
+  email: 'check-platform@example.co.jp',
+  password: MEMBER.password,
+  name: '確認用の基盤の担当',
+}
+
 /** ログインした状態（Cookie）を置くファイル。auth.setup.ts が作る */
 export const AUTH_FILE = 'test-results/.auth/member.json'
+export const PLATFORM_AUTH_FILE = 'test-results/.auth/platform.json'
+
+// seed_dev が作るもの（docs/development.md §6.1）
+export const SEED = {
+  department: '確認用の部門（seed_dev）',
+  otherDepartment: '確認用の別の部門（seed_dev）',
+  skill: '確認用のSkill（seed_dev）',
+  connector: '確認用DB（seed_dev）',
+  dbConnection: '確認用DBの接続（seed_dev）',
+  llmConnection: '偽LLM（seed_dev）',
+  modelProfile: '偽モデル（seed_dev）',
+  runtimeProfile: '文書処理（seed_dev）',
+}
 
 /** 確かめる応答（偽の LLM の答え）と、自分の依頼とを取り違えないよう、依頼ごとに違う語を付ける */
 export const uniqueWord = () => `E2E-${crypto.randomUUID().slice(0, 8)}`
@@ -26,6 +46,35 @@ export const startConversation = async (page: Page, body: string) => {
   await page.getByPlaceholder('依頼を入力してください').fill(body)
   await page.getByPlaceholder('依頼を入力してください').press('Enter')
   await expect(page).toHaveURL(/\/conversations\/[^/]+$/)
+}
+
+/**
+ * 会話を始め、最初の応答の後に、入力欄のボタンから開く一覧で Skill・Connector を指定して依頼する
+ * （指定できるのは会話の画面の入力欄だけ）
+ */
+export const sendWith = async (
+  page: Page,
+  body: string,
+  { skill, connector }: { skill?: string; connector?: string },
+) => {
+  const first = `${uniqueWord()} を準備して`
+  await startConversation(page, first)
+  await expect(page.getByText(`（偽のLLM）「${first}」を受け取りました。`)).toBeVisible()
+  await expectFinished(page)
+  if (skill) {
+    await page.getByRole('button', { name: 'Skillを指定' }).click()
+    await page.getByRole('option', { name: skill }).click()
+    await expect(page.getByRole('button', { name: 'Skillの指定を外す' })).toBeVisible()
+  }
+  if (connector) {
+    await page.getByRole('button', { name: 'Connectorを指定' }).click()
+    await page.getByRole('option', { name: connector }).click()
+    await expect(page.getByRole('button', { name: 'Connectorの指定を外す' })).toBeVisible()
+  }
+  // 一覧の検索欄も textbox なので、入力欄はプレースホルダで探す
+  const prompt = page.getByPlaceholder('依頼を入力してください')
+  await prompt.fill(body)
+  await prompt.press('Enter')
 }
 
 /** Run の状態の表示（Tool を使わずに完了した Run には出ない） */

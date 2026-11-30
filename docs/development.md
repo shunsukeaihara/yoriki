@@ -76,7 +76,7 @@ VS Codeを標準のエディタとし、リポジトリの `.vscode/settings.jso
 - `any` は使わない。どうしても必要な場合は、理由をコメントに書いて `// eslint-disable-next-line` で1行だけ外す。
 - 単体テスト（Vitest）は導入済み（書き方は frontend-conventions.md §13）。E2E（Playwright）は `frontend/e2e/` に置く（設定は `frontend/playwright.config.ts`）。
 - 単体テストは、`composables/`（`createSubmit`、`getValidationError`、日付の変換等）と `D*` ラッパーの値の受け渡しを対象にする。
-- E2Eは、ログイン、会話の送信、Runの停止・回答など、主要な流れだけに絞る。APIはテスト用のバックエンドを起動して使い、モックで置き換えない。モデルだけは偽のLLM（§6.2）を使う。
+- E2Eは、ログイン、会話の送信、Runの停止・回答、タスクの手動実行、会話でのConnector・Skill・サブエージェント、管理画面（permissionでの出し分け、一覧と詳細、部門の所属、監査ログ）など、主要な流れだけに絞る。使うもの（タスク・Skill・Connector・管理画面のユーザー等）は画面から作らず、`seed_dev`（§6.1）で用意する（E2Eのデータは消さないので、作ると流すたびに増える）。APIはテスト用のバックエンドを起動して使い、モックで置き換えない。モデルだけは偽のLLM（§6.2）を使う。
 - E2Eは、起動済みのYoriki（`YORIKI_E2E_BASE_URL`。既定は `http://localhost:3000`）に対して動かす。手元では、§6の手順でデータ（`seed_dev --sandbox-image ...`）を入れ、`fake_llm`・api・qcluster・`pnpm dev` を起動してから `pnpm test:e2e` を流す（ブラウザは初回に `pnpm exec playwright install --only-shell chromium`）。CIと同じ構成は `deploy/compose.e2e.yaml` と `.github/workflows/e2e.yml` を見る。
 - E2Eのデータは消さずに残る（会話等）。ほかのデータと重なっても結果が変わらないよう、依頼ごとに違う語を付けて確かめる。失敗を隠さないよう、やり直し（retries）はしない。
 - E2Eの要素は、役割・ラベル・文言で探す。それで決められないときだけ `data-testid` を付ける。
@@ -171,14 +171,16 @@ docker push localhost:5001/yoriki-sandbox-docs:dev
 
 ### 6.1 確認用のデータ（`seed_dev`）
 
-何度流しても同じ状態になる（名前で探して、なければ作り、あれば揃える）。確認の途中で変えたもの（無効にした、版を変えた、permission・所属を足した等）も元に戻す。名前には「（seed_dev）」等を付けてほかのデータと重ならないようにし、下の名前のもの（部門、`check-*` のユーザー、スキーマ `devtools_check` を含む）を `seed_dev` のものとして扱う。作成者を持つもの（LLMの接続・モデル設定・Runtime Profile・Connectorとその接続先）は作成者（`check-admin`）も確かめ、違えば書き換えずに止まる。タスクは `check-member` の個人のタスクなので、持ち主と名前で探す。ロールはクラスタで共有なので、印（コメント `yoriki seed_dev`）のない同じ名前のロールがあれば止まる。`--dry-run` は、同じ処理を最後に取り消して、何をするかだけを表示する。
+何度流しても同じ状態になる（名前で探して、なければ作り、あれば揃える）。確認の途中で変えたもの（無効にした、版を変えた、permission・所属を足した等）も元に戻す。名前には「（seed_dev）」等を付けてほかのデータと重ならないようにし、下の名前のもの（部門、`check-*` のユーザー、スキーマ `devtools_check` を含む）を `seed_dev` のものとして扱う。作成者を持つもの（LLMの接続・モデル設定・Runtime Profile・Connectorとその接続先・Skill）は作成者（`check-admin`）も確かめ、違えば書き換えずに止まる。タスクは `check-member` の個人のタスクなので、持ち主と名前で探す。ロールはクラスタで共有なので、印（コメント `yoriki seed_dev`）のない同じ名前のロールがあれば止まる。`--dry-run` は、同じ処理を最後に取り消して、何をするかだけを表示する。
 
 | 種類 | 名前 | 内容 |
 |---|---|---|
-| 部門 | 確認用の部門（seed_dev） | 下の3人が所属する（3人の所属は、この部門だけにする） |
+| 部門 | 確認用の部門（seed_dev） | 下の4人が所属する（4人の所属は、この部門だけにする） |
+| | 確認用の別の部門（seed_dev） | 誰も所属しない。所属の付け外しの確認（E2Eの管理画面）で、`check-member` を足して外す（足したままなら、次の `seed_dev` で外れる） |
 | ユーザー | `check-member` | 確認用の社員。permissionなし |
 | | `check-lead` | 確認用の部門の担当。部門のSkillの編集・公開、部門のタスクの管理 |
 | | `check-admin` | 確認用の全社の担当。すべての部門の管理、全社のSkill・タスク、Connector・接続先、出口の管理。確認用のデータの作成者 |
+| | `check-platform` | 確認用の基盤の担当（E2Eの管理画面）。LLMの接続・モデル設定・Runtime Profile・Connector・接続先・ユーザーを見る、部門と所属を変える、監査ログを見る |
 | LLMの接続 | 偽LLM（seed_dev） | ローカルLLM。`--llm-url`（既定 `http://127.0.0.1:8765/v1`。`fake_llm` の既定）。接続先は作った後に変えないので、`--llm-url` を変えると前の接続を消して新しい接続を作る |
 | | つながらないLLM（seed_dev） | `http://127.0.0.1:9/v1`。再試行の後のモデルの切り替えの確認に使う |
 | モデル設定 | 偽モデル（seed_dev） | `fake`。Tool呼出し・画像入力。既定のモデル設定がなければ既定にする |
@@ -188,6 +190,7 @@ docker push localhost:5001/yoriki-sandbox-docs:dev
 | スキーマ | `devtools_check` | YorikiのDBの中に作る。表 `vendors`（取引先3件）・`invoices`（請求3件）は毎回作り直す。2つの表だけを読むロール `devtools_check_ro` を作る（PostgreSQLのクラスタで共有。DBの利用者にロールを作る権限が要る。`deploy/compose.dev.yaml` のものは持っている） |
 | Connector | 確認用DB（seed_dev） | 全社。上のスキーマの2つの表を公開する。接続先は「確認用DBの接続（seed_dev）」。`--skip-database` でスキーマと一緒に飛ばす |
 | タスク | 確認用のタスク（seed_dev） | `check-member` の個人のタスク。入力は「依頼」（文字・必須）と「資料」（ファイル・任意）で、依頼をそのままプロンプトに埋め込む。依頼に台本の語（§6.2）を書くと、その動きをする（E2Eの手動実行）。中身を変えた・停止したときは元に戻す |
+| Skill | 確認用のSkill（seed_dev） | 確認用の部門のSkill（公開済み。評価ケースなし）。Tool `read` と、資料 `vendors`（取引先の確認の手順.md）を1つ持つ。会話で指定して `[skill]`（§6.2）と送ると資料を読む（E2E）。公開中の版の中身・資料が違うとき・停止したときは新しい版を公開して元に戻し、開いたDraftは消す |
 
 - パスワード（`--password`。既定 `yoriki-check`）は、SSOの設定がない手元では、パスワードでのログインにそのまま使える。違うときだけ設定し直す（作ったセッションが切れないように）。
 - API key・DBのパスワードは、そのときの `YORIKI_SECRET_ENCRYPTION_KEYS` で暗号化して保存する。apiと同じ `.envrc` を読み込んで流す。

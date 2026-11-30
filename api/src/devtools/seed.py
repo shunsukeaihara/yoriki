@@ -6,12 +6,13 @@
 本番の設定では作らない（管理コマンドは DEBUG のときだけ動く）。パスワード等は確認用の固定の値
 """
 
+import io
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
 from django.contrib.auth.models import Permission
-from django.db import connection, models
+from django.db import connection, models, transaction
 from psycopg import sql
 
 from connector.models import VERSION_FIELDS as CONNECTOR_FIELDS
@@ -22,6 +23,8 @@ from plugin import builtin
 from runtime.models import VERSION_FIELDS as RUNTIME_FIELDS
 from runtime.models import RuntimeProfile, RuntimeProfileVersion
 from runtime.registry import inspect_image
+from skill.models import CONTENT_FIELDS as SKILL_FIELDS
+from skill.models import Skill, SkillAssetRole, SkillDraft, SkillScope
 from task.models import REVISION_FIELDS as TASK_FIELDS
 from task.models import TaskDefinition, TaskDefinitionRevision, TaskInputType, TaskScope
 from user.models import Department, DepartmentMembership, User
@@ -35,6 +38,8 @@ DEFAULT_LLM_URL = "http://127.0.0.1:8765/v1"
 UNREACHABLE_LLM_URL = "http://127.0.0.1:9/v1"
 
 DEPARTMENT = "確認用の部門（seed_dev）"
+# 所属する人のいない部門。所属の付け外しの確認（E2Eの管理画面）で、確認用のユーザーを足して外す
+OTHER_DEPARTMENT = "確認用の別の部門（seed_dev）"
 CRUD = ("view", "add", "change", "delete")
 # （username、表示名、permission）。Groupは手元で消されていることがあるので使わず、permissionを直接付ける
 USERS: tuple[tuple[str, str, tuple[AppPermission | str, ...]], ...] = (
@@ -63,6 +68,22 @@ USERS: tuple[tuple[str, str, tuple[AppPermission | str, ...]], ...] = (
             *(f"connector.{action}_databaseconnection" for action in CRUD),
             "task.view_triggerbinding",
             *(f"delivery.{action}_destination" for action in CRUD),
+        ),
+    ),
+    (
+        # 管理画面の確認（E2E）。基盤の管理のうち、seed_dev のものを見ることと、部門と所属・監査ログだけ
+        "check-platform",
+        "確認用の基盤の担当",
+        (
+            "llm.view_llmconnection",
+            "llm.view_modelprofile",
+            "runtime.view_runtimeprofile",
+            "connector.view_connector",
+            "connector.view_databaseconnection",
+            "user.view_user",
+            "user.view_department",
+            "user.change_department",
+            "auditlog.view_logentry",
         ),
     ),
 )
@@ -123,6 +144,24 @@ TASK_CONTENT: dict[str, Any] = {
     ],
 }
 
+# 確認用の部門のSkill（公開済み）。会話で `/` で指定し、偽のLLMの [skill] で資料を読む（E2E）
+SKILL = "確認用のSkill（seed_dev）"
+SKILL_CONTENT: dict[str, Any] = {
+    "description": "確認用のSkillです。取引先の確認の手順を資料に持ちます",
+    "instructions": "取引先の確認の手順は、資料 vendors の手順のとおりに進めてください。",
+    "tools": ["read"],
+    "requires": [],
+    "input_schema": None,
+    "output_schema": None,
+    "connectors": [],
+    "is_sensitive": False,
+}
+SKILL_ASSET_KEY = "vendors"
+SKILL_ASSET_NAME = "取引先の確認の手順.md"
+SKILL_ASSET = (
+    "# 取引先の確認の手順（seed_dev）\n\n1. 取引先コードで台帳を引く。\n2. インボイスの登録番号を確かめる。\n"
+).encode()
+
 DB_CONNECTION = "確認用DBの接続（seed_dev）"
 CONNECTOR = "確認用DB（seed_dev）"
 SCHEMA = "devtools_check"
@@ -165,7 +204,8 @@ class Seeder:
 
     def run(self) -> list[str]:
         """確認用のデータを作るか揃え、何をしたかの行を返す。transactionは呼び出し元が持つ"""
-        department = self._department()
+        department = self._department(DEPARTMENT)
+        self._department(OTHER_DEPARTMENT)
         users = {username: self._user(username, label, perms, department) for username, label, perms in USERS}
         actor = users[ACTOR]
         connections = {
@@ -184,14 +224,15 @@ class Seeder:
             self._check_schema()
             self._connector(actor)
         self._task(users[TASK_OWNER], profiles[TASK_MODEL])
+        self._skill(department, actor)
         return self.lines
 
     def _log(self, kind: str, message: str) -> None:
         self.lines.append(f"{kind}：{message}")
 
-    def _department(self) -> Department:
-        department, created = Department.objects.get_or_create(name=DEPARTMENT, deleted=False)
-        self._log("部門", f"{DEPARTMENT}（{'作成' if created else 'あり'}）")
+    def _department(self, name: str) -> Department:
+        department, created = Department.objects.get_or_create(name=name, deleted=False)
+        self._log("部門", f"{name}（{'作成' if created else 'あり'}）")
         return department
 
     def _user(self, username: str, label: str, perms: Iterable[AppPermission | str], department: Department) -> User:
@@ -393,6 +434,56 @@ class Seeder:
             task.set_suspended(False, actor=owner)
             state += "。再開しました"
         self._log("タスク", f"{TASK}（{owner.username} の個人のタスク。{state}）")
+
+    def _skill(self, department: Department, actor: User) -> None:
+        """確認用の部門のSkill。公開中の版の中身・資料が違えば（停止していれば）、新しい版を公開して元に戻す。
+        編集中のDraftは消す"""
+        content = SKILL_CONTENT
+        assert set(content) == set(SKILL_FIELDS)
+        skill = Skill.objects.filter(
+            scope=SkillScope.DEPARTMENT, department=department, name=SKILL, deleted=False
+        ).first()
+        if skill is not None and skill.created_by_id != actor.pk:
+            raise SeedError(f"「{SKILL}」（Skill）は seed_dev が作ったものではありません")
+        state = "作成" if skill is None else "そのまま"
+        if skill is None or not self._skill_matches(skill, content):
+            with transaction.atomic():
+                if skill is None:
+                    skill = Skill.create_with_draft(
+                        scope=SkillScope.DEPARTMENT, name=SKILL, actor=actor, department=department, **content
+                    )
+                    draft = skill.drafts.get()
+                else:
+                    SkillDraft.objects.filter(skill=skill).delete()
+                    draft = SkillDraft.open(skill, actor=actor)
+                    draft.assets.all().delete()
+                    draft.revise(actor=actor, expected_revision=draft.revision, **content)
+                    state = "新しい版"
+                draft.add_asset(
+                    key=SKILL_ASSET_KEY,
+                    role=SkillAssetRole.REFERENCE,
+                    description="取引先の確認の手順",
+                    src=io.BytesIO(SKILL_ASSET),
+                    filename=SKILL_ASSET_NAME,
+                    actor=actor,
+                    expected_revision=draft.revision,
+                )
+                skill.publish_draft(
+                    draft.uid, actor=actor, expected_revision=draft.revision, change_reason="確認用（seed_dev）"
+                )
+        if skill.suspended:
+            skill.set_suspended(False, actor=actor)
+            state += "。再開しました"
+        self._log("Skill", f"{SKILL}（{DEPARTMENT}。{state}）")
+
+    @staticmethod
+    def _skill_matches(skill: Skill, content: dict[str, Any]) -> bool:
+        """公開中の版が、中身・資料とも確認用のものと同じか。編集中のDraftがあれば違うものとして扱う"""
+        version = skill.current_version
+        if version is None or skill.drafts.exists() or version.content() != content:
+            return False
+        assets = list(version.assets.select_related("resource_version__blob"))
+        return [(a.key, a.resource_version.read()) for a in assets] == [(SKILL_ASSET_KEY, SKILL_ASSET)]
 
 
 def _own[M: models.Model](model: type[M], name: str, actor: User) -> M | None:

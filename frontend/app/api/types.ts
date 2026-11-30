@@ -300,9 +300,12 @@ export type AuditLog = Api<'AuditLog'>
 export type AuditLogChange = Api<'AuditLogChange'>
 export type AuditLogActionEnum = Schemas['AuditLogActionEnum']
 export type AuditLogContentType = Api<'AuditLogContentType'>
-// content_type：'<app_label>.<model>'、actor：ユーザーのIDか 'system'（操作した人のない記録）、日付は 'YYYY-MM-DD'（両端を含む）
+// content_type：'<app_label>.<model>'、object_pk：記録に残った対象のID（完全に一致）、action：作成・変更・削除、
+// actor：ユーザーのIDか 'system'（操作した人のない記録）、日付は 'YYYY-MM-DD'（両端を含む）
 export type AuditLogListParams = ListParams & {
   contentType?: string
+  objectPk?: string
+  action?: Exclude<AuditLogActionEnum, 'access'>
   actor?: string
   timestampFrom?: string | null
   timestampTo?: string | null

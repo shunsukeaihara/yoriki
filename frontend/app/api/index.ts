@@ -1,3 +1,5 @@
+import type { AxiosResponse } from 'axios'
+
 const createAPI = () => {
   const config = useRuntimeConfig()
   const { $i18n } = useNuxtApp()
@@ -461,6 +463,19 @@ const createAPI = () => {
         contentTypes: () => http.get<AuditLogContentType[], AuditLogContentType[]>('v1/audit_logs/content_types/'),
         actors: (params?: ListParams & { search?: string }) =>
           http.get<Paginated<MinimumUser>, Paginated<MinimumUser>>('v1/audit_logs/actors/', { params }),
+        // 一覧と同じ絞り込みの結果のCSV（上限を超えると400。design.md §8）
+        export: async (params?: AuditLogListParams) => {
+          try {
+            return await http.get<Blob, AxiosResponse<Blob>>('v1/audit_logs/export/', {
+              params,
+              responseType: 'blob',
+              timeout: DOWNLOAD_TIMEOUT,
+            })
+          } catch (error) {
+            await parseBlobError(error)
+            throw error
+          }
+        },
       }),
       connectors: (id?: string) => ({
         ...resource<Connector, ConnectorWrite, ConnectorListParams>(http, 'v1/connectors', id),

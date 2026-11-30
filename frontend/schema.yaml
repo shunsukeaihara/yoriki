@@ -4500,6 +4500,21 @@ paths:
         §7.3）
       parameters:
       - in: query
+        name: action
+        schema:
+          type: integer
+          title: アクション
+          enum:
+          - create
+          - delete
+          - update
+        description: |-
+          操作の種類
+
+          * `create` - create
+          * `update` - update
+          * `delete` - delete
+      - in: query
         name: actor
         schema:
           type: string
@@ -4515,6 +4530,11 @@ paths:
         description: The pagination cursor value.
         schema:
           type: string
+      - in: query
+        name: object_pk
+        schema:
+          type: string
+        description: 対象のID（記録に残ったIDと完全に一致）
       - name: ordering
         required: false
         in: query
@@ -4626,6 +4646,24 @@ paths:
                 items:
                   $ref: '#/components/schemas/AuditLogContentType'
           description: ''
+  /api/v1/audit_logs/export/:
+    get:
+      operationId: v1_audit_logs_export_retrieve
+      description: 一覧と同じ絞り込みの結果を、新しい順にCSV（UTF-8、BOM付き）で書き出す。1件を1行にし、変わった列は1つのセルに入れる。100000件を超えるときは400（design.md
+        §8）
+      tags:
+      - manage/audit_log
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            text/csv:
+              schema:
+                type: string
+          description: CSV
+        '400':
+          description: 件数が上限を超える
   /api/v1/budgets/departments/:
     get:
       operationId: v1_budgets_departments_list
@@ -8459,8 +8497,7 @@ components:
             多対多の変更の操作（ほかの列では空）
 
             * `add` - add
-            * `remove` - remove
-            * `clear` - clear
+            * `delete` - delete
           oneOf:
           - $ref: '#/components/schemas/AuditLogChangeOperationEnum'
           - $ref: '#/components/schemas/NullEnum'
@@ -8479,13 +8516,11 @@ components:
     AuditLogChangeOperationEnum:
       enum:
       - add
-      - remove
-      - clear
+      - delete
       type: string
       description: |-
         * `add` - add
-        * `remove` - remove
-        * `clear` - clear
+        * `delete` - delete
     AuditLogContentType:
       type: object
       properties:

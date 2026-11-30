@@ -171,7 +171,7 @@ docker push localhost:5001/yoriki-sandbox-docs:dev
 
 ### 6.1 確認用のデータ（`seed_dev`）
 
-何度流しても同じ状態になる（名前で探して、なければ作り、あれば揃える）。確認の途中で変えたもの（無効にした、版を変えた、permission・所属を足した等）も元に戻す。名前には「（seed_dev）」等を付けてほかのデータと重ならないようにし、下の名前のもの（部門、`check-*` のユーザー、スキーマ `devtools_check` を含む）を `seed_dev` のものとして扱う。作成者を持つもの（LLMの接続・モデル設定・Runtime Profile・Connectorとその接続先）は作成者（`check-admin`）も確かめ、違えば書き換えずに止まる。ロールはクラスタで共有なので、印（コメント `yoriki seed_dev`）のない同じ名前のロールがあれば止まる。`--dry-run` は、同じ処理を最後に取り消して、何をするかだけを表示する。
+何度流しても同じ状態になる（名前で探して、なければ作り、あれば揃える）。確認の途中で変えたもの（無効にした、版を変えた、permission・所属を足した等）も元に戻す。名前には「（seed_dev）」等を付けてほかのデータと重ならないようにし、下の名前のもの（部門、`check-*` のユーザー、スキーマ `devtools_check` を含む）を `seed_dev` のものとして扱う。作成者を持つもの（LLMの接続・モデル設定・Runtime Profile・Connectorとその接続先）は作成者（`check-admin`）も確かめ、違えば書き換えずに止まる。タスクは `check-member` の個人のタスクなので、持ち主と名前で探す。ロールはクラスタで共有なので、印（コメント `yoriki seed_dev`）のない同じ名前のロールがあれば止まる。`--dry-run` は、同じ処理を最後に取り消して、何をするかだけを表示する。
 
 | 種類 | 名前 | 内容 |
 |---|---|---|
@@ -187,6 +187,7 @@ docker push localhost:5001/yoriki-sandbox-docs:dev
 | Runtime Profile | 文書処理（seed_dev） | `--sandbox-image` を指定したときだけ。管理画面と同じくレジストリで確かめる（手元のレジストリは `YORIKI_SANDBOX_INSECURE_REGISTRIES=localhost:5001` が要る）。資源の上限は、管理画面で変えた値を残す。既定のRuntime Profileがなければ既定にする |
 | スキーマ | `devtools_check` | YorikiのDBの中に作る。表 `vendors`（取引先3件）・`invoices`（請求3件）は毎回作り直す。2つの表だけを読むロール `devtools_check_ro` を作る（PostgreSQLのクラスタで共有。DBの利用者にロールを作る権限が要る。`deploy/compose.dev.yaml` のものは持っている） |
 | Connector | 確認用DB（seed_dev） | 全社。上のスキーマの2つの表を公開する。接続先は「確認用DBの接続（seed_dev）」。`--skip-database` でスキーマと一緒に飛ばす |
+| タスク | 確認用のタスク（seed_dev） | `check-member` の個人のタスク。入力は「依頼」（文字・必須）と「資料」（ファイル・任意）で、依頼をそのままプロンプトに埋め込む。依頼に台本の語（§6.2）を書くと、その動きをする（E2Eの手動実行）。中身を変えた・停止したときは元に戻す |
 
 - パスワード（`--password`。既定 `yoriki-check`）は、SSOの設定がない手元では、パスワードでのログインにそのまま使える。違うときだけ設定し直す（作ったセッションが切れないように）。
 - API key・DBのパスワードは、そのときの `YORIKI_SECRET_ENCRYPTION_KEYS` で暗号化して保存する。apiと同じ `.envrc` を読み込んで流す。
@@ -203,6 +204,8 @@ OpenAI互換の `POST /v1/chat/completions`（ストリーミングだけ）と 
 | `[skill]` | 一覧の最初のSkillを読み込み、資料があれば最初の1つを `read` してから答える |
 | `[skill-edit]` | `request_skill_edit` で一覧の最初のSkillの編集を提案する。承認した後の編集のRunでは、`get_skill` → `update_skill_draft`（説明を直す）→ `publish_skill_draft` |
 | `[shell]` | `shell` で作業領域を見て、結果を答える |
+| `[input]` | `shell` で `/workspace/input` のファイルを読み、中身を答える（タスクの「資料」の確認） |
+| `[sleep]` | 短い `shell` でSandboxが起動したのを確かめ、「長いコマンドを動かします。」と答えてから、2分かかる `shell` を動かす（Toolの途中の停止の確認） |
 | `[file]` | `write` で `/workspace/output/result.md` を書く |
 | `[ask]` | `ask_user` で対象月を尋ね、回答を受けて答える |
 | `[todo]` | `todo_write` で作業の計画を書く |

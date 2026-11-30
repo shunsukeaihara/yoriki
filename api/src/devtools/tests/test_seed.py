@@ -17,6 +17,7 @@ from llm.factories import LLMConnectionFactory, ModelProfileFactory
 from llm.models import LLMConnection, ModelProfile
 from runtime.models import RuntimeProfile
 from runtime.registry import ImageReference, InspectedImage
+from task.models import TaskAction, TaskDefinition, TaskDefinitionRevision, TaskScope
 from user.factories import DepartmentFactory, UserFactory
 from user.models import Department, DepartmentMembership, User
 from utils.permissions import AppPermission
@@ -39,6 +40,8 @@ def counts() -> dict[str, int]:
         "profiles": ModelProfile.objects.count(),
         "versions": sum(p.versions.count() for p in ModelProfile.objects.all()),
         "connectors": Connector.objects.count(),
+        "tasks": TaskDefinition.objects.count(),
+        "task_revisions": TaskDefinitionRevision.objects.count(),
     }
 
 
@@ -56,6 +59,7 @@ def test_seed_is_idempotent(seeder):
     assert counts() == before
     assert "モデル設定：偽モデル（seed_dev）（そのまま）" in second.lines
     assert "Connector：確認用DB（seed_dev）（全社。そのまま）" in second.lines
+    assert "タスク：確認用のタスク（seed_dev）（check-member の個人のタスク。そのまま）" in second.lines
 
     member, lead, admin = (User.objects.get(username=u) for u, _, _ in seed.USERS)
     assert member.check_password(seed.DEFAULT_PASSWORD)
@@ -82,6 +86,36 @@ def test_seed_is_idempotent(seeder):
         assert [row[0] for row in cursor.fetchall()] == ["A商事", "B物産", "C工業"]
         cursor.execute("SELECT has_table_privilege(%s, %s, 'SELECT')", [seeder.db_role, f"{seed.SCHEMA}.invoices"])
         assert cursor.fetchone()[0]
+
+    # 確認用の社員が手動実行できる個人のタスク（E2E）
+    task = TaskDefinition.objects.get(name=seed.TASK)
+    assert (task.scope, task.owner) == (TaskScope.PERSONAL, member)
+    assert task.can(member, TaskAction.RUN) and not task.can(lead, TaskAction.RUN)
+    assert task.current_revision is not None and task.current_revision.model_profile == fake
+    assert [(i["name"], i["type"]) for i in task.current_revision.inputs] == [
+        ("request", "string"),
+        ("document", "file"),
+    ]
+
+
+def test_seed_restores_the_task(seeder):
+    """確認の途中で変えたタスク（中身を変えた、停止した）を元に戻す"""
+    seeder.database = False
+    seeder.run()
+    task = TaskDefinition.objects.get(name=seed.TASK)
+    assert task.current_revision is not None
+    fields = {name: getattr(task.current_revision, name) for name in seed.TASK_FIELDS}
+    task.revise(actor=task.owner, expected_version=1, **(fields | {"prompt_template": "変えた"}))
+    task.set_suspended(True)
+
+    Seeder(database=False).run()
+    task.refresh_from_db()
+    assert not task.suspended
+    assert task.current_revision is not None
+    assert (task.current_revision.number, task.current_revision.prompt_template) == (
+        3,
+        seed.TASK_CONTENT["prompt_template"],
+    )
 
 
 def test_seed_restores_changed_data(seeder):

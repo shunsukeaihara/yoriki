@@ -767,7 +767,7 @@ class TestGemini:
             Completed(StopReason.TOOL_USE, "resp_g"),
         ]
         request = recorder.requests[-1]
-        assert "/v1/models/test-model:streamGenerateContent" in str(request.url)
+        assert "/v1beta/models/test-model:streamGenerateContent" in str(request.url)
         assert request.headers["x-goog-api-key"] == "sk-test-0123456789abcd"
         sent = recorder.sent
         assert sent["systemInstruction"]["parts"][0]["text"] == "簡潔に答える"

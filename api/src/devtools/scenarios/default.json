@@ -112,6 +112,40 @@
       "reply": {"text": "コマンドの結果です。\n\n```\n${result}\n```"}
     },
     {
+      "name": "長いコマンドの前にSandboxを確かめる",
+      "when": {"prompt": "[sleep]", "tools": "shell", "step": 0},
+      "reply": {
+        "text": "Sandboxを確かめます。",
+        "tool_calls": [{"name": "shell", "arguments": {"description": "Sandboxを確かめる", "command": "true"}}]
+      }
+    },
+    {
+      "name": "長いコマンドを動かす",
+      "when": {"prompt": "[sleep]", "called": "shell", "step": 1},
+      "reply": {
+        "text": "長いコマンドを動かします。",
+        "tool_calls": [{"name": "shell", "arguments": {"description": "2分かかるコマンド", "command": "sleep 120; echo 長いコマンドが終わりました"}}]
+      }
+    },
+    {
+      "name": "長いコマンドの結果で答える",
+      "when": {"prompt": "[sleep]", "called": "shell"},
+      "reply": {"text": "長いコマンドの結果です。\n\n```\n${result}\n```"}
+    },
+    {
+      "name": "入力のファイルを読む",
+      "when": {"prompt": "[input]", "tools": "shell", "step": 0},
+      "reply": {
+        "text": "入力のファイルを読みます。",
+        "tool_calls": [{"name": "shell", "arguments": {"description": "入力のファイルを読む", "command": "ls /workspace/input && cat /workspace/input/*"}}]
+      }
+    },
+    {
+      "name": "入力のファイルで答える",
+      "when": {"prompt": "[input]", "called": "shell"},
+      "reply": {"text": "入力のファイルを読みました。\n\n```\n${result}\n```"}
+    },
+    {
       "name": "成果物を書く",
       "when": {"prompt": "[file]", "tools": "write", "step": 0},
       "reply": {

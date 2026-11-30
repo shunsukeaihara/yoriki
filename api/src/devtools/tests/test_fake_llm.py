@@ -255,6 +255,20 @@ def test_default_scenario_edits_a_skill():
     assert json.loads(reply["tool_calls"][0]["arguments"]) == {"expected_revision": 4, "change_reason": "偽のLLMの確認"}
 
 
+def test_default_scenario_runs_a_long_command_after_the_sandbox_is_ready():
+    """既定の台本の [sleep]：先に短いコマンドでSandboxの起動を待ち、文を出してから長いコマンドを動かす
+    （E2EでToolの途中の停止を確かめる）"""
+    responder = Responder(DEFAULT_SCENARIO)
+    messages = [{"role": "user", "content": "[sleep] 止めてください"}]
+    assert responder.choose(body(messages, tools=("shell",)))[0] == "長いコマンドの前にSandboxを確かめる"
+    messages += [call("shell"), {"role": "tool", "content": "exit code 0"}]
+    name, _turn, reply = responder.choose(body(messages, tools=("shell",)))
+    assert name == "長いコマンドを動かす"
+    assert reply["tool_calls"][0]["arguments"]["command"].startswith("sleep 120")
+    messages += [call("shell"), {"role": "tool", "content": "長いコマンドが終わりました"}]
+    assert responder.choose(body(messages, tools=("shell",)))[0] == "長いコマンドの結果で答える"
+
+
 def test_server_answers_errors_without_dropping(tmp_path):
     """台本がない・要求の形が崩れているときも、500とエラーの文を返す"""
     responder = write_scenario(tmp_path, {})

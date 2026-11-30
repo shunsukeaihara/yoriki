@@ -37,6 +37,18 @@ test('動いている Run を停止できる', async ({ page }) => {
   await expect(page.getByText('長い答えの終わりです。')).toBeHidden()
 })
 
+test('Sandbox のコマンドの途中で Run を停止できる', async ({ page }) => {
+  test.setTimeout(240_000)
+  await startConversation(page, `${uniqueWord()} [sleep]`)
+  // 短いコマンドで Sandbox が起動したのを確かめてから、2分かかるコマンドを動かす（偽の LLM の台本）
+  await expect(page.getByText('長いコマンドを動かします。')).toBeVisible({ timeout: 180_000 })
+  await stopButton(page).click()
+  // コマンドの終わりを待たずに止まる
+  await expect(runStatus(page)).toHaveText('停止済み')
+  await expectFinished(page)
+  await expect(page.getByText('長いコマンドの結果です。')).toBeHidden()
+})
+
 test('確認に回答すると Run が再開する', async ({ page }) => {
   await startConversation(page, `${uniqueWord()} [ask]`)
   await expect(page.getByRole('paragraph').filter({ hasText: 'どの月の請求書を確かめますか。' })).toBeVisible()

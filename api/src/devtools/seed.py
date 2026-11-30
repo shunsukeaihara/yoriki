@@ -2,7 +2,7 @@
 
 名前には「（seed_dev）」等を付けてほかのデータと重ならないようにし、その名前のものを自分のものとして扱う。作成者を
 持つもの（LLMの接続・モデル設定・Runtime Profile・Connectorとその接続先）は、作成者（確認用の全社の担当）も確かめ、
-違えば止める。ロールはクラスタで共有なので、印（コメント）のないものは使わない。
+違えば止める。タスクは確認用の社員の個人のタスクなので、持ち主と名前で探す。ロールはクラスタで共有なので、印（コメント）のないものは使わない。
 本番の設定では作らない（管理コマンドは DEBUG のときだけ動く）。パスワード等は確認用の固定の値
 """
 
@@ -22,6 +22,8 @@ from plugin import builtin
 from runtime.models import VERSION_FIELDS as RUNTIME_FIELDS
 from runtime.models import RuntimeProfile, RuntimeProfileVersion
 from runtime.registry import inspect_image
+from task.models import REVISION_FIELDS as TASK_FIELDS
+from task.models import TaskDefinition, TaskDefinitionRevision, TaskInputType, TaskScope
 from user.models import Department, DepartmentMembership, User
 from utils.permissions import AppPermission, to_perm_str
 
@@ -92,6 +94,35 @@ MODELS: tuple[tuple[str, str, dict[str, Any]], ...] = (
 
 RUNTIME_PROFILE = "文書処理（seed_dev）"
 
+# 確認用の社員の個人のタスク。依頼に偽のLLMの台本の語（[long] 等）を書いて動きを選ぶ（E2Eの手動実行）
+TASK = "確認用のタスク（seed_dev）"
+TASK_OWNER = "check-member"
+TASK_MODEL = "偽モデル（seed_dev）"
+TASK_CONTENT: dict[str, Any] = {
+    "description": "確認用のタスクです。依頼に偽のLLMの台本の語を書くと、その動きをします",
+    "prompt_template": "確認用のタスクの依頼です：{{ inputs.request }}\n資料：{{ inputs.document }}",
+    "inputs": [
+        {
+            "name": "request",
+            "label": "依頼",
+            "type": TaskInputType.STRING,
+            "required": True,
+            "description": "",
+            "choices": [],
+            "max_length": 200,
+        },
+        {
+            "name": "document",
+            "label": "資料",
+            "type": TaskInputType.FILE,
+            "required": False,
+            "description": "",
+            "choices": [],
+            "max_length": None,
+        },
+    ],
+}
+
 DB_CONNECTION = "確認用DBの接続（seed_dev）"
 CONNECTOR = "確認用DB（seed_dev）"
 SCHEMA = "devtools_check"
@@ -141,8 +172,10 @@ class Seeder:
             FAKE_CONNECTION: self._llm_connection(FAKE_CONNECTION, self.llm_url, actor, timeout=60),
             UNREACHABLE_CONNECTION: self._llm_connection(UNREACHABLE_CONNECTION, UNREACHABLE_LLM_URL, actor, timeout=5),
         }
-        for name, connection_name, fields in MODELS:
-            self._model_profile(name, connections[connection_name], fields, actor)
+        profiles = {
+            name: self._model_profile(name, connections[connection_name], fields, actor)
+            for name, connection_name, fields in MODELS
+        }
         if self.sandbox_image:
             self._runtime_profile(actor)
         else:
@@ -150,6 +183,7 @@ class Seeder:
         if self.database:
             self._check_schema()
             self._connector(actor)
+        self._task(users[TASK_OWNER], profiles[TASK_MODEL])
         return self.lines
 
     def _log(self, kind: str, message: str) -> None:
@@ -199,7 +233,7 @@ class Seeder:
         self._log("LLMの接続", f"{name}（{url}。揃えました）")
         return conn
 
-    def _model_profile(self, name: str, conn: LLMConnection, fields: dict[str, Any], actor: User) -> None:
+    def _model_profile(self, name: str, conn: LLMConnection, fields: dict[str, Any], actor: User) -> ModelProfile:
         content = _version_fields(ModelProfileVersion, MODEL_FIELDS, MODEL_COMMON | fields | {"connection": conn})
         profile = _own(ModelProfile, name, actor)
         if profile is None:
@@ -219,6 +253,7 @@ class Seeder:
             profile.make_default()
             state += "。既定にしました"
         self._log("モデル設定", f"{name}（{state}）")
+        return profile
 
     def _runtime_profile(self, actor: User) -> None:
         profile = _own(RuntimeProfile, RUNTIME_PROFILE, actor)
@@ -340,6 +375,24 @@ class Seeder:
                 connector.is_active = True
                 connector.save(update_fields=["is_active", "updated"])
         self._log("Connector", f"{CONNECTOR}（全社。{state}）")
+
+    def _task(self, owner: User, model_profile: ModelProfile) -> None:
+        """確認用の社員の個人のタスク。個人のタスクは持ち主だけのものなので、持ち主と名前で探す"""
+        content = _version_fields(TaskDefinitionRevision, TASK_FIELDS, TASK_CONTENT | {"model_profile": model_profile})
+        task = TaskDefinition.objects.filter(scope=TaskScope.PERSONAL, owner=owner, name=TASK, deleted=False).first()
+        if task is None:
+            TaskDefinition.create_with_revision(
+                scope=TaskScope.PERSONAL, name=TASK, actor=owner, change_reason="確認用（seed_dev）", content=content
+            )
+            self._log("タスク", f"{TASK}（{owner.username} の個人のタスク。作成）")
+            return
+        before = task.current_revision_id
+        task.revise(actor=owner, expected_version=task.version_number, change_reason="確認用（seed_dev）", **content)
+        state = "そのまま" if task.current_revision_id == before else "新しい版"
+        if task.suspended:
+            task.set_suspended(False, actor=owner)
+            state += "。再開しました"
+        self._log("タスク", f"{TASK}（{owner.username} の個人のタスク。{state}）")
 
 
 def _own[M: models.Model](model: type[M], name: str, actor: User) -> M | None:

@@ -17,7 +17,7 @@ test('Sandbox のスクリプトから Connector を照会できる', async ({ p
   await sendWith(page, `${uniqueWord()} [script]`, { connector: SEED.connector })
   // Sandbox の起動を待つ。スクリプトは取引先2件と、表の説明（2つ）を出す
   await expect(page.getByText('スクリプトの結果です。')).toBeVisible({ timeout: 180_000 })
-  await expect(page.getByText("2 ['A商事', 'B物産']")).toBeVisible()
-  await expect(page.getByText('2 tables')).toBeVisible()
+  await expect(page.getByText("2 ['A商事', 'B物産']").first()).toBeVisible()
+  await expect(page.getByText('2 tables').first()).toBeVisible()
   await expect(runStatus(page)).toHaveText('完了')
 })

@@ -52,6 +52,6 @@ test('ファイルを渡して実行すると、Sandbox で読める', async ({ 
   })
   // Sandbox の起動を待つ
   await expect(page.getByText('入力のファイルを読みました。')).toBeVisible({ timeout: 180_000 })
-  await expect(page.getByText(`確認用の資料 ${word}`)).toBeVisible()
+  await expect(page.getByText(`確認用の資料 ${word}`).first()).toBeVisible()
   await expect(runStatus(page)).toHaveText('完了')
 })

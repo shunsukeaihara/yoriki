@@ -18,12 +18,15 @@ services:
     ports: ['127.0.0.1:5001:5000']
     networks: [backend, egress]
 
-  # 確認用のデータ（development.md §6.1）。確認用のConnectorは、E2Eで使わないので作らない
+  # 確認用のデータ（development.md §6.1）。確認用のConnector（スキーマとロールはYorikiのDBに作る）と、Skillの資料
+  # （Local保存）も入れるので、apiと同じ保存先を書けるようにmountする
   seed:
     extends: { file: compose.app.yaml, service: migrate }
     command: >-
-      python manage.py seed_dev --skip-database --llm-url http://fake-llm:8765/v1
+      python manage.py seed_dev --llm-url http://fake-llm:8765/v1
       --sandbox-image registry:5000/yoriki-sandbox-docs@${YORIKI_E2E_SANDBOX_DIGEST:-}
+    volumes:
+      - /var/lib/yoriki/objects:/var/lib/yoriki/objects
     depends_on:
       postgres: { condition: service_healthy }
       registry: { condition: service_started }

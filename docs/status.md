@@ -2,7 +2,7 @@
 
 作業を引き継ぐための文書。何ができていて、何が決まっていて、次に何をするかをまとめる。作業の区切りごとに更新する。
 
-- 最終更新：2026-12-01（E2Eの補強（タスクの手動実行・停止・ファイルの入力、Sandboxのコマンドの途中の停止）を #167 で行った。次の作業は利用者と決める。§4）
+- 最終更新：2026-12-01（E2Eの残り（会話のConnector・Skill・サブエージェント、管理画面）を #168 で足した。次の作業は利用者と決める。§4）
 - 何を作るかは [design.md](design.md)（実装の順番は §12）、どう書くかは各規約（[backend-conventions.md](backend-conventions.md)、[frontend-conventions.md](frontend-conventions.md)、[development.md](development.md)、[deployment.md](deployment.md)）を正とする。本書と食い違う場合は、それらを優先する。
 
 ---
@@ -84,6 +84,7 @@
 | #165 | 依存の更新（Dependabotの #153〜#163 をまとめた）：google-genai 3.3.0（既定のAPIの版が `v1` になったが、機能の多い `v1beta` に固定した。既定のHTTPクライアントの `httpx2` は、`httpx.Client` を渡しているので関係しない）、anthropic 2.8.0、openai 3.51.0、psycopg 3.3.9、django-allauth 65.22.1、prettier 3.10.1（2ファイルを整形し直した）、eslint 10.15.0、sandboxの ruff 0.17.5・pytest 9.2.0、mise-action 5.2.8、cloudflared 2026.11.0 ほか |
 | #166 | 監査ログの画面の残り（design.md 0.76 §8）：絞り込みに対象のID（`object_pk`）と操作の種類（`action`。作成・変更・削除）を足した。`GET v1/audit_logs/export/` で同じ絞り込みの結果をCSV（UTF-8、BOM付き、1件を1行、10万件まで。超えると400）で書き出す（`audit/csv_export.py`）。変わった列の外部キーは「今の表示名（ID）」に（ページ・1000件ごとに参照先のModelごとにまとめて引く）、真偽の値は「はい」「いいえ」に。多対多の操作名をauditlogの `add`・`delete` に合わせた（#164 では `remove`・`clear` と書いていて、画面の操作名が空だった） |
 | #167 | E2Eの補強：`seed_dev` に確認用の個人のタスク（development.md §6.1）、偽のLLMの台本に `[input]`・`[sleep]`（§6.2）。タスクの手動実行・実行の停止・ファイルの入力、会話のSandboxのコマンドの途中の停止のE2E |
+| #168 | E2Eの残り：`seed_dev` に確認用の部門のSkill・誰も所属しない部門・確認用の基盤の担当 `check-platform`（development.md §6.1）。会話のConnector（`[query]`・`[script]`）・Skill・サブエージェント、管理画面（permissionでの出し分け、一覧と詳細、所属の付け外し、監査ログの絞り込みとCSV）のE2E |
 | #87 | 発言の渡し方（design.md 0.51 §5.5・§11.4、harness.md §7.5・§10.1・§10.2・§10.4）：発言の種類の選択をなくし、`/`・`@` を指定した発言も親へ渡す。Skill・Connectorの一覧を発言ごとに作り直し、`skill`・`connector` の引数を文字列にする。Runがアクセスできるものを権限モデルだけで決め、`/`・`@`、タスクの定義、Skillの宣言と `tools` は使用の指示にする（タスク・評価のRunも絞らない） |
 
 各PRの中身は、Pull Requestの説明と設計書を見る。
@@ -112,7 +113,7 @@
 
 - CSPの `style-src 'unsafe-inline'` はそのまま（Nuxt UIとVueがスタイルをインラインで入れるため。deployment.md §4.1）。Djangoの画面（`/api/admin/`、Swagger UI）にはCSPを付けていない。
 - フロントエンド：`app.config.ts`（テーマの色。primary / neutralを決める）。
-- E2Eで後回しにしたもの：Connector、Skill、サブエージェント、管理画面。
+- E2Eで後回しにしたもの：Skillの修正チャット（`[skill-edit]` は公開まで進み、流すたびに `seed_dev` のSkillの版が増えるので入れなかった）、Skillの画面での作成・公開・評価、タスク・Connector・出口等の作成と変更の画面（作ると流すたびに増える）、個人のConnector（まだない）。
 - 応答の途中の停止で後回しにしたもの：プロバイダへつなぐ途中（TCPの接続・TLSの確立）の打ち切り、Draftの評価の判定の呼出しの打ち切り、打ち切った応答の届かない推論・Tool呼出しの分の利用量、プロバイダのエラーで切れた応答の利用量の見積もり（今も数えない）、途中までの文をサブエージェントから親へ返すこと。
 - CI：本体のイメージのレジストリへのpush（使うレジストリが未決。design.md §13）、Sandboxのイメージのmulti-arch（arm64）のビルドとDocker Hubへのpush・脆弱性スキャン（公開先のorgが未決）。
 - Compose：channel-listener（DiscordのGateway。DiscordのPRで作る）。
@@ -158,8 +159,12 @@
 
 **今の状態（2026-11-03。2026-11-11 に⑦まで進んだ）**：design.md §12の第1段階のうち、Skill（①〜⑤）と、Connector・タスク・配信（①〜⑦、Connectorの④a・④b）は終わった（#72・#73まで）。今は、業務（下の「第1段階の順番」の3）を作る前の整理を、利用者と決めた次の順で進めている。文書の整理は #74 と、その残り（design.md・harness.md の突き合わせ。#75）で、テストの高速化は #76 で行った（バックエンドのテスト全体は、手元（8コア）で約5分から約35秒に、4並列でも約45秒になった）。#74 では、status.md の終わった段階の「決めたこと・判断した点」を設計書と突き合わせ、設計書になかった今の動きに関わるものを design.md・authorization.md・harness.md・frontend-conventions.md・sandbox/CONTRACT.md へ移してから消した（経過・レビュー・確かめたことは消した。各PRの説明に残っている）。§1 はPRごとの短い一覧にした。確認用の道具は #77 で入れた（偽のLLM `fake_llm`、確認用のデータ `seed_dev`、ログイン済みのセッション `dev_session`。development.md §6）。 2026-11-06 に、agentセッションとSandboxのイメージの案を設計書へ反映した。実装は下の⑦（Sandboxのイメージ）まで済んだ。後回しにしていた画面・コマンドは、タスクの実行の論理削除（#151）、物理削除の管理コマンド（#152）、監査ログの画面#164で終わった。
 
-**次の作業**（#167 のマージを確かめてから）：まだ決めていない。利用者に次の候補から選んでもらう。
-- 対話の連携の残り（下の「これまでの経過（#122）」）、E2Eの残り（§3）。
+**次の作業**（#168 のマージを確かめてから）：まだ決めていない。利用者に次の候補から選んでもらう。
+- 対話の連携の残り（下の「これまでの経過（#122）」）、§3 のほかの課題。
+
+これまでの経過（#168）：2026-12-01 に利用者が「E2Eの残り」を選び、Connector・Skill・サブエージェント・管理画面のすべてを入れると決めた。Skillは「使うだけ」（修正チャットは版が増えるので入れない）。管理画面は、permissionでの出し分け・所属の付け外し・監査ログ（絞り込みとCSV）・一覧と詳細を巡る、の4つ。決めたこと（development.md §6.1・§3.2 に書いた）：使うものは `seed_dev` で用意する。足したもの：確認用の部門の公開済みのSkill「確認用のSkill（seed_dev）」（Tool `read`、資料 `vendors` を1つ。評価ケースなし。違えば新しい版を公開して戻し、開いたDraftは消す）、誰も所属しない部門「確認用の別の部門（seed_dev）」（E2Eで `check-member` を足して外す）、ユーザー `check-platform`「確認用の基盤の担当」（LLMの接続・モデル設定・Runtime Profile・Connector・接続先・ユーザーを見る、部門を変える、監査ログを見る。`devadmin` はCIにいないので新しく作った）。E2Eは7件増えて18件（`connector.spec.ts` 2件、`skill.spec.ts` 1件、`conversation.spec.ts` にサブエージェント1件、`manage.spec.ts` 4件。ログインの準備は2人分）。実装で分かったこと：Skill・Connectorを指定できるのは会話の画面の入力欄だけ（新しい会話の画面にはない）なので、会話を一度始めてから指定して送る（`sendWith`）。偽のLLMは文脈（使えるSkillの一覧の説明）にある台本の語にも反応するので、`seed_dev` のSkillの説明・手順に `[skill]` 等を書かない（書いたら `check-member` の会話がすべて `[skill]` の動きになった。テストで確かめる）。CIの `seed`（`deploy/compose.e2e.yaml`）は、確認用のConnectorを作るよう `--skip-database` を外し、Skillの資料を保存するため保存先を書込みでmountした（最初のCIで、資料を保存できずに止まった）。スクリプトの出力は、応答の本文とToolの結果の両方に出ることがある（CIの2回目・3回目で厳密な一致が2つに当たった。#167 のタスクのファイルの入力のテストも同じなので直した）ので、最初の1つで確かめる。
+
+#168 で確かめたこと：手元で、`devtools` のテスト（34件）・ruff・mypy、フロントエンドのlint・整形・型。使い捨てのDB `yoriki_e2e`・偽のLLM・uvicorn・qcluster・`pnpm dev`（Sandboxはrunc。イメージは作り直した）でE2E全体（20件成功。CSPの1件は開発サーバーでは飛ばす）。GitHub Actionsの #168 のCIは、ラベル `e2e` のE2E（gVisor。21件。CSPを含む）を含めてすべて成功した。試していないこと：マージの後の `main` へのpushでのE2E。Codexのレビューは受けていない。
 
 これまでの経過（#167）：2026-11-30 に利用者が「E2Eの補強」を選び、範囲を決めた。決めたこと：E2Eで使うタスクは画面から作らず（E2Eのデータは消さないので、流すたびに増える）、`seed_dev` に `check-member` の個人のタスク「確認用のタスク（seed_dev）」を足す。入力は「依頼」（文字・必須）と「資料」（ファイル・任意）で、依頼に偽のLLMの台本の語を書いて動きを選ぶ。E2Eは4件：手動実行して完了を見る、実行の画面から停止する（`[long]`）、ファイルを渡してSandboxで読む（`[input]`）、会話でSandboxのコマンドの途中で停止する（`[sleep]`）。`[sleep]` は、短い `shell` でSandboxの起動を確かめ、文を出してから2分かかる `shell` を動かす2段にした（画面ではSandboxの起動中とコマンドの実行中を見分けられないため）。停止の依頼が届くと、動いているコマンドは裏のジョブに回された後、Runの終わりで止められる。
 

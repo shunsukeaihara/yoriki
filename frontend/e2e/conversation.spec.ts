@@ -72,3 +72,12 @@ test('Sandbox で書いた成果物をダウンロードできる', async ({ pag
   const path = await (await download).path()
   expect(await readFile(path, 'utf8')).toContain(`${word} [file]`)
 })
+
+test('サブエージェントに任せ、その報告を受けて答える', async ({ page }) => {
+  test.setTimeout(240_000)
+  await startConversation(page, `${uniqueWord()} [subagent]`)
+  await expect(page.getByText('作業領域の確認をサブエージェントに任せます。')).toBeVisible()
+  // 子は Sandbox でコマンドを動かしてから報告する。報告が届くと、親が続きを答える
+  await expect(page.getByText('サブエージェントの報告を受け取りました。')).toBeVisible({ timeout: 180_000 })
+  await expectFinished(page)
+})

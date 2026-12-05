@@ -10,7 +10,7 @@ from plugin import registry
 from plugin.fields import ExtensionField
 from plugin.spec import ExtensionType
 from user.models import Department
-from user.serializers import MinimumDepartmentSerializer
+from user.serializers import DOMAIN_RE, MinimumDepartmentSerializer
 from utils.crypto import is_encryption_configured
 from utils.exceptions import Conflict
 
@@ -22,10 +22,16 @@ from .models import (
     ConnectorScope,
     ConnectorVersion,
     DatabaseConnection,
+    OAuthApp,
+    OAuthService,
+    OAuthTokenStatus,
     Operation,
 )
+from .oauth import callback_url
 
 MAX_TABLES = 500
+# 管理画面で作るConnectorの範囲（部門・全社・システム）
+SHARED_SCOPE_CHOICES = [(value, label) for value, label in ConnectorScope.choices if value != ConnectorScope.PERSONAL]
 MAX_PARAMS = 100
 
 
@@ -292,7 +298,8 @@ class ConnectorSerializer(serializers.ModelSerializer):
         help_text=_("個人情報を主な中身とする範囲。ローカルLLMのモデルを使うタスク・会話にだけ割り当てる"),
     )
     change_reason = serializers.CharField(max_length=500, required=False, allow_blank=True, write_only=True)
-    scope = serializers.ChoiceField(choices=ConnectorScope.choices, help_text=_("範囲。作成した後は変えられない"))
+    # 個人のものは本人が業務画面で接続したときに作る（design.md §4.9.7）ので、管理画面では選べない
+    scope = serializers.ChoiceField(choices=SHARED_SCOPE_CHOICES, help_text=_("範囲。作成した後は変えられない"))
     scope_display = serializers.CharField(source="get_scope_display", read_only=True)
     department: "serializers.SlugRelatedField[Department]" = serializers.SlugRelatedField(
         slug_field="uid",
@@ -428,7 +435,7 @@ class ConnectorUpdateSerializer(ConnectorSerializer):
     """Connectorの更新。使うDB接続と範囲・部門は変えられないので、読み取り専用にする"""
 
     connection = serializers.SlugRelatedField(slug_field="uid", read_only=True)
-    scope = serializers.ChoiceField(choices=ConnectorScope.choices, read_only=True)
+    scope = serializers.ChoiceField(choices=SHARED_SCOPE_CHOICES, read_only=True)
     department = serializers.SlugRelatedField(slug_field="uid", read_only=True)
 
     class Meta(ConnectorSerializer.Meta):
@@ -627,3 +634,177 @@ class ConnectorQueryResultSerializer(serializers.Serializer):
             "elapsed_ms": result.elapsed_ms,
             "tables": list(result.tables),
         }
+
+
+# --- 個人Connector（design.md §4.9.7） ---
+
+
+class OAuthAppSerializer(serializers.ModelSerializer):
+    """個人Connectorの連携先の作成と表示。client secretは書き込み専用で、応答には末尾の4文字だけを出す"""
+
+    id = serializers.CharField(source="uid", read_only=True)
+    service_display = serializers.CharField(source="get_service_display", read_only=True)
+    client_secret = serializers.CharField(
+        write_only=True,
+        required=False,
+        max_length=1000,
+        help_text=_("作成では必須。更新では、送らなければ変更しない"),
+    )
+    has_client_secret = serializers.SerializerMethodField()
+    client_secret_hint = serializers.SerializerMethodField()
+    allowed_email_domains = serializers.ListField(
+        child=serializers.CharField(max_length=253),
+        allow_empty=False,
+        help_text=_("接続できるアカウントのメールアドレスのドメイン（例：example.co.jp）"),
+    )
+    callback_url = serializers.SerializerMethodField(
+        help_text=_("プロバイダのアプリの登録に、リダイレクトURIとして登録するURL")
+    )
+    created_by: "serializers.SlugRelatedField[Any]" = serializers.SlugRelatedField(slug_field="uid", read_only=True)
+
+    class Meta:
+        model = OAuthApp
+        fields = [
+            "id",
+            "service",
+            "service_display",
+            "client_id",
+            "client_secret",
+            "has_client_secret",
+            "client_secret_hint",
+            "tenant_id",
+            "hosted_domain",
+            "allowed_email_domains",
+            "callback_url",
+            "is_active",
+            "created_by",
+            "created",
+            "updated",
+        ]
+        read_only_fields = ["created", "updated"]
+
+    def get_has_client_secret(self, obj: OAuthApp) -> bool:
+        return bool(obj.client_secret)
+
+    def get_client_secret_hint(self, obj: OAuthApp) -> str:
+        return obj.client_secret.hint
+
+    def get_callback_url(self, obj: OAuthApp) -> str:
+        return callback_url(self.context["request"])
+
+    def validate_service(self, value: str) -> str:
+        if OAuthApp.objects.filter(deleted=False, service=value).exists():
+            raise serializers.ValidationError(_("この種類の連携先はすでにあります"))
+        return value
+
+    def validate_client_id(self, value: str) -> str:
+        return value.strip()
+
+    def validate_client_secret(self, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError(_("client secretを入力してください"))
+        if not is_encryption_configured():
+            raise serializers.ValidationError(
+                _("client secretを保存するための暗号化の鍵（YORIKI_SECRET_ENCRYPTION_KEYS）が設定されていません")
+            )
+        return value
+
+    def validate_tenant_id(self, value: str) -> str:
+        return value.strip()
+
+    def validate_hosted_domain(self, value: str) -> str:
+        value = value.strip().lower()
+        if value and not DOMAIN_RE.match(value):
+            raise serializers.ValidationError(_("ドメインの形式が正しくありません"))
+        return value
+
+    def validate_allowed_email_domains(self, value: list[str]) -> list[str]:
+        domains = list(dict.fromkeys(d.strip().lower().lstrip("@") for d in value if d.strip()))
+        if not domains:
+            raise serializers.ValidationError(_("ドメインを1つ以上入力してください"))
+        invalid = [d for d in domains if not DOMAIN_RE.match(d)]
+        if invalid:
+            raise serializers.ValidationError(_("ドメインの形式が正しくありません：%s") % "、".join(invalid))
+        return domains
+
+    def validate(self, attrs):
+        # 種類は作成時だけ入力できる。更新（OAuthAppUpdateSerializer）では既存の値で検証する
+        service = attrs.get("service", getattr(self.instance, "service", None))
+        tenant_id = attrs.get("tenant_id", getattr(self.instance, "tenant_id", ""))
+        hosted_domain = attrs.get("hosted_domain", getattr(self.instance, "hosted_domain", ""))
+
+        errors = defaultdict(list)
+        if self.instance is None and not attrs.get("client_secret"):
+            errors["client_secret"].append(_("client secretを入力してください"))
+        if service == OAuthService.MICROSOFT:
+            # テナントを固定しないと、他社や私物のMicrosoftアカウントも接続できてしまう
+            if not tenant_id:
+                errors["tenant_id"].append(_("Microsoftでは、テナントIDを入力してください"))
+            if hosted_domain:
+                errors["hosted_domain"].append(_("この種類では、Workspaceのドメインを指定できません"))
+        if service == OAuthService.GOOGLE:
+            # hdを確かめないと、私物のGoogleアカウントも接続できてしまう
+            if not hosted_domain:
+                errors["hosted_domain"].append(_("Googleでは、Workspaceのドメインを入力してください"))
+            if tenant_id:
+                errors["tenant_id"].append(_("この種類では、テナントIDを指定できません"))
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
+
+
+class OAuthAppUpdateSerializer(OAuthAppSerializer):
+    """連携先の更新。種類は変えられないので、読み取り専用にする"""
+
+    class Meta(OAuthAppSerializer.Meta):
+        read_only_fields = ["service", "created", "updated"]
+
+
+class PersonalConnectorInfoSerializer(serializers.Serializer):
+    id = serializers.CharField()
+    name = serializers.CharField()
+    description = serializers.CharField()
+
+
+class PersonalServiceSerializer(serializers.Serializer):
+    """本人の個人Connector（サービスごと）。連携先が有効なサービスと、本人が接続した・個人Connectorを持つサービスを返す"""
+
+    service = serializers.ChoiceField(choices=OAuthService.choices)
+    service_display = serializers.CharField()
+    available = serializers.BooleanField(help_text=_("連携先が有効で、接続できる"))
+    status = serializers.ChoiceField(
+        choices=OAuthTokenStatus.choices, allow_null=True, help_text=_("接続していなければnull")
+    )
+    usable = serializers.BooleanField(help_text=_("接続していて、使える状態（連携先も有効）"))
+    account_email = serializers.CharField(allow_blank=True, help_text=_("接続したアカウント"))
+    connected = serializers.DateTimeField(allow_null=True, help_text=_("接続した日時（再接続で更新する）"))
+    connector = PersonalConnectorInfoSerializer(
+        allow_null=True, help_text=_("個人Connector（初めて接続したときに作る）")
+    )
+
+
+class PersonalConnectorUpdateSerializer(serializers.Serializer):
+    """個人Connectorの名前と説明の変更（説明は版に入るので、変えると新しい版になる）"""
+
+    name = serializers.CharField(max_length=100, required=False)
+    description = serializers.CharField(max_length=2000, required=False, allow_blank=True)
+
+    def validate_name(self, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError(_("名前を入力してください"))
+        connector: Connector = self.context["connector"]
+        if (
+            Connector.objects.filter(
+                scope=ConnectorScope.PERSONAL, owner_id=connector.owner_id, deleted=False, name=value
+            )
+            .exclude(pk=connector.pk)
+            .exists()
+        ):
+            raise serializers.ValidationError(_("同じ名前の個人Connectorがあります"))
+        return value
+
+
+class OAuthAuthorizationSerializer(serializers.Serializer):
+    authorization_url = serializers.CharField(help_text=_("同意の画面のURL。画面ごとこのURLへ移る"))

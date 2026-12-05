@@ -45,6 +45,10 @@ export const PermissionCode = {
   ADD_CONNECTOR: 'connector.add_connector',
   CHANGE_CONNECTOR: 'connector.change_connector',
   DELETE_CONNECTOR: 'connector.delete_connector',
+  VIEW_OAUTH_APP: 'connector.view_oauthapp',
+  ADD_OAUTH_APP: 'connector.add_oauthapp',
+  CHANGE_OAUTH_APP: 'connector.change_oauthapp',
+  DELETE_OAUTH_APP: 'connector.delete_oauthapp',
   // 監査ログ（見るだけ。design.md §8）
   VIEW_LOG_ENTRY: 'auditlog.view_logentry',
   // 入口の一覧と出口（連携の管理者。authorization.md §5.5）

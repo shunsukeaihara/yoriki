@@ -9,11 +9,14 @@
 境界の変更は、実行中のRunにも次の操作から効く（管理者の責任）。操作のたびに使った版をToolInvocationに記録する
 （authorization.md §7.2）。
 
-Connectorは範囲（部門・全社・システム）を持つ（authorization.md §5.2）。範囲と部門は作成時に決めて変えない。
+Connectorは範囲（個人・部門・全社・システム）を持つ（authorization.md §5.2）。範囲と部門は作成時に決めて変えない。
 会話で使えるのは、部門のものは使える部門の人、全社のものは全員で、システムのものは会話では使わない
 （`ConnectorQuerySet.usable_by()`、`Connector.can()`）。作成・編集・削除と管理画面での参照は、所属を問わず
 Django標準のpermission（`connector.add_connector` 等）だけで判定する（基盤の管理）。
 接続は版を持たず、変えると次の操作から効く。
+
+個人のConnector（design.md §4.9.7）は、接続の代わりに持ち主の本人のOAuthのtoken（UserOAuthToken）で動く。
+OAuthのアプリは連携先（OAuthApp）として管理画面で種類ごとに1つ登録し、本人が業務画面で接続したときに作る。
 """
 
 from enum import Enum
@@ -21,6 +24,7 @@ from typing import Any
 
 from auditlog.registry import auditlog
 from django.conf import settings
+from django.contrib.postgres.fields import ArrayField
 from django.db import models, transaction
 from django.utils.translation import gettext_lazy as _
 
@@ -108,10 +112,121 @@ class DatabaseConnection(models.Model):
         return registry.config_default(self.extension, "default_schema", "") or ""
 
 
-class ConnectorScope(models.IntegerChoices):
-    """Connectorの範囲（authorization.md §2）。値はSkillの範囲（skill.models.SkillScope）とそろえる。
-    個人（本人のOAuthのtoken）は、会話でConnectorを使う段階で足す"""
+class OAuthService(models.TextChoices):
+    """個人のConnectorのサービス（design.md §4.9.7）。値は連携先の種類と、URLの一部（外部仕様の文字列）"""
 
+    GOOGLE = "google", _("Google Drive")
+    MICROSOFT = "microsoft", _("Microsoft（OneDrive・SharePoint）")
+
+
+class OAuthAppQuerySet(models.QuerySet):
+    def active(self) -> "OAuthAppQuerySet":
+        return self.filter(deleted=False, is_active=True)
+
+
+class OAuthApp(models.Model):
+    """個人のConnectorの連携先（OAuthのアプリ）。permissionを持つ人（既定では基盤管理者）が管理画面で種類ごとに1つ
+    登録する（design.md §4.9.7）。SSOの設定（user.SSOProvider）とは別に持ち、SSOと同じアプリを入れてもよい。
+
+    種類は作成した後は変えない。接続できるのは自社のアカウントだけ（Microsoftはテナント、GoogleはWorkspaceの
+    ドメインを固定し、メールアドレスのドメインも確かめる。connector/oauth.py）。無効にした連携先の個人のConnectorは
+    使えない
+    """
+
+    uid = NanoidField(unique=True)
+    service = models.CharField(_("種類"), max_length=20, choices=OAuthService.choices)
+    client_id = models.CharField(_("client ID"), max_length=500)
+    client_secret = EncryptedSecretField(_("client secret"))
+    # Microsoft: 自社のテナントを固定し、他のテナントのアカウントを受け付けない
+    tenant_id = models.CharField(_("テナントID"), max_length=200, blank=True)
+    # Google: IDトークンの hd がこのドメインと一致するアカウントだけを受け付ける（私物のGoogleアカウントを除く）
+    hosted_domain = models.CharField(_("Workspaceのドメイン"), max_length=253, blank=True)
+    allowed_email_domains = ArrayField(
+        models.CharField(max_length=253), verbose_name=_("許可するメールアドレスのドメイン"), default=list
+    )
+    is_active = models.BooleanField(_("有効"), default=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", verbose_name=_("作成者")
+    )
+
+    created = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated = models.DateTimeField(auto_now=True)
+    deleted = models.BooleanField(default=False)
+
+    objects = OAuthAppQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = _("個人Connectorの連携先")
+        verbose_name_plural = verbose_name
+        constraints = [
+            models.UniqueConstraint(
+                fields=["service"], condition=models.Q(deleted=False), name="uniq_oauth_app_service"
+            ),
+        ]
+
+    def __str__(self):
+        return self.get_service_display()
+
+    def in_service(self) -> bool:
+        return self.is_active and not self.deleted
+
+    def allows_email(self, email: str) -> bool:
+        domain = email.lower().rpartition("@")[2]
+        return bool(domain) and domain in self.allowed_email_domains
+
+
+class OAuthTokenStatus(models.IntegerChoices):
+    ACTIVE = 1, _("使える")
+    # refresh tokenが失効した（取り消された、期限が切れた等）。本人が接続し直すまで使えない
+    REAUTH_REQUIRED = 2, _("再接続が必要")
+
+
+class UserOAuthToken(models.Model):
+    """本人が接続したときに得たOAuthのtoken（design.md §4.9.7）。本人とサービスごとに1つ。
+
+    tokenは暗号化して保存し、Connectorの処理の中でだけ復号する（Runner・Sandbox・ログ・画面へ出さない）。
+    更新（refresh）は行ロックを取ってから1つのプロセスだけが行う（refresh tokenは使うたびに替わりうるため。
+    connector/oauth.py の access_token()）。切断すると行ごと消す
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="oauth_tokens", verbose_name=_("ユーザー")
+    )
+    service = models.CharField(_("種類"), max_length=20, choices=OAuthService.choices)
+    # 接続したときの連携先。連携先を消して作り直したら、接続し直すまで使えない
+    app = models.ForeignKey(OAuthApp, on_delete=models.PROTECT, related_name="tokens", verbose_name=_("連携先"))
+    # 接続したアカウント（自社のアカウント。本人のYorikiのメールアドレスと同じとは限らない）
+    account_email = models.EmailField(_("接続したアカウント"))
+    scopes = ArrayField(models.CharField(max_length=500), verbose_name=_("許可されたscope"), default=list)
+    access_token = EncryptedSecretField(_("access token"))
+    refresh_token = EncryptedSecretField(_("refresh token"))
+    expires = models.DateTimeField(_("access tokenの期限"), null=True, blank=True)
+    status = models.PositiveSmallIntegerField(
+        _("状態"), choices=OAuthTokenStatus.choices, default=OAuthTokenStatus.ACTIVE
+    )
+
+    created = models.DateTimeField(auto_now_add=True)
+    updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("個人Connectorのtoken")
+        verbose_name_plural = verbose_name
+        constraints = [
+            models.UniqueConstraint(fields=["user", "service"], name="uniq_user_oauth_token_service"),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id}:{self.service}"
+
+    def is_usable(self) -> bool:
+        """使える状態で、接続したときの連携先が今も有効か"""
+        return self.status == OAuthTokenStatus.ACTIVE and self.app.in_service()
+
+
+class ConnectorScope(models.IntegerChoices):
+    """Connectorの範囲（authorization.md §2）。値はSkillの範囲（skill.models.SkillScope）とそろえる"""
+
+    PERSONAL = 1, _("個人")
     DEPARTMENT = 2, _("部門")
     COMPANY = 3, _("全社")
     SYSTEM = 4, _("システム")
@@ -125,18 +240,26 @@ class ConnectorAction(Enum):
 
 class ConnectorQuerySet(models.QuerySet):
     def in_service(self) -> "ConnectorQuerySet":
-        """Connectorと接続が有効で、版があり、接続のPluginが使えるもの（停止したPluginは、接続を停止したのと同じ）"""
-        return self.filter(
-            deleted=False,
-            is_active=True,
-            current_version__isnull=False,
+        """Connectorと接続が有効で、版があり、接続のPluginが使えるもの（停止したPluginは、接続を停止したのと同じ）。
+        個人のものは、持ち主が有効で、本人のtokenが使える状態で、接続したときの連携先が有効なもの"""
+        shared = models.Q(
             connection__deleted=False,
             connection__is_active=True,
             connection__extension__in=registry.available_ids(ExtensionType.CONNECTOR),
         )
+        token = UserOAuthToken.objects.filter(
+            user=models.OuterRef("owner"),
+            service=models.OuterRef("service"),
+            status=OAuthTokenStatus.ACTIVE,
+            app__deleted=False,
+            app__is_active=True,
+        )
+        personal = models.Q(scope=ConnectorScope.PERSONAL, owner__is_active=True) & models.Q(models.Exists(token))
+        return self.filter(shared | personal, deleted=False, is_active=True, current_version__isnull=False)
 
     def usable_by(self, user) -> "ConnectorQuerySet":
-        """会話で使えるConnector（`ConnectorAction.USE`）。部門のものは使える部門の人、全社のものは全員"""
+        """会話で使えるConnector（`ConnectorAction.USE`）。部門のものは使える部門の人、全社のものは全員。
+        個人のものは、操作のToolを足す段階（design.md §4.9.7）で本人に足す"""
         if not user.is_active:
             return self.none()
         return self.in_service().filter(
@@ -148,15 +271,31 @@ class ConnectorQuerySet(models.QuerySet):
 class Connector(models.Model):
     """1つの接続の上で、エージェントが扱える範囲（境界）を決める。
 
-    使う接続は作成した後は変えない（公開した表・ビューは、その接続のDBのものなので）。今は社内DBのConnectorだけで、
-    他の種類（SharePoint等）を足すときは、種類ごとの接続を持たせる
+    使う接続は作成した後は変えない（公開した表・ビューは、その接続のDBのものなので）。部門・全社・システムのものは
+    社内DBの接続の上に作る。個人のものは接続を持たず、持ち主の本人のtoken（持ち主とサービスで決まる
+    UserOAuthToken）で動き、本人が見られるもの全部を扱う（design.md §4.9.7）
     """
 
     uid = NanoidField(unique=True)
     name = models.CharField(_("名前"), max_length=100)
     connection = models.ForeignKey(
-        DatabaseConnection, on_delete=models.PROTECT, related_name="connectors", verbose_name=_("接続先")
+        DatabaseConnection,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="connectors",
+        verbose_name=_("接続先"),
     )
+    # 個人の範囲の持ち主とサービス（本人とサービスごとに1つ）。部門・全社・システムでは持たない
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="personal_connectors",
+        verbose_name=_("持ち主"),
+    )
+    service = models.CharField(_("サービス"), max_length=20, choices=OAuthService.choices, blank=True)
     current_version = models.ForeignKey(
         "ConnectorVersion",
         on_delete=models.PROTECT,
@@ -188,11 +327,38 @@ class Connector(models.Model):
             models.CheckConstraint(
                 condition=(
                     models.Q(scope=ConnectorScope.DEPARTMENT, department__isnull=False)
-                    | models.Q(scope__in=[ConnectorScope.COMPANY, ConnectorScope.SYSTEM], department__isnull=True)
+                    | models.Q(
+                        scope__in=[ConnectorScope.PERSONAL, ConnectorScope.COMPANY, ConnectorScope.SYSTEM],
+                        department__isnull=True,
+                    )
                 ),
                 name="connector_scope_department",
             ),
-            models.UniqueConstraint(fields=["name"], condition=models.Q(deleted=False), name="uniq_connector_name"),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(scope=ConnectorScope.PERSONAL, owner__isnull=False, connection__isnull=True)
+                    & ~models.Q(service="")
+                    | ~models.Q(scope=ConnectorScope.PERSONAL)
+                    & models.Q(owner__isnull=True, connection__isnull=False, service="")
+                ),
+                name="connector_scope_owner",
+            ),
+            # 名前は、部門・全社・システムのもので重ねず、個人のものは持ち主ごとに重ねない
+            models.UniqueConstraint(
+                fields=["name"],
+                condition=models.Q(deleted=False) & ~models.Q(scope=ConnectorScope.PERSONAL),
+                name="uniq_connector_name",
+            ),
+            models.UniqueConstraint(
+                fields=["owner", "name"],
+                condition=models.Q(deleted=False, scope=ConnectorScope.PERSONAL),
+                name="uniq_personal_connector_name",
+            ),
+            models.UniqueConstraint(
+                fields=["owner", "service"],
+                condition=models.Q(deleted=False, scope=ConnectorScope.PERSONAL),
+                name="uniq_personal_connector_service",
+            ),
         ]
 
     def __str__(self):
@@ -200,7 +366,23 @@ class Connector(models.Model):
 
     @property
     def extension(self) -> str:
-        return self.connection.extension
+        return self.connection.extension if self.connection else ""
+
+    @property
+    def is_personal(self) -> bool:
+        return self.scope == ConnectorScope.PERSONAL
+
+    def personal_token(self) -> "UserOAuthToken | None":
+        """個人のConnectorの、持ち主の本人のtoken（接続していなければNone）"""
+        if self.owner is None:
+            return None
+        return UserOAuthToken.objects.select_related("app").filter(user=self.owner, service=self.service).first()
+
+    @property
+    def database_connection(self) -> DatabaseConnection:
+        """社内DBの接続（部門・全社・システムのもの）。個人のものは接続を持たないので使わない"""
+        assert self.connection is not None, "個人のConnectorは接続を持たない"
+        return self.connection
 
     @property
     def version_number(self) -> int:
@@ -212,18 +394,23 @@ class Connector(models.Model):
         return DATASOURCE_OPERATIONS
 
     def in_service(self) -> bool:
+        """`ConnectorQuerySet.in_service()` と同じ規則"""
+        if self.deleted or not self.is_active or self.current_version_id is None:
+            return False
+        if self.is_personal:
+            token = self.personal_token()
+            return self.owner is not None and self.owner.is_active and token is not None and token.is_usable()
+        assert self.connection is not None  # 部門・全社・システムのものは接続を持つ（connector_scope_owner）
         return (
-            not self.deleted
-            and self.is_active
-            and self.current_version_id is not None
-            and not self.connection.deleted
+            not self.connection.deleted
             and self.connection.is_active
             and registry.is_available(self.connection.extension)
         )
 
     def can(self, user, action: ConnectorAction) -> bool:
-        """利用者がこの操作をできるか。一覧の `ConnectorQuerySet.usable_by()` と同じ規則"""
-        if not user.is_active or not self.in_service():
+        """利用者がこの操作をできるか。一覧の `ConnectorQuerySet.usable_by()` と同じ規則。
+        個人のものは、操作のToolを足す段階（design.md §4.9.7）で本人に許す"""
+        if not user.is_active or self.is_personal or not self.in_service():
             return False
         if self.scope == ConnectorScope.DEPARTMENT:
             return self.department_id in usable_department_ids(user)
@@ -347,7 +534,9 @@ class ConnectionLease(models.Model):
         return f"{self.connection_id}:{self.holder}"
 
 
-# パスワードは暗号化した値でも監査ログに残さない
+# パスワード・secret・tokenは暗号化した値でも監査ログに残さない。tokenの更新（期限とaccess token）は記録しない
 auditlog.register(DatabaseConnection, exclude_fields=["password", "updated"])
+auditlog.register(OAuthApp, exclude_fields=["client_secret", "updated"])
+auditlog.register(UserOAuthToken, exclude_fields=["access_token", "refresh_token", "expires", "updated"])
 auditlog.register(Connector, exclude_fields=["updated"])
 auditlog.register(ConnectorVersion)

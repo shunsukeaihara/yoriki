@@ -244,8 +244,12 @@ SPECTACULAR_SETTINGS = {
         "InstructionKindEnum": "conversation.models.InstructionKind",
         "InstructionStateEnum": "conversation.models.InstructionState",
         "MessageRoleEnum": "conversation.models.MessageRole",
+        # Connectorの範囲（個人・部門・全社・システム）はSkillの範囲と同じ値と名前なので、SkillScopeEnumになる。
+        # ConnectorScopeEnumは管理画面で作れる範囲（部門・全社・システム）
         "SkillScopeEnum": "skill.models.SkillScope",
-        "ConnectorScopeEnum": "connector.models.ConnectorScope",
+        "ConnectorScopeEnum": "connector.serializers.SHARED_SCOPE_CHOICES",
+        "OAuthServiceEnum": "connector.models.OAuthService",
+        "OAuthTokenStatusEnum": "connector.models.OAuthTokenStatus",
         "SkillRequirementEnum": "skill.models.SkillRequirement",
         "SkillAssetRoleEnum": "skill.models.SkillAssetRole",
         "SkillChangeKindEnum": "skill.models.SkillChangeKind",

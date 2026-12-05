@@ -232,7 +232,7 @@ class TestDisabling:
         assert not connector.in_service()
         assert not Connector.objects.in_service().filter(pk=connector.pk).exists()
         with pytest.raises(ConnectorError) as exc_info:
-            get_adapter(connector.connection)
+            get_adapter(connector.database_connection)
         assert exc_info.value.kind == ConnectorErrorKind.UNAVAILABLE
 
         _set_enabled(builtin.POSTGRESQL, True)

@@ -2,7 +2,7 @@
 
 作業を引き継ぐための文書。何ができていて、何が決まっていて、次に何をするかをまとめる。作業の区切りごとに更新する。
 
-- 最終更新：2026-12-05（会話のタイトルの変更を #169 で足した。次の作業は利用者と決める。§4）
+- 最終更新：2026-12-06（個人Connectorの①（連携先・接続とtoken・`/connectors`）を #170 で足した。次は②Google Driveの操作。§4）
 - 何を作るかは [design.md](design.md)（実装の順番は §12）、どう書くかは各規約（[backend-conventions.md](backend-conventions.md)、[frontend-conventions.md](frontend-conventions.md)、[development.md](development.md)、[deployment.md](deployment.md)）を正とする。本書と食い違う場合は、それらを優先する。
 
 ---
@@ -86,6 +86,7 @@
 | #167 | E2Eの補強：`seed_dev` に確認用の個人のタスク（development.md §6.1）、偽のLLMの台本に `[input]`・`[sleep]`（§6.2）。タスクの手動実行・実行の停止・ファイルの入力、会話のSandboxのコマンドの途中の停止のE2E |
 | #168 | E2Eの残り：`seed_dev` に確認用の部門のSkill・誰も所属しない部門・確認用の基盤の担当 `check-platform`（development.md §6.1）。会話のConnector（`[query]`・`[script]`）・Skill・サブエージェント、管理画面（permissionでの出し分け、一覧と詳細、所属の付け外し、監査ログの絞り込みとCSV）のE2E |
 | #169 | 会話のタイトルの変更（design.md 0.77 §11.2）：会話の画面の見出しのメニュー「タイトルを変更」のダイアログ（`ConversationRenameDialog`）。APIは今の `PATCH app/v1/conversations/{id}/` で、タイトルを1行にし、空を断る（空だと次の発言から付け直されるため） |
+| #170 | 個人Connectorの①（design.md 0.78 §4.9.7）：連携先（OAuthのアプリ。`OAuthApp`、管理画面 `/manage/oauth_apps`）、本人のOAuthの接続（PKCE・`state`、自社のアカウントだけ）とtokenの保存・行ロックでの更新・切断（`UserOAuthToken`、`connector/oauth.py`）、個人の範囲のConnector（接続の代わりに持ち主とサービス）、業務画面の `/connectors`（個人Connectorの接続・切断・名前と説明の変更、会話で使えるConnectorの一覧）。会話・タスクではまだ使わない |
 | #87 | 発言の渡し方（design.md 0.51 §5.5・§11.4、harness.md §7.5・§10.1・§10.2・§10.4）：発言の種類の選択をなくし、`/`・`@` を指定した発言も親へ渡す。Skill・Connectorの一覧を発言ごとに作り直し、`skill`・`connector` の引数を文字列にする。Runがアクセスできるものを権限モデルだけで決め、`/`・`@`、タスクの定義、Skillの宣言と `tools` は使用の指示にする（タスク・評価のRunも絞らない） |
 
 各PRの中身は、Pull Requestの説明と設計書を見る。
@@ -114,14 +115,14 @@
 
 - CSPの `style-src 'unsafe-inline'` はそのまま（Nuxt UIとVueがスタイルをインラインで入れるため。deployment.md §4.1）。Djangoの画面（`/api/admin/`、Swagger UI）にはCSPを付けていない。
 - フロントエンド：`app.config.ts`（テーマの色。primary / neutralを決める）。
-- E2Eで後回しにしたもの：Skillの修正チャット（`[skill-edit]` は公開まで進み、流すたびに `seed_dev` のSkillの版が増えるので入れなかった）、Skillの画面での作成・公開・評価、タスク・Connector・出口等の作成と変更の画面（作ると流すたびに増える）、個人のConnector（まだない）。
+- E2Eで後回しにしたもの：Skillの修正チャット（`[skill-edit]` は公開まで進み、流すたびに `seed_dev` のSkillの版が増えるので入れなかった）、Skillの画面での作成・公開・評価、タスク・Connector・出口等の作成と変更の画面（作ると流すたびに増える）、個人のConnector（同意の画面を偽のプロバイダで置き換える方法が要る）。
 - 応答の途中の停止で後回しにしたもの：プロバイダへつなぐ途中（TCPの接続・TLSの確立）の打ち切り、Draftの評価の判定の呼出しの打ち切り、打ち切った応答の届かない推論・Tool呼出しの分の利用量、プロバイダのエラーで切れた応答の利用量の見積もり（今も数えない）、途中までの文をサブエージェントから親へ返すこと。
 - CI：本体のイメージのレジストリへのpush（使うレジストリが未決。design.md §13）、Sandboxのイメージのmulti-arch（arm64）のビルドとDocker Hubへのpush・脆弱性スキャン（公開先のorgが未決）。
 - Compose：channel-listener（DiscordのGateway。DiscordのPRで作る）。
 - Workerのdrainで後回しにしたもの：1台だけのdrain（Workerの名前を配備で固定する仕組みも要る）、drain中であることの画面での表示（Runは「順番待ち」と出るだけ）。
 - 業務のアプリは `llm`、`conversation`、`run`、`harness`、`stream`、`usage`、`runtime`（Runtime Profile、Launcher）、`artifact`、`skill`・`resources`、`connector`、`task`、`delivery`、`plugin` まで。`worker` 等（backend-conventions.md §1.2）は、まだない。
-- 権限で後回しにしたもの：システムのSkillの詳細を管理画面の中に置く（今は `/manage/system_skills` の一覧から業務画面の `/skills/[id]` を開く）、個人Connector（会話でのConnectorの段階）、業務画面の `/connectors`、ユーザーの更新APIでの所属の書込み（今は部門の所属のAPIで付け外しする。防止策は同じ）、部門の「無効」（今は論理削除で、所属と履歴は残る）、部門のものを別の部門・全社へ移す操作（authorization.md §9）、管理画面の詳細の入力欄を見るだけの人には止める（今は保存のボタンを出さないだけ。ユーザーは止める）。
-- Connectorで後回しにしたもの：個人Connector、業務画面の `/connectors`、`datasource_*` を並べて実行する（今は同時実行の枠と記録をDBで扱うので1つずつ）、会話のConnectorの結果の件数・合計の大きさの上限（今は期限を持たず、Attemptごとに同じ会話のものをすべて置く。量が問題になったら添付とあわせて見直す。design.md §8）、Toolからの呼出しの1つのRunでの回数・頻度の上限（スクリプトからの呼出しには定数の上限がある。design.md §4.9.6）、SQL ServerのSNAPSHOT分離（DB側で有効なら使う。design.md §4.9.2）、MariaDB（MySQLの `MAX_EXECUTION_TIME` がない。試していない）、HTTP・SharePoint・Google Drive・MCPのConnector、書込みの操作。PostgreSQLの証明書の確認（`verify-full`）は、OSの証明書（`sslrootcert=system`。libpq 16以降）を使い、社内のCAの証明書を指定する項目はまだない。
+- 権限で後回しにしたもの：システムのSkillの詳細を管理画面の中に置く（今は `/manage/system_skills` の一覧から業務画面の `/skills/[id]` を開く）、個人Connectorを会話・タスクで使うこと（②。今は `usable_by()`・`can()` が個人のものを返さない）、ユーザーの更新APIでの所属の書込み（今は部門の所属のAPIで付け外しする。防止策は同じ）、部門の「無効」（今は論理削除で、所属と履歴は残る）、部門のものを別の部門・全社へ移す操作（authorization.md §9）、管理画面の詳細の入力欄を見るだけの人には止める（今は保存のボタンを出さないだけ。ユーザーは止める）。
+- Connectorで後回しにしたもの：個人Connectorの操作（② Google Drive・③ Microsoft）と、個人タスク・Skillの宣言・スクリプトからの呼出し（④）、`datasource_*` を並べて実行する（今は同時実行の枠と記録をDBで扱うので1つずつ）、会話のConnectorの結果の件数・合計の大きさの上限（今は期限を持たず、Attemptごとに同じ会話のものをすべて置く。量が問題になったら添付とあわせて見直す。design.md §8）、Toolからの呼出しの1つのRunでの回数・頻度の上限（スクリプトからの呼出しには定数の上限がある。design.md §4.9.6）、SQL ServerのSNAPSHOT分離（DB側で有効なら使う。design.md §4.9.2）、MariaDB（MySQLの `MAX_EXECUTION_TIME` がない。試していない）、HTTP・SharePoint・Google Drive・MCPのConnector、書込みの操作。PostgreSQLの証明書の確認（`verify-full`）は、OSの証明書（`sslrootcert=system`。libpq 16以降）を使い、社内のCAの証明書を指定する項目はまだない。
 - Skillのスクリプトからの呼出しで後回しにしたもの（④a・④b）：実行中の画面への知らせ（今はRunが動いている間の5秒ごとの差分の読み直しで、SSEでは送らない）、実際のモデルが案内どおりにスクリプトから呼ぶかの確認（偽のLLMだけで確かめた）、モデルの応答を待つ間の要求の処理（今はジョブを待つ間とステップの区切りだけ。バックグラウンドのジョブのスクリプトは待つ）、どのジョブからの要求かの記録（今はそのときに実行していたToolの呼出しのIDだけ）、回数・頻度の上限をConnectorやRuntime Profileの設定にする（今は定数）、スクリプトから呼べる操作をSkillの宣言でさらに絞る（今はToolと同じ）、HTTP・SharePoint等のConnectorの操作（社内DBの `query`・`describe` だけ）。
 - Skillで後回しにしたもの：Resource Collection、MD・CSV・PPTX以外の形式（XLSX・DOCX・PDF等）の検証、PPTXの画像としてのプレビュー（LibreOfficeをイメージに入れた後に作れる。design.md §7.6）、本文（説明・手順・Schema）の版の差分の表示（今は変わった項目名だけ。資料の差分は #40 で表示）、公開せずに捨てたDraftの資料の原本の回収、共通Skillから個人用を派生させる操作、Draftを開いた後に別の版が公開されたときの取り込み（今は破棄して開き直す）、画面のToolの選択肢と説明（今はフロントエンドに `harness.tools.ALL_TOOLS` と同じ一覧を持つ。APIで返すようにする）。
 - SkillのConnectorの宣言で後回しにしたもの：個人Connectorの宣言、Draftだけが機密のSkillの印（一覧と詳細の「機密」は公開中の版で決める。Draftのフォームでは分かる）、Connectorの版で表の名前が変わったときに宣言を直す案内（今は画面の気になる点の知らせで分かるだけ）、宣言を加えるときの操作の既定（今は両方を選ぶので、Toolに `datasource_describe` がないと公開時に止まる）。
@@ -159,8 +160,16 @@
 
 **今の状態（2026-11-03。2026-11-11 に⑦まで進んだ）**：design.md §12の第1段階のうち、Skill（①〜⑤）と、Connector・タスク・配信（①〜⑦、Connectorの④a・④b）は終わった（#72・#73まで）。今は、業務（下の「第1段階の順番」の3）を作る前の整理を、利用者と決めた次の順で進めている。文書の整理は #74 と、その残り（design.md・harness.md の突き合わせ。#75）で、テストの高速化は #76 で行った（バックエンドのテスト全体は、手元（8コア）で約5分から約35秒に、4並列でも約45秒になった）。#74 では、status.md の終わった段階の「決めたこと・判断した点」を設計書と突き合わせ、設計書になかった今の動きに関わるものを design.md・authorization.md・harness.md・frontend-conventions.md・sandbox/CONTRACT.md へ移してから消した（経過・レビュー・確かめたことは消した。各PRの説明に残っている）。§1 はPRごとの短い一覧にした。確認用の道具は #77 で入れた（偽のLLM `fake_llm`、確認用のデータ `seed_dev`、ログイン済みのセッション `dev_session`。development.md §6）。 2026-11-06 に、agentセッションとSandboxのイメージの案を設計書へ反映した。実装は下の⑦（Sandboxのイメージ）まで済んだ。後回しにしていた画面・コマンドは、タスクの実行の論理削除（#151）、物理削除の管理コマンド（#152）、監査ログの画面#164で終わった。
 
-**次の作業**（#169 のマージを確かめてから）：まだ決めていない。利用者に次の候補から選んでもらう。
-- 対話の連携の残り（下の「これまでの経過（#122）」）、§3 のほかの課題（frontendのコンテナをなくす、テーマの色（`app.config.ts`。色は利用者が決める）等）。
+**次の作業**（#170 のマージを確かめてから）：個人Connectorの②（Google Driveの操作と会話のTool。design.md §4.9.7）。2026-12-05〜06 に利用者と決めた順は ① 連携先・接続とtoken・`/connectors`（#170）→ ② Google DriveのTool → ③ Microsoft（OneDrive・SharePoint）→ ④ 個人タスク・Skillの宣言・スクリプトからの呼出し（④は③の後に改めて範囲を決める）。
+- ②の範囲の案（未確認。始める前に利用者と確かめる）：両方のサービスに共通のTool `files_search`・`files_list`・`files_download`（読取り。Toolの説明・引数は②で決めて harness.md §10.2 に書く）、Google Drive API（v3の `files.list` の `q`・`files.get`・`files.export`。共有ドライブは `supportsAllDrives`・`includeItemsFromAllDrives`）、ダウンロードは `/workspace/input/connectors/{invocation_id}/` に置きファイルのID・版（`version`・`modifiedTime`）・hashを記録、Googleの文書は docx・xlsx・pptx に書き出し、大きさの上限。会話で使えるようにする：`ConnectorQuerySet.usable_by()`・`Connector.can()` に本人の個人のものを足し（今は返さない。`connector/models.py`）、`AppConnectorSerializer` の `connection.extension_name`（個人のものは接続がない）、`harness/connectors.py` の一覧・`plugin_versions()`（`connection__extension`）、`harness/tools/datasource.py`（社内DBのTool。個人のものを渡されたら断る）を直す。access tokenは `connector.oauth.access_token()`（失効は `OAuthError("reauth")`）。
+- ②で決めること：Google Drive・MicrosoftのAdapterをPluginにするか（今のRegistryは種類ごとに基底クラスが1つで、Connectorは `DatasourceAdapter` に固定。`plugin/interface.py` の `BASES`）、ToolInvocationとArtifactへの記録の形、エージェントへ返す要約の形、機密の会話での扱い（個人のものは機密のフラグを持たない）。
+- 読むもの：design.md §4.9.1・§4.9.3・§4.9.7、authorization.md §5.2、harness.md §10.2、`connector/oauth.py`・`connector/models.py`、`harness/tools/datasource.py`・`harness/connectors.py`・`harness/catalogs.py`、`artifact/models.py` の `create_connector_result`。
+- そのほかの候補：対話の連携の残り（下の「これまでの経過（#122）」）、§3 のほかの課題（frontendのコンテナをなくす、テーマの色等）。
+
+これまでの経過（#170）：2026-12-05 に利用者が §3 の課題から「個人Connector」を選び、次を決めた（design.md 0.78 §4.9.7、authorization.md §5.2・§7.3・§10 に書いた。文面は利用者に確かめた）。対象はGoogle DriveとMicrosoft（OneDrive・SharePoint）の両方で、読取りだけ。tokenはログインでは取らず、使う人だけが業務画面で接続して同意する（§10.0 の「ログイン時に追加のscope」を改めた。Zapierのように本人は何も入力しない。client ID・secretは管理者が一度だけ登録する。導入先ごとにホスト（リダイレクトURI）が違い、secretを配布できず、Googleの `drive.readonly` は外部向けのアプリだと審査が要るので、アプリは導入先のGoogle Cloud（同意画面を「内部」）・Entra IDで作る）。OAuthのアプリはSSOとは別の連携先として種類ごとに1つ登録する。個人Connectorはサービスごとに1人1つで、本人が見られるもの全部を扱う（フォルダで絞らない）。私が決めて利用者が確かめた細部：接続できるのは自社のアカウントだけ（Microsoftはテナント、Googleは `hd`、どちらもメールのドメイン）、scope（Googleは `drive.readonly`、Microsoftは `Files.Read.All`・`Sites.Read.All`・`offline_access`・`User.Read`）、切断はプロバイダで失効させてtokenを消し、個人Connectorは残す、機密のフラグを持たない、管理画面に出さない。
+- 実装で決めたこと：`Connector.connection` を空にでき、個人のものは持ち主（`owner`）とサービス（`service`）を持つ（制約 `connector_scope_owner`。名前は部門・全社・システムで重ねず、個人は持ち主ごと。社内DBの接続は `database_connection`（型の付いたプロパティ）で読む）。個人のものの「使える」（`in_service()`）は、持ち主が有効・tokenが使える状態・接続したときの連携先が有効。会話・タスクではまだ使わない（`usable_by()`・`can()` が返さない。Toolがないので）。管理画面のConnectorの作成では範囲に個人を選べない（`SHARED_SCOPE_CHOICES`）。OpenAPIの `ConnectorScopeEnum` は管理画面で作れる範囲（2・3・4）で、個人を含む範囲（1〜4）はSkillの範囲と同じ値と名前なので `SkillScopeEnum` になる。リダイレクトURIは両方のサービスで1つ（`/api/connector/oauth/callback/`。画面の遷移なのでAPIの版を付けない）で、結果は `/connectors?connected=` か `?oauth_error=`（`denied`・`account`・`scope`・`state`・`unavailable`・`exchange`）で返す。`state` とPKCEのverifierはセッションに置く（10分・5件まで）。IDトークンはtokenの要求の応答としてTLSで直接受けるので署名を確かめない（OpenID Connect Core §3.1.3.7）。Googleは毎回 `prompt=consent`（refresh tokenを必ず得る）で、同意の画面でscopeを外されたら断る。Microsoftにはアプリごとにrefresh tokenを失効させる口がないので、切断はYorikiの保存を消すだけ。refresh tokenが失効していたら（`invalid_grant`）「再接続が必要」にする。tokenの更新（期限・access token）は監査ログに残さない。
+
+#170 で確かめたこと：手元で、バックエンドのテスト全体（1670件成功、31件は飛ばした。`connector/tests/test_personal.py` は47件。プロバイダは `httpx.MockTransport` で置き換えた。tokenの更新の競合は `wait_for_lock_waiter` で確かめた）・ruff・mypy・`makemigrations --check`・スキーマと型の生成、フロントエンドのlint・整形・型・単体テスト（191件）。画面は開発用のDBで、`devadmin` で連携先（Google）を登録し、`check-member` で `/connectors` を開いて、「接続」で同意の画面のURL（`hd`・PKCE・`prompt=consent`）へ移ること、偽の `state` のコールバックでトーストに理由が出ること、接続済みの状態（shellで `save_connection` を呼んで作った）で名前・説明の変更と切断ができることをPlaywrightで見た（コンソールのエラーなし。i18nの文の `@` は `{'@'}` と書く）。確かめた後、開発用のDBの連携先・個人Connectorは消した。試していないこと：実際のGoogle・MicrosoftのOAuth（client IDの発行が要る）、Microsoftの応答の `scope` の形（URLの前置きの有無の両方を受ける）、E2E（足していない）。Codexのレビューは受けていない。
 
 これまでの経過（#169）：2026-12-05 に利用者が「会話の画面の小さな課題」を選び、会話のタイトルの変更に絞った（テーマの色は、利用者が色を決めてから別に行う）。決めたこと（design.md 0.77 §11.2）：変える場所は会話の画面の見出しの「…」メニュー（サイドバーの一覧には置かない）。空のタイトルは保存させない（サーバーは空白だけのものも400。作成のときの空は今までどおりで、最初の発言から付ける）。改行は空白にして1行にする。修正チャット・アーカイブした会話でも変えられる。
 

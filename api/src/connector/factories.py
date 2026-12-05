@@ -41,7 +41,9 @@ class ConnectorFactory(DjangoModelFactory[Connector]):
         if not create:
             return
         kwargs.setdefault("description", "")
-        kwargs.setdefault("default_schema", registry.config_default(obj.connection.extension, "default_schema", ""))
+        kwargs.setdefault(
+            "default_schema", registry.config_default(obj.database_connection.extension, "default_schema", "")
+        )
         kwargs.setdefault("tables", [])
         kwargs.setdefault("max_rows", 1000)
         kwargs.setdefault("max_result_bytes", 10 * 1024 * 1024)

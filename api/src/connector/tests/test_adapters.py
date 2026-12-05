@@ -264,7 +264,7 @@ class TestDatasource:
         connector = _connector(source)
         get_adapter(connector).check()
 
-        connector.connection.password = "wrong-password"
+        connector.database_connection.password = "wrong-password"
         with pytest.raises(ConnectorError) as exc_info:
             get_adapter(connector).check()
         assert exc_info.value.kind == ConnectorErrorKind.CONNECTION

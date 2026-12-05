@@ -29,5 +29,6 @@ def get_adapter(target: Connector | DatabaseConnection, version: ConnectorVersio
     DB接続なら、接続の確認と表の一覧だけを行う（範囲がないので describe・query はできない）
     """
     if isinstance(target, Connector):
-        return adapter_class(target.connection.extension)(target.connection, version or target.current_version)
+        connection = target.database_connection
+        return adapter_class(connection.extension)(connection, version or target.current_version)
     return adapter_class(target.extension)(target, version)

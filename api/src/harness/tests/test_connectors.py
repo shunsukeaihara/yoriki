@@ -550,7 +550,7 @@ def test_attachment_named_like_the_connector_directory_is_renamed(conversation):
 def test_busy_connection_is_reported_to_the_agent(conversation, monkeypatch):
     connector = ConnectorFactory.create(name="販売管理", version__tables=TABLES, connection__max_concurrency=1)
     ConnectionLease.objects.create(
-        connection=connector.connection, holder="other", expires=timezone.now() + timedelta(minutes=5)
+        connection=connector.database_connection, holder="other", expires=timezone.now() + timedelta(minutes=5)
     )
     monkeypatch.setattr(datasource_module, "SLOT_WAIT_SECONDS", 0)
     run = start(conversation)

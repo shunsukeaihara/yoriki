@@ -632,7 +632,7 @@ class TestOperations:
             raise AssertionError("無効なConnectorでは接続しない")
 
         monkeypatch.setattr("connector.adapters.postgresql.PostgreSQLAdapter.connect", connect)
-        for target in (connector, connector.connection):
+        for target in (connector, connector.database_connection):
             target.is_active = False
             target.save()
             assert admin_client.get(f"{CONNECTORS}{connector.uid}/describe/").status_code == 409
@@ -717,12 +717,12 @@ class TestUsableBy:
         connector.is_active = True
         connector.save()
         # DB接続を止めたら、その上のConnectorも使えない
-        connector.connection.is_active = False
-        connector.connection.save()
+        connector.database_connection.is_active = False
+        connector.database_connection.save()
         assert list(Connector.objects.usable_by(fresh())) == []
         assert connector.operations_for(fresh()) == set()
-        connector.connection.is_active = True
-        connector.connection.save()
+        connector.database_connection.is_active = True
+        connector.database_connection.save()
 
         User.objects.filter(pk=user.pk).update(is_active=False)
         assert list(Connector.objects.usable_by(fresh())) == []
@@ -783,11 +783,11 @@ class TestConnectionLimit:
             connection__max_concurrency=1, version__tables=[{"schema": "public", "name": "vendors"}]
         )
         ConnectionLease.objects.create(
-            connection=connector.connection, holder="run", expires=timezone.now() + timedelta(minutes=5)
+            connection=connector.database_connection, holder="run", expires=timezone.now() + timedelta(minutes=5)
         )
         monkeypatch.setattr(connector_views, "PREVIEW_WAIT_SECONDS", 0)
         if operation == "check":
-            res = admin_client.post(f"{CONNECTIONS}{connector.connection.uid}/check/")
+            res = admin_client.post(f"{CONNECTIONS}{connector.database_connection.uid}/check/")
             assert res.json() == {
                 "ok": False,
                 "detail": "接続先の同時実行数の上限に達しています。しばらく待ってから実行してください",
@@ -808,7 +808,7 @@ class TestConnectionLimit:
             connection__max_concurrency=1, version__tables=[{"schema": "public", "name": "vendors"}]
         )
         ConnectionLease.objects.create(
-            connection=connector.connection, holder="run", expires=timezone.now() + timedelta(minutes=5)
+            connection=connector.database_connection, holder="run", expires=timezone.now() + timedelta(minutes=5)
         )
         monkeypatch.setattr(connector_views, "PREVIEW_WAIT_SECONDS", 0)
         res = admin_client.post(f"{CONNECTORS}{connector.uid}/query/", {"sql": "SELECT 1"}, format="json")

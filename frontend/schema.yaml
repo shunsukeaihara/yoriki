@@ -946,6 +946,111 @@ paths:
               schema:
                 $ref: '#/components/schemas/NotificationCount'
           description: ''
+  /api/app/v1/personal_connectors/:
+    get:
+      operationId: app_v1_personal_connectors_list
+      description: 本人の個人Connector（接続・切断・名前と説明の変更）
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - app/personal_connector
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PersonalService'
+          description: ''
+  /api/app/v1/personal_connectors/{service}/:
+    patch:
+      operationId: app_v1_personal_connectors_partial_update
+      description: 本人の個人Connector（接続・切断・名前と説明の変更）
+      parameters:
+      - in: path
+        name: service
+        schema:
+          type: string
+          pattern: ^google|microsoft$
+        required: true
+      tags:
+      - app/personal_connector
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedPersonalConnectorUpdateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedPersonalConnectorUpdateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedPersonalConnectorUpdateRequest'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonalService'
+          description: ''
+  /api/app/v1/personal_connectors/{service}/connect/:
+    post:
+      operationId: app_v1_personal_connectors_connect_create
+      description: 接続を始める。返したURL（同意の画面）へ画面ごと移る。接続し直すときも同じ
+      parameters:
+      - in: path
+        name: service
+        schema:
+          type: string
+          pattern: ^google|microsoft$
+        required: true
+      tags:
+      - app/personal_connector
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthAuthorization'
+          description: ''
+        '409':
+          description: 連携先がないか無効
+  /api/app/v1/personal_connectors/{service}/disconnect/:
+    post:
+      operationId: app_v1_personal_connectors_disconnect_create
+      description: 切断する。プロバイダでtokenを失効させ（Googleだけ。失敗しても続ける）、保存したtokenを消す。個人Connectorは残り、接続し直すと同じものに戻る
+      parameters:
+      - in: path
+        name: service
+        schema:
+          type: string
+          pattern: ^google|microsoft$
+        required: true
+      tags:
+      - app/personal_connector
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/app/v1/plugin_extensions/:
     get:
       operationId: app_v1_plugin_extensions_list
@@ -5098,12 +5203,14 @@ paths:
           type: integer
           title: 範囲
           enum:
+          - 1
           - 2
           - 3
           - 4
         description: |-
           範囲
 
+          * `1` - 個人
           * `2` - 部門
           * `3` - 全社
           * `4` - システム
@@ -6917,6 +7024,187 @@ paths:
               schema:
                 $ref: '#/components/schemas/ModelProfile'
           description: ''
+  /api/v1/oauth_apps/:
+    get:
+      operationId: v1_oauth_apps_list
+      description: 個人Connectorの連携先の管理API（permissionで判定する）
+      parameters:
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - in: query
+        name: is_active
+        schema:
+          type: boolean
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: service
+        schema:
+          type: string
+          title: 種類
+          enum:
+          - google
+          - microsoft
+        description: |-
+          * `google` - Google Drive
+          * `microsoft` - Microsoft（OneDrive・SharePoint）
+      tags:
+      - manage/connector/oauth_app
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedOAuthAppList'
+          description: ''
+    post:
+      operationId: v1_oauth_apps_create
+      description: 個人Connectorの連携先の管理API（permissionで判定する）
+      tags:
+      - manage/connector/oauth_app
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OAuthAppRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OAuthAppRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OAuthAppRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthApp'
+          description: ''
+  /api/v1/oauth_apps/{uid}/:
+    get:
+      operationId: v1_oauth_apps_retrieve
+      description: 個人Connectorの連携先の管理API（permissionで判定する）
+      parameters:
+      - in: path
+        name: uid
+        schema:
+          type: string
+        required: true
+      tags:
+      - manage/connector/oauth_app
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthApp'
+          description: ''
+    put:
+      operationId: v1_oauth_apps_update
+      description: 個人Connectorの連携先の管理API（permissionで判定する）
+      parameters:
+      - in: path
+        name: uid
+        schema:
+          type: string
+        required: true
+      tags:
+      - manage/connector/oauth_app
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OAuthAppUpdateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OAuthAppUpdateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OAuthAppUpdateRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthApp'
+          description: ''
+    patch:
+      operationId: v1_oauth_apps_partial_update
+      description: 個人Connectorの連携先の管理API（permissionで判定する）
+      parameters:
+      - in: path
+        name: uid
+        schema:
+          type: string
+        required: true
+      tags:
+      - manage/connector/oauth_app
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedOAuthAppUpdateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedOAuthAppUpdateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedOAuthAppUpdateRequest'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthApp'
+          description: ''
+    delete:
+      operationId: v1_oauth_apps_destroy
+      description: 個人Connectorの連携先の管理API（permissionで判定する）
+      parameters:
+      - in: path
+        name: uid
+        schema:
+          type: string
+        required: true
+      tags:
+      - manage/connector/oauth_app
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/platform_settings/:
     get:
       operationId: v1_platform_settings_retrieve
@@ -7990,7 +8278,7 @@ components:
           description: 機密。ローカルLLMのモデルの会話でだけ使える
         scope:
           allOf:
-          - $ref: '#/components/schemas/ConnectorScopeEnum'
+          - $ref: '#/components/schemas/SkillScopeEnum'
           readOnly: true
           title: 範囲
         scope_display:
@@ -8035,7 +8323,7 @@ components:
           description: 機密。ローカルLLMのモデルの会話でだけ使える
         scope:
           allOf:
-          - $ref: '#/components/schemas/ConnectorScopeEnum'
+          - $ref: '#/components/schemas/SkillScopeEnum'
           readOnly: true
           title: 範囲
         scope_display:
@@ -12709,6 +12997,172 @@ components:
     NullEnum:
       enum:
       - null
+    OAuthApp:
+      type: object
+      description: 個人Connectorの連携先の作成と表示。client secretは書き込み専用で、応答には末尾の4文字だけを出す
+      properties:
+        id:
+          type: string
+          readOnly: true
+        service:
+          allOf:
+          - $ref: '#/components/schemas/OAuthServiceEnum'
+          title: 種類
+        service_display:
+          type: string
+          readOnly: true
+        client_id:
+          type: string
+          maxLength: 500
+        has_client_secret:
+          type: boolean
+          readOnly: true
+        client_secret_hint:
+          type: string
+          readOnly: true
+        tenant_id:
+          type: string
+          title: テナントID
+          maxLength: 200
+        hosted_domain:
+          type: string
+          title: Workspaceのドメイン
+          maxLength: 253
+        allowed_email_domains:
+          type: array
+          items:
+            type: string
+            maxLength: 253
+          description: 接続できるアカウントのメールアドレスのドメイン（例：example.co.jp）
+        callback_url:
+          type: string
+          readOnly: true
+          description: プロバイダのアプリの登録に、リダイレクトURIとして登録するURL
+        is_active:
+          type: boolean
+          title: 有効
+        created_by:
+          type: string
+          readOnly: true
+        created:
+          type: string
+          format: date-time
+          readOnly: true
+        updated:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - allowed_email_domains
+      - callback_url
+      - client_id
+      - client_secret_hint
+      - created
+      - created_by
+      - has_client_secret
+      - id
+      - service
+      - service_display
+      - updated
+    OAuthAppRequest:
+      type: object
+      description: 個人Connectorの連携先の作成と表示。client secretは書き込み専用で、応答には末尾の4文字だけを出す
+      properties:
+        service:
+          allOf:
+          - $ref: '#/components/schemas/OAuthServiceEnum'
+          title: 種類
+        client_id:
+          type: string
+          minLength: 1
+          maxLength: 500
+        client_secret:
+          type: string
+          writeOnly: true
+          minLength: 1
+          description: 作成では必須。更新では、送らなければ変更しない
+          maxLength: 1000
+        tenant_id:
+          type: string
+          title: テナントID
+          maxLength: 200
+        hosted_domain:
+          type: string
+          title: Workspaceのドメイン
+          maxLength: 253
+        allowed_email_domains:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 253
+          description: 接続できるアカウントのメールアドレスのドメイン（例：example.co.jp）
+        is_active:
+          type: boolean
+          title: 有効
+      required:
+      - allowed_email_domains
+      - client_id
+      - service
+    OAuthAppUpdateRequest:
+      type: object
+      description: 連携先の更新。種類は変えられないので、読み取り専用にする
+      properties:
+        client_id:
+          type: string
+          minLength: 1
+          maxLength: 500
+        client_secret:
+          type: string
+          writeOnly: true
+          minLength: 1
+          description: 作成では必須。更新では、送らなければ変更しない
+          maxLength: 1000
+        tenant_id:
+          type: string
+          title: テナントID
+          maxLength: 200
+        hosted_domain:
+          type: string
+          title: Workspaceのドメイン
+          maxLength: 253
+        allowed_email_domains:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 253
+          description: 接続できるアカウントのメールアドレスのドメイン（例：example.co.jp）
+        is_active:
+          type: boolean
+          title: 有効
+      required:
+      - allowed_email_domains
+      - client_id
+    OAuthAuthorization:
+      type: object
+      properties:
+        authorization_url:
+          type: string
+          description: 同意の画面のURL。画面ごとこのURLへ移る
+      required:
+      - authorization_url
+    OAuthServiceEnum:
+      enum:
+      - google
+      - microsoft
+      type: string
+      description: |-
+        * `google` - Google Drive
+        * `microsoft` - Microsoft（OneDrive・SharePoint）
+    OAuthTokenStatusEnum:
+      enum:
+      - 1
+      - 2
+      type: integer
+      description: |-
+        * `1` - 使える
+        * `2` - 再接続が必要
     PaginatedAppConnectorList:
       type: object
       required:
@@ -13241,6 +13695,25 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Notification'
+    PaginatedOAuthAppList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/OAuthApp'
     PaginatedPluginList:
       type: object
       required:
@@ -14010,6 +14483,49 @@ components:
           type: string
           writeOnly: true
           maxLength: 500
+    PatchedOAuthAppUpdateRequest:
+      type: object
+      description: 連携先の更新。種類は変えられないので、読み取り専用にする
+      properties:
+        client_id:
+          type: string
+          minLength: 1
+          maxLength: 500
+        client_secret:
+          type: string
+          writeOnly: true
+          minLength: 1
+          description: 作成では必須。更新では、送らなければ変更しない
+          maxLength: 1000
+        tenant_id:
+          type: string
+          title: テナントID
+          maxLength: 200
+        hosted_domain:
+          type: string
+          title: Workspaceのドメイン
+          maxLength: 253
+        allowed_email_domains:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 253
+          description: 接続できるアカウントのメールアドレスのドメイン（例：example.co.jp）
+        is_active:
+          type: boolean
+          title: 有効
+    PatchedPersonalConnectorUpdateRequest:
+      type: object
+      description: 個人Connectorの名前と説明の変更（説明は版に入るので、変えると新しい版になる）
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 2000
     PatchedPlatformSettingsRequest:
       type: object
       description: 基盤の設定（design.md §5.1）
@@ -14389,6 +14905,65 @@ components:
           type: string
           writeOnly: true
           maxLength: 500
+    PersonalConnectorInfo:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+      required:
+      - description
+      - id
+      - name
+    PersonalService:
+      type: object
+      description: 本人の個人Connector（サービスごと）。連携先が有効なサービスと、本人が接続した・個人Connectorを持つサービスを返す
+      properties:
+        service:
+          $ref: '#/components/schemas/OAuthServiceEnum'
+        service_display:
+          type: string
+        available:
+          type: boolean
+          description: 連携先が有効で、接続できる
+        status:
+          nullable: true
+          description: |-
+            接続していなければnull
+
+            * `1` - 使える
+            * `2` - 再接続が必要
+          oneOf:
+          - $ref: '#/components/schemas/OAuthTokenStatusEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        usable:
+          type: boolean
+          description: 接続していて、使える状態（連携先も有効）
+        account_email:
+          type: string
+          description: 接続したアカウント
+        connected:
+          type: string
+          format: date-time
+          nullable: true
+          description: 接続した日時（再接続で更新する）
+        connector:
+          allOf:
+          - $ref: '#/components/schemas/PersonalConnectorInfo'
+          nullable: true
+          description: 個人Connector（初めて接続したときに作る）
+      required:
+      - account_email
+      - available
+      - connected
+      - connector
+      - service
+      - service_display
+      - status
+      - usable
     Ping:
       type: object
       properties:

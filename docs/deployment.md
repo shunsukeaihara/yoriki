@@ -182,7 +182,7 @@ cd frontend && pnpm dev
 - 環境変数はリポジトリルートの `.envrc`（direnv）で設定する（`.envrc.example` をコピーする）。
 - Sandboxを動かす確認には、手元のDockerを使う。Docker DesktopにはgVisorがないので、`YORIKI_SANDBOX_RUNTIME=runc` にする（`.envrc.example` に設定済み）。gVisorでの動きはCI（`sandbox-gvisor`、`sandbox-runner`）で確かめる。Sandboxイメージを手元で変更するときは `docker build -f sandbox/images/docs/Dockerfile -t yoriki-sandbox-docs:dev sandbox` でビルドし（contextは共通の補助コマンドを含む `sandbox/`）、`YORIKI_SANDBOX_IMAGE_OVERRIDE=yoriki-sandbox-docs:dev` で差し替える（開発時だけ有効な設定にする。`.envrc.example` に例がある）。
 - frontendの開発サーバー（3000番）は、`/api` をapi（8000番）へ転送する（Nuxtの `nitro.devProxy`）。画面とAPIが同じオリジンになるので、セッションCookieがそのまま使え、CORSの設定は不要。
-- devProxyは `xfwd: true` を付けて転送し、`changeOrigin` は付けない。ブラウザのHostヘッダー（`localhost:3000`）が保たれるので、DjangoのCSRFの確認が通り、開発時のSSOのリダイレクトURIは `http://localhost:3000/api/accounts/...` になる。認証基盤のアプリ登録にもこのURIを登録する。
+- devProxyは `xfwd: true` を付けて転送し、`changeOrigin` は付けない。ブラウザのHostヘッダー（`localhost:3000`）が保たれるので、DjangoのCSRFの確認が通り、開発時のSSOのリダイレクトURIは `http://localhost:3000/api/accounts/...`、個人Connectorの連携先のリダイレクトURIは `http://localhost:3000/api/connector/oauth/callback/` になる。認証基盤・プロバイダのアプリ登録にもこのURIを登録する。
 
 ---
 

@@ -104,6 +104,13 @@ class ConversationSerializer(serializers.ModelSerializer):
             return None
         return RunSerializer(run, context=self.context).data
 
+    def validate_title(self, value: str) -> str:
+        # 1行で持つ（改行は空白にする）。空のタイトルは最初の発言から付けるので、付いた後に空へは戻さない
+        value = " ".join(value.splitlines()).strip()
+        if self.instance is not None and not value:
+            raise serializers.ValidationError(_("タイトルを入力してください"))
+        return value
+
     def validate(self, attrs):
         profile = attrs.get("model_profile") or getattr(self.instance, "model_profile", None)
         if profile is None:

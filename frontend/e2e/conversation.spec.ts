@@ -23,6 +23,32 @@ test('会話を始めて応答を受け、続けて依頼できる', async ({ pa
   await expect(page.getByText(`（偽のLLM）「${second} も調べて」を受け取りました。`)).toBeVisible()
 })
 
+test('会話のタイトルを変更できる', async ({ page }) => {
+  const [word, title] = [uniqueWord(), uniqueWord()]
+  await startConversation(page, `${word} を調べて`)
+  await expectFinished(page)
+  // 最初の発言の1行目がタイトルになる
+  const sidebarItem = page.getByRole('link', { name: `${word} を調べて` })
+  await expect(sidebarItem).toBeVisible()
+
+  await page.getByRole('button', { name: 'メニュー' }).click()
+  await page.getByRole('menuitem', { name: 'タイトルを変更' }).click()
+  const dialog = page.getByRole('dialog')
+  const input = dialog.getByRole('textbox', { name: 'タイトル' })
+  await expect(input).toHaveValue(`${word} を調べて`)
+  // 空には戻せない
+  await input.fill(' ')
+  await expect(dialog.getByRole('button', { name: '更新' })).toBeDisabled()
+  await input.fill(`${title} の確認`)
+  await dialog.getByRole('button', { name: '更新' }).click()
+  await expect(dialog).toBeHidden()
+  // 見出しとサイドバーの一覧が変わり、開き直しても残る
+  await expect(page.getByRole('link', { name: `${title} の確認` })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('link', { name: `${title} の確認` })).toBeVisible()
+  await expect(page.getByText(`${title} の確認`).first()).toBeVisible()
+})
+
 test('動いている Run を停止できる', async ({ page }) => {
   await startConversation(page, `${uniqueWord()} [long]`)
   // 書きかけの応答が少しずつ届く（SSE）

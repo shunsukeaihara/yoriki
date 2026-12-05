@@ -325,7 +325,13 @@ const toggleFiles = () => {
   else filesDrawerOpen.value = true
 }
 
+const renameOpen = ref(false)
+const openRename = (): void => {
+  renameOpen.value = true
+}
+
 const menuItems = computed(() => [
+  [{ label: t('タイトルを変更'), icon: 'i-lucide-pencil', onSelect: openRename }],
   conversation.value?.archived
     ? []
     : [{ label: t('アーカイブ'), icon: 'i-lucide-archive', disabled: archiving.value, onSelect: onArchive }],
@@ -357,6 +363,12 @@ const menuItems = computed(() => [
             <UDropdownMenu :items="menuItems">
               <DBtn icon="i-lucide-ellipsis" variant="ghost" color="neutral" :aria-label="$t('メニュー')" />
             </UDropdownMenu>
+            <ConversationRenameDialog
+              v-if="conversation"
+              v-model:open="renameOpen"
+              :conversation="conversation"
+              @updated="onUpdated"
+            />
           </template>
         </UDashboardNavbar>
         <!-- 狭い画面では、モデルの切り替えを見出しの下の行に出す -->

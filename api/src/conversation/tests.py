@@ -44,6 +44,24 @@ class TestConversation:
         assert res.data["model_profile"] == default.uid
         assert res.data["model_profile_info"]["is_default"]
 
+    def test_rename(self, api_client, app_user):
+        conversation = ConversationFactory.create(owner=app_user, title="最初の発言")
+        url = f"/api/app/v1/conversations/{conversation.uid}/"
+        res = api_client.patch(url, {"title": "  見積の確認\n2月分  "}, format="json")
+        assert res.status_code == 200, res.data
+        assert res.data["title"] == "見積の確認 2月分"  # 1行にして前後の空白を除く
+        # 空には戻せない（空のタイトルは次の発言から付け直されてしまう）
+        res = api_client.patch(url, {"title": " \n "}, format="json")
+        assert res.status_code == 400
+        assert "title" in res.data
+        conversation.refresh_from_db()
+        assert conversation.title == "見積の確認 2月分"
+
+    def test_rename_someone_elses_conversation(self, api_client):
+        conversation = ConversationFactory.create(title="他の人の会話")
+        res = api_client.patch(f"/api/app/v1/conversations/{conversation.uid}/", {"title": "変更"}, format="json")
+        assert res.status_code == 404
+
     def test_sensitive_conversation_requires_a_local_model(self, api_client, local_profile):
         cloud = ModelProfileFactory.create()
         res = api_client.post(

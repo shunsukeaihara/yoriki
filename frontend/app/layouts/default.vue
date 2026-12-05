@@ -40,6 +40,15 @@ const { links: manageLinks } = useManageMenu()
           :class="collapsed ? undefined : 'justify-start'"
         />
         <DBtn
+          to="/connectors"
+          icon="i-lucide-cable"
+          :label="collapsed ? undefined : $t('Connector')"
+          variant="ghost"
+          color="neutral"
+          block
+          :class="collapsed ? undefined : 'justify-start'"
+        />
+        <DBtn
           to="/runs"
           icon="i-lucide-history"
           :label="collapsed ? undefined : $t('実行履歴')"

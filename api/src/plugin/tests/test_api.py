@@ -198,7 +198,7 @@ class TestRuns:
         run = start_task_run(task, inputs={}, actor=manager, launch=RunLaunch.MANUAL)
         plugins = run.manifest["fixed"]["plugins"]
         assert plugins[builtin.WEBHOOK] == registry.versions([builtin.WEBHOOK])[builtin.WEBHOOK]
-        assert set(plugins) <= {builtin.WEBHOOK, connector.connection.extension}
+        assert set(plugins) <= {builtin.WEBHOOK, connector.database_connection.extension}
 
     def test_a_disabled_trigger_plugin_refuses_webhooks(self, api_client, task, manager):
         api_client.force_login(manager)

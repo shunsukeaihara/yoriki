@@ -18,6 +18,7 @@ export const ManagePagePermissions = {
   RUNTIME_PROFILE: [PermissionCode.VIEW_RUNTIME_PROFILE, PermissionCode.CHANGE_RUNTIME_PROFILE],
   DATABASE_CONNECTION: [PermissionCode.VIEW_DATABASE_CONNECTION, PermissionCode.CHANGE_DATABASE_CONNECTION],
   CONNECTOR: [PermissionCode.VIEW_CONNECTOR, PermissionCode.CHANGE_CONNECTOR],
+  OAUTH_APP: [PermissionCode.VIEW_OAUTH_APP, PermissionCode.CHANGE_OAUTH_APP],
   TRIGGER_BINDING: [PermissionCode.VIEW_TRIGGER_BINDING],
   DESTINATION: [PermissionCode.VIEW_DESTINATION, PermissionCode.CHANGE_DESTINATION],
   CHANNEL_CONNECTION: [PermissionCode.VIEW_CHANNEL_CONNECTION, PermissionCode.CHANGE_CHANNEL_CONNECTION],
@@ -93,6 +94,13 @@ export const useManageMenu = () => {
               permission: ManagePagePermissions.CONNECTOR,
             },
           ],
+        },
+        {
+          // 本人が自分のファイルを接続するときのOAuthのアプリ（design.md §4.9.7）
+          label: $i18n.t('個人Connectorの連携先'),
+          icon: 'i-lucide-key-round',
+          to: '/manage/oauth_apps',
+          permission: ManagePagePermissions.OAUTH_APP,
         },
       ],
     },

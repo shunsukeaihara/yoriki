@@ -7,12 +7,13 @@ export const MAX_CHOSEN_CONNECTORS = 5
 export const isConnectorUsableIn = (connector: Pick<AppConnector, 'isSensitive'>, sensitiveConversation: boolean) =>
   !connector.isSensitive || sensitiveConversation
 
-// バックエンドの connector.models.ConnectorScope と同じ値。個人は会話でConnectorを使う段階で足す
+// バックエンドの connector.models.ConnectorScope と同じ値。個人は本人が業務画面で接続したときに作る（管理画面では選べない）
 export const ConnectorScope = {
+  PERSONAL: 1,
   DEPARTMENT: 2,
   COMPANY: 3,
   SYSTEM: 4,
-} as const satisfies Record<string, ConnectorScopeEnum>
+} as const satisfies Record<string, SkillScopeEnum>
 
 /** 範囲の選択肢（作成と検索条件）。一覧の表示はサーバーの scopeDisplay を使う */
 export const connectorScopeItems = (t: T) => [

@@ -2,7 +2,7 @@
 
 作成日：2026年10月2日  
 更新日：2026年12月5日  
-版：0.77 設計案  
+版：0.78 設計案  
 対象：サービス企画、開発、運用担当
 
 プロダクト名はYoriki（よりき）とする（0.16でYuhitsuから変更）。同名の製品・サービスがあることは承知の上で、検索での見つけやすさは重視しない。名称の商標・ドメイン等の確認は本設計の対象外とする。
@@ -818,7 +818,7 @@ Provider Adapterは、メッセージ・Tool定義・オプションを受け取
 |---|---|
 | 登録 | Connector管理者（permissionを持つ人）が管理画面で、接続とConnectorを登録する。接続は、種類ごとに項目の違う接続先（DBの種別・ホスト・DB名、HTTPのホスト等）、認証方式、資格情報（パスワード・token等。DBに暗号化して保存する。§4.8）を持つ。Connectorは、1つの接続の上で、公開する範囲（表・ビュー、サイト・フォルダ等）、上限、機密のフラグを版付きで持つ。1つの接続の上に、範囲と使える人の違うConnectorを複数作れる（例：同じ販売管理DBの上に、経理部向けの「取引先マスタ」と営業部向けの「受注実績」） |
 | 操作 | Connectorは提供する操作を、読取り（`read`）と書込み（`write`）に分類して宣言する。例：`sharepoint_search`（read）、`sharepoint_download`（read）、`sharepoint_upload`（write） |
-| 利用の許可 | 所属とpermissionの2軸で判定する（[authorization.md](authorization.md) §5.2）。Connectorは範囲（個人・部門・全社・システム）を持つ。部門のConnectorは1つの部門に属し、使える部門の人が会話で使える（表の名前と説明を見て、操作する。列の説明の読み取りは `datasource_describe` で行う。管理画面の試し実行と接続先の表の一覧は編集の権限。authorization.md §5.2）。全社のConnectorは全員が使える。システムのConnectorはシステムタスクだけが使い、会話には出さない。個人のConnectorは本人のOAuthのtokenで動き、本人だけが使う。部門・全社・システムのConnectorの作成・編集・削除は、Connector管理者（`connector.add_connector`・`change_connector`・`delete_connector`）が所属を問わず行う。使える範囲を変えると、実行中のRunにも次の操作から効く。エージェントは、会話では利用者がアクセスできるConnector、タスクではタスクの範囲でアクセスできるConnectorから探して使う（定義で選んだものは使うよう指示するもの）。既定は読取りの操作だけとし、書込みは今は持たない（入れるときは出口として扱い、タスクに許された書込み先だけにする） |
+| 利用の許可 | 所属とpermissionの2軸で判定する（[authorization.md](authorization.md) §5.2）。Connectorは範囲（個人・部門・全社・システム）を持つ。部門のConnectorは1つの部門に属し、使える部門の人が会話で使える（表の名前と説明を見て、操作する。列の説明の読み取りは `datasource_describe` で行う。管理画面の試し実行と接続先の表の一覧は編集の権限。authorization.md §5.2）。全社のConnectorは全員が使える。システムのConnectorはシステムタスクだけが使い、会話には出さない。個人のConnectorは本人のOAuthのtokenで動き、本人だけが使う（§4.9.7）。部門・全社・システムのConnectorの作成・編集・削除は、Connector管理者（`connector.add_connector`・`change_connector`・`delete_connector`）が所属を問わず行う。使える範囲を変えると、実行中のRunにも次の操作から効く。エージェントは、会話では利用者がアクセスできるConnector、タスクではタスクの範囲でアクセスできるConnectorから探して使う（定義で選んだものは使うよう指示するもの）。既定は読取りの操作だけとし、書込みは今は持たない（入れるときは出口として扱い、タスクに許された書込み先だけにする） |
 | 機密のフラグ | 個人情報を主な中身とする接続先には、Connector管理者が機密のフラグ（境界の版の項目）を付ける。フラグの付いたConnectorは、機密の会話・タスク（§4冒頭）でだけ一覧に出し、使わせる（機密の会話はローカルLLMのモデルだけで、扱わない会話に戻せないので、クラウドのモデルへは渡らない。harness.md §10.2）。一部の列だけが個人情報の場合は、フラグではなく公開する範囲で外す |
 | Skillからの利用 | Skillは、使うConnectorと、その操作（例：`datasource_describe`・`datasource_query`、`sharepoint_download`）と対象（社内DBでは使う表。省けばそのConnectorの公開する表のどれでも）を要件として宣言できる（宣言しなくてもよく、その場合はエージェントがRunの範囲で使えるConnectorから探して使う。1つのSkillが宣言できるConnectorは5つまで、1つのConnectorで宣言できる表は100まで）。宣言は使用の指示で、Runのアクセス範囲に関わらない。社員やエージェントがチャットでSkillを作るときも同じ。宣言はSkillの中身なので、Skillの範囲の全員に見えるConnectorだけを宣言して公開できる（個人のSkillは本人が使えるもの、部門のSkillはその部門と全社、全社のSkillは全社、システムのSkillはシステム・全部門・全社。切戻しも同じ。authorization.md §5.1）。これにより、選べるSkillの宣言はそのセッションで使える。公開していない表を挙げている等の気になる点は画面で知らせるだけで、公開を止めない。使えるかと、表と操作の境界は、操作のたびにセッションの権限とConnectorのその時点の版で強制する |
 | 結果 | ファイルや大量の結果はArtifactとして保存し、Sandboxの `/workspace/input/connectors/{invocation_id}/` へ読取り専用で展開する（§7.1）。LLMには件数・ファイル名・先頭部分などの要約だけを返す |
@@ -839,7 +839,7 @@ Connectorは「接続」「境界」「使い方」の3層に分けて管理す�
 認証は、用途によって次のどちらかにする。
 
 - **資格情報はConnectorの範囲で決まる**（authorization.md §5.2）。起動のしかたでは変えない。
-- **利用者の権限で接続する（個人のConnector）**：SSOのログイン時に利用者の同意を得たOAuthのtoken（Microsoft Graph、Google Drive等）で接続し、その利用者が見られる範囲だけを扱う。本人だけが使い、会話と本人の個人のタスクで使う。ログイン時にtokenを得られない構成（Auth0等でのログイン）では、Connectorの利用時に別途同意を得る（§10.0）。tokenはControl Planeで暗号化して保持する。
+- **利用者の権限で接続する（個人のConnector）**：本人が業務画面で接続したときに同意を得たOAuthのtoken（Microsoft Graph、Google Drive）で接続し、その利用者が見られる範囲だけを扱う。本人だけが使い、会話と本人の個人のタスクで使う。tokenはControl Planeで暗号化して保持する（§4.9.7）。
 - **アプリの権限で接続する（部門・全社・システムのConnector）**：会話でもタスクでも、Connector管理者がアプリとして登録した共有の資格情報を使う。権限は対象のサイト・フォルダに限定する（例：Microsoft Graphの `Sites.Selected`）。Google Workspaceのドメイン全体の委任のような広い権限は使わない。
 
 #### 4.9.2 社内DB（データソース）
@@ -869,7 +869,7 @@ Connectorは「接続」「境界」「使い方」の3層に分けて管理す�
 
 #### 4.9.3 SharePoint等のファイル・SaaS
 
-SharePoint・OneDrive（Microsoft Graph）、Google Driveは、検索、一覧、ダウンロードの読取りの操作を持つConnectorとして実装する（アップロード等の書込みは、出口としての許可を設計する将来の段階で足す。authorization.md §7）。ダウンロードしたファイルはArtifactとして保存し、版とhashを記録して、どの時点の原本を使ったかを後から確認できるようにする。
+SharePoint・OneDrive（Microsoft Graph）、Google Driveは、検索、一覧、ダウンロードの読取りの操作を持つConnectorとして実装する（まず個人のConnectorとして作る。§4.9.7。アップロード等の書込みは、出口としての許可を設計する将来の段階で足す。authorization.md §7）。ダウンロードしたファイルはArtifactとして保存し、版とhashを記録して、どの時点の原本を使ったかを後から確認できるようにする。
 
 社内システムのREST APIは、APIごとにAdapterのコードを書かず、汎用のHTTP Connectorの設定で追加できるようにする。基盤管理者が、接続先のURL、認証（資格情報は暗号化して保存）、呼んでよい操作（メソッドとパスのパターン、読取り・書込みの分類、入出力の説明）を登録する。書込みの分類の操作は、書込みを出口として許可する将来の段階まで登録できないようにする（authorization.md §7）。登録していないパスやホストへは送信しない。
 
@@ -894,7 +894,7 @@ Connectorは独立したサービスではなく、`yoriki-api` のイメージ�
 
 - **接続先への到達**：すべてのWorkerサーバー（とapiのサーバー）から、社内DB・SharePoint等へ接続できるようにする（ファイアウォールの許可）。
 - **接続数**：Workerの台数と実行枠の分だけ、社内DBへの接続が増える。接続ごとに同時実行数の上限を持ち（同じ接続の上のConnectorを合わせて数える）、DBで全Workerを通して数える（接続の行をロックして枠の行（ConnectionLease。期限付き）を数える）。社内DBへの接続は操作ごとに開いて閉じ、プロセスで長く持ち続けない。
-- **OAuthのtokenの更新**：利用者のtokenのrefreshは、行ロックを取ってから1つのWorkerだけが行う。Microsoft等はrefresh tokenを使うたびに新しいものに替えるため、複数のWorkerが同時に更新すると片方が無効になる。
+- **OAuthのtokenの更新**：利用者のtokenのrefreshは、行ロックを取ってから1つのWorkerだけが行う（§4.9.7）。Microsoft等はrefresh tokenを使うたびに新しいものに替えるため、複数のWorkerが同時に更新すると片方が無効になる。
 - **MCPサーバー**：HTTPで接続するMCPサーバーを使う。Workerごとにプロセスを起動するstdio形式のMCPサーバーは、初期には使わない。
 
 接続を1か所に集めたくなった場合（社内DBへの接続元を1つに絞りたい、接続数を減らしたい等）は、Connectorだけを実行する専用のqclusterのクラスタを作り、そのサーバーからだけ接続させる方法をとる。初期には行わない。
@@ -913,6 +913,21 @@ Connectorは、LLMのTool呼出しだけでなく、SkillのPythonスクリプ�
 - system promptでは、`shell` と `datasource_query` を出しているRunにだけ、スクリプトから `yoriki_connector` で問い合わせられることと、行ごとに照会せず `IN` 等でまとめて読むこと、スクリプトは前面で動かすか `job_output` で待つことを案内する。
 
 これにより、Connectorを使う処理の調整（SQL、照会の順序、突合の方法）は、Skillのスクリプトとして版を管理しながら行える。Sandboxからの任意の通信は引き続き許可しない。
+
+#### 4.9.7 個人のConnector
+
+個人のConnectorは、本人のOAuthのtokenで、本人のファイル（Google Drive、Microsoftの OneDrive・SharePoint）を読ませる（0.78）。tokenはログインでは取らず、使う人だけが業務画面で接続して同意する（SSOの有無と種類に関わらず同じ。§10.0）。
+
+| 項目 | 内容 |
+|---|---|
+| 連携先 | Google・MicrosoftのOAuthのアプリを、SSOの設定（§10.0）とは別に、管理画面で種類ごとに1つ登録する（client ID、client secret（暗号化。§4.8）、テナントID（Microsoft）、Workspaceのドメイン（Google）、許可するメールアドレスのドメイン、有効・無効）。SSOと同じアプリを入れてもよい。permissionで判定し（authorization.md §10）、変更は監査ログに残す。無効にした連携先の個人のConnectorは使えない |
+| 接続 | 本人が業務画面の `/connectors` で「接続」すると、プロバイダの同意の画面へ進み（PKCEと `state` を使う）、戻ったときに得たrefresh tokenを暗号化して保存する（UserOAuthToken）。接続したアカウントは自社のものに限る：Microsoftはテナントを固定し、GoogleはIDトークンの `hd` がドメインと一致することを確かめ、どちらもメールアドレスが許可したドメインにあることを確かめる（私物のアカウントのファイルを入れさせない） |
+| scope | Google：`drive.readonly`（とアカウントを確かめる `openid`・`email`）。Microsoft：`Files.Read.All`・`Sites.Read.All`・`offline_access`（と `User.Read`）。本人に共有されたファイルとSharePointを読むため。テナントの設定によっては、テナント管理者の同意が要る |
+| 個人のConnector | サービスごとに1人1つ。初めて接続したときに作り（範囲は個人、持ち主は本人）、本人のtokenで見られるもの全部を扱う（サイト・フォルダで絞らない）。本人は名前と説明を変えられる。名前は持ち主ごとに重ならなければよい。機密のフラグは持たない。管理画面（`/manage/connectors`）には出さない |
+| 切断・再接続 | 本人が切断すると、プロバイダでtokenを失効させ（失敗しても続ける）、保存したtokenを消し、個人のConnectorを使えなくする。再接続すると同じ個人のConnectorに戻る |
+| tokenの更新 | access tokenの期限が近ければ、tokenの行ロックを取ってから1つのWorkerだけがrefreshする（§4.9.5）。refresh tokenが失効していたら（`invalid_grant`）「再接続が必要」にして `/connectors` に出し、その間は使えない。本人を無効にしたときも使えない |
+| 操作 | 両方のサービスに共通のTool `files_search`・`files_list`・`files_download`（読取り）。ダウンロードしたファイルは社内DBの結果と同じく `/workspace/input/connectors/{invocation_id}/` に置き、ファイルのID・版・hashを記録する（§4.9.3）。Googleの文書・スプレッドシート・スライドは、docx・xlsx・pptxに書き出して取る |
+| 使える場所 | 本人の会話（`@` で選ぶのも、エージェントが一覧から探すのも、ほかのConnectorと同じ）と、本人の個人のタスク（authorization.md §5.4・§6）。Skillでの宣言とスクリプトからの呼出しは後の段階で決める |
 
 ## 5 実行と履歴と再開
 
@@ -966,7 +981,8 @@ Connectorは、LLMのTool呼出しだけでなく、SkillのPythonスクリプ�
 | 接続（DatabaseConnection等。種類ごと） | 種別、接続先、認証方式、資格情報（暗号化して保存）、接続のタイムアウト、同時実行数の上限（§4.9.1） |
 | Connector / ConnectorVersion | 使う接続（接続がextension_idでAdapterを指す）、範囲（個人・部門・全社・システム）と部門、公開する範囲、上限、機密のフラグ、宣言した操作（§4.9） |
 | Connectorの書込みの許可 | 書込みの操作を加えるときに、許可した操作と対象、実行前に利用者の確認を必須にするか（harness.md §10.7）を持たせる（今は持たない） |
-| UserOAuthToken | 社内ユーザー、provider、scope、暗号化したaccess token・refresh token、有効期限（§4.9.1） |
+| OAuthの連携先 | 個人のConnectorのOAuthのアプリ。種類（Google・Microsoft）、client ID、client secret（暗号化）、テナントID・Workspaceのドメイン、許可するメールアドレスのドメイン、有効・無効（§4.9.7） |
+| UserOAuthToken | 社内ユーザー、連携先、接続したアカウント（メールアドレス）、scope、暗号化したaccess token・refresh token、有効期限、状態（使える・再接続が必要。§4.9.7） |
 | 基盤の設定 | ワークスペースの保存期限（日数。§8）。管理画面（`/manage/settings`）で変える。1行だけ持つ |
 | 監査ログ | 誰が、いつ、どのagentセッションをアーカイブ・削除したか等の操作の記録。agentセッションへの外部キーを持たず、物理削除の後も残す（§8）。専用のModelは作らず、django-auditlogの記録（LogEntry。Conversationを登録し、変わった列と操作した人を残す）を使う |
 
@@ -1637,7 +1653,7 @@ Artifact Storeはサーバー設定でLocalまたはS3 Backendを選べるよう
 
 管理画面の操作（Connector・接続、LLMの接続・モデル設定、Runtime Profile、SSOの設定、ユーザー、部門と所属等）は、すべてpermissionで判定する（authorization.md §10）。Djangoの標準のpermissionを付ければ、基盤管理者でない人（Connector管理者・ユーザー管理者等の信頼された強い役割）に管理を任せられる。permissionの指定を書き忘れた操作は誰も通さない。基盤管理者（`is_superuser`）はアプリの判定に持ち込まず（すべてのpermissionを持つ人として扱う）、`is_superuser` を見るのは、Django管理画面、パスワードでの非常口のログイン、基盤管理者のアカウントの保護（変更と招待・再設定のリンクの発行・受け入れは基盤管理者だけ）の3か所だけにする（authorization.md §4.1）。`is_superuser` はフロントエンドに渡さない。
 
-個人のConnector（利用者の権限で使うもの。§4.9.1）では、ログイン時に追加のscope（Microsoft Graphの `Files.Read`・`Sites.Read.All`、Google Driveの `drive.readonly` 等）と `offline_access` を要求し、refresh tokenを暗号化して保存する。Auth0やその他のOIDCでログインする場合は、ログイン時にMicrosoft Graph・Google Driveに使うtokenを得られないため、Connectorの利用時に別途OAuthの同意を得る。
+個人のConnector（利用者の権限で使うもの）のtokenは、ログインでは取らない。ログインのscopeは本人の確認に要るものだけにし、使う人だけが業務画面で接続して別に同意する（SSOとは別に登録した連携先のアプリを使う。§4.9.7）。
 
 前段に認証プロキシ（oauth2-proxy等）がある環境でも、Yorikiは常に自身でログインを行い（社内SSOかYorikiのアカウント）、Djangoのセッションを作る。認証プロキシは社員以外を通さないためのバリアとして扱い、プロキシのIDトークンやヘッダーをYorikiへ転送させず、利用者の判定にも使わない。社員はプロキシとYorikiで2回ログインすることになるが、同じIdPを使っていれば2回目は通常、操作なしのSSOで済む。Webhook・期限付きの成果物取得・ヘルスチェックは前段の認証プロキシを通さない（deployment.md §8.6）。
 
@@ -2215,3 +2231,4 @@ Sandboxイメージの定義は本体と同じリポジトリの `sandbox/` で�
 | 0.75 | 2026年11月30日 | 監査ログの画面を決めた（§8、authorization.md §7.3・§10）。`auditlog.view_logentry` を持つ人が管理画面で全件を見て、対象の種類・操作した人・期間で絞る。見るだけで、変わった列を前と後で出す |
 | 0.76 | 2026年11月30日 | 監査ログの画面に足した（§8）。絞り込みに対象のIDと操作の種類を足し、絞り込んだ結果をCSVで書き出せるようにした（10万件まで）。変わった列の外部キーは今の表示名とIDで、真偽の値は「はい」「いいえ」で出す |
 | 0.77 | 2026年12月5日 | 会話のタイトルを決めた（§11.2）。最初の発言から付け、持ち主が見出しのメニューから変えられる。空には戻さない |
+| 0.78 | 2026年12月6日 | 個人のConnectorを決めた（§4.9.7）。対象はGoogle DriveとMicrosoft（OneDrive・SharePoint）の読取り。tokenはログインでは取らず、使う人だけが業務画面で接続して同意する（§10.0を改めた）。OAuthのアプリはSSOとは別の連携先として登録し、接続できるのは自社のアカウントだけ。個人のConnectorはサービスごとに1人1つで、本人が見られるもの全部を扱う |

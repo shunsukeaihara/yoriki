@@ -102,8 +102,8 @@ def test_seed_is_idempotent(seeder):
     assert reasoning.supports_reasoning and reasoning.effort_values == ["low", "medium", "high"]
 
     connector = Connector.objects.get(name=seed.CONNECTOR)
-    assert connector.connection.username == seeder.db_role
-    assert connector.connection.database == connection.settings_dict["NAME"]
+    assert connector.database_connection.username == seeder.db_role
+    assert connector.database_connection.database == connection.settings_dict["NAME"]
     with connection.cursor() as cursor:
         cursor.execute(f"SELECT name FROM {seed.SCHEMA}.vendors ORDER BY code")
         assert [row[0] for row in cursor.fetchall()] == ["A商事", "B物産", "C工業"]

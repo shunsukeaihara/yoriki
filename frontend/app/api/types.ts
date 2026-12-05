@@ -85,6 +85,16 @@ export type ConnectorListParams = ListParams & {
   department?: string
 }
 
+// 個人Connector（design.md §4.9.7）。連携先は基盤の管理、個人Connectorは本人が接続する
+export type OAuthServiceEnum = Schemas['OAuthServiceEnum']
+export type OAuthTokenStatusEnum = Schemas['OAuthTokenStatusEnum']
+export type OAuthApp = Api<'OAuthApp'>
+export type OAuthAppWrite = Api<'OAuthAppRequest'>
+export type OAuthAppUpdate = Api<'OAuthAppUpdateRequest'>
+export type PersonalService = Api<'PersonalService'>
+export type PersonalConnectorUpdate = Api<'PatchedPersonalConnectorUpdateRequest'>
+export type OAuthAuthorization = Api<'OAuthAuthorization'>
+
 export type SSOProviderKindEnum = Schemas['SSOProviderKindEnum']
 export type SSOProvider = Api<'SSOProvider'>
 export type SSOProviderWrite = Api<'SSOProviderRequest'>

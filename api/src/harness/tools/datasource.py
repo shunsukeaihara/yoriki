@@ -140,9 +140,9 @@ def _recheck(
 
 def _slot(connector: Connector, version: ConnectorVersion, context: ToolContext):
     return connection_slot(
-        connector.connection,
+        connector.database_connection,
         context.invocation or context.call.id,
-        hold_seconds=connector.connection.connect_timeout_seconds + version.timeout_seconds,
+        hold_seconds=connector.database_connection.connect_timeout_seconds + version.timeout_seconds,
         wait_seconds=SLOT_WAIT_SECONDS,
         on_wait=context.attempt.heartbeat,
     )

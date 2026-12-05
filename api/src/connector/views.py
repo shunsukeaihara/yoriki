@@ -1,24 +1,43 @@
+import logging
+from urllib.parse import urlencode
+
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Count, Q
+from django.http import HttpRequest, HttpResponseRedirect
 from django.utils.translation import gettext_lazy as _
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET
 from django_filters import rest_framework as filters
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, extend_schema_view
 from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
 from rest_framework.generics import get_object_or_404
 from rest_framework.mixins import ListModelMixin, RetrieveModelMixin
 from rest_framework.response import Response
+from rest_framework.status import HTTP_204_NO_CONTENT
 from rest_framework.viewsets import GenericViewSet, ModelViewSet, ReadOnlyModelViewSet
 
-from user.models import Department
+from user.models import Department, User
 from user.serializers import MinimumDepartmentSerializer
 from utils.exceptions import Conflict
 from utils.permissions import AppUser, ModelPermissions
 from utils.views import SoftDeleteMixin
 
+from . import oauth
 from .adapters import get_adapter
 from .errors import ConnectorError
 from .limits import connection_slot, run_holding
-from .models import Connector, ConnectorScope, ConnectorVersion, DatabaseConnection
+from .models import (
+    VERSION_FIELDS,
+    Connector,
+    ConnectorScope,
+    ConnectorVersion,
+    DatabaseConnection,
+    OAuthApp,
+    OAuthService,
+    UserOAuthToken,
+)
 from .serializers import (
     AppConnectorDetailSerializer,
     AppConnectorSerializer,
@@ -32,7 +51,14 @@ from .serializers import (
     DatabaseConnectionSerializer,
     DatabaseConnectionUpdateSerializer,
     MinimumDatabaseConnectionSerializer,
+    OAuthAppSerializer,
+    OAuthAppUpdateSerializer,
+    OAuthAuthorizationSerializer,
+    PersonalConnectorUpdateSerializer,
+    PersonalServiceSerializer,
 )
+
+logger = logging.getLogger(__name__)
 
 # 試し実行の応答に載せる行数。行数・サイズの上限はConnectorの版の値で、エージェントと同じ
 PREVIEW_ROWS = 200
@@ -181,8 +207,11 @@ class ConnectorViewSet(SoftDeleteMixin, ModelViewSet):
         "departments": "view",
     }
     lookup_field = "uid"
-    queryset = Connector.objects.filter(deleted=False).select_related(
-        "created_by", "current_version", "connection", "department"
+    # 個人のものは本人だけが見る（authorization.md §5.2）
+    queryset = (
+        Connector.objects.filter(deleted=False)
+        .exclude(scope=ConnectorScope.PERSONAL)
+        .select_related("created_by", "current_version", "connection", "department")
     )
     serializer_class = ConnectorSerializer
     filterset_class = ConnectorFilter
@@ -277,10 +306,10 @@ class ConnectorViewSet(SoftDeleteMixin, ModelViewSet):
     def describe(self, request, *args, **kwargs):
         connector = self.get_usable_object()
         assert connector.current_version is not None  # get_usable_object() が確かめた
-        hold = connector.connection.connect_timeout_seconds + connector.current_version.timeout_seconds
+        hold = connector.database_connection.connect_timeout_seconds + connector.current_version.timeout_seconds
         try:
             result = ConnectorTablesSerializer.build(
-                in_slot(connector.connection, request, hold, get_adapter(connector).describe)
+                in_slot(connector.database_connection, request, hold, get_adapter(connector).describe)
             )
         except ConnectorError as exc:
             result = ConnectorTablesSerializer.build(None, exc.message)
@@ -300,11 +329,11 @@ class ConnectorViewSet(SoftDeleteMixin, ModelViewSet):
         adapter = get_adapter(connector)
         sql, params = serializer.validated_data["sql"], serializer.validated_data["params"]
         assert connector.current_version is not None  # get_usable_object() が確かめた
-        hold = connector.connection.connect_timeout_seconds + connector.current_version.timeout_seconds
+        hold = connector.database_connection.connect_timeout_seconds + connector.current_version.timeout_seconds
         try:
             # 応答に載せる行だけをメモリに残す（上限までの全体を貯めない）
             result = in_slot(
-                connector.connection, request, hold, lambda: adapter.query(sql, params, keep_rows=PREVIEW_ROWS)
+                connector.database_connection, request, hold, lambda: adapter.query(sql, params, keep_rows=PREVIEW_ROWS)
             )
             data = ConnectorQueryResultSerializer.build(result)
         except ConnectorError as exc:
@@ -320,7 +349,9 @@ class ConnectorMixin:
     @property
     def connector(self) -> Connector:
         if not hasattr(self, "_connector"):
-            self._connector = get_object_or_404(Connector.objects.all(), uid=self.kwargs["connector"], deleted=False)
+            self._connector = get_object_or_404(
+                Connector.objects.exclude(scope=ConnectorScope.PERSONAL), uid=self.kwargs["connector"], deleted=False
+            )
         return self._connector
 
     def get_queryset(self):
@@ -380,3 +411,172 @@ class AppConnectorViewSet(ListModelMixin, RetrieveModelMixin, GenericViewSet):
             system = self.request.query_params.get("scope") == str(ConnectorScope.SYSTEM)
             qs = qs.filter(scope=ConnectorScope.SYSTEM) if system else qs.exclude(scope=ConnectorScope.SYSTEM)
         return qs
+
+
+@extend_schema(
+    description="個人Connectorの連携先の管理API（permissionで判定する）", tags=["manage/connector/oauth_app"]
+)
+@extend_schema_view(
+    update=extend_schema(request=OAuthAppUpdateSerializer, responses=OAuthAppSerializer),
+    partial_update=extend_schema(request=OAuthAppUpdateSerializer, responses=OAuthAppSerializer),
+)
+class OAuthAppViewSet(SoftDeleteMixin, ModelViewSet):
+    """個人Connectorの連携先（OAuthのアプリ）。種類ごとに1つ（design.md §4.9.7）。
+
+    client secretを扱い、本人のファイルを読むtokenの発行元を決める。`connector.<view|add|change|delete>_oauthapp` で
+    判定する（既定では基盤管理者だけが持つ）。無効にする・削除すると、その連携先で接続した個人Connectorは使えない
+    """
+
+    permission_classes = [ModelPermissions]
+    lookup_field = "uid"
+    queryset = OAuthApp.objects.filter(deleted=False).select_related("created_by")
+    serializer_class = OAuthAppSerializer
+    filterset_fields = ["service", "is_active"]
+    ordering = ("created", "pk")
+
+    def get_serializer_class(self):
+        # 更新では種類を変えられない
+        if self.action in ("update", "partial_update"):
+            return OAuthAppUpdateSerializer
+        return super().get_serializer_class()
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+
+@extend_schema(description="本人の個人Connector（接続・切断・名前と説明の変更）", tags=["app/personal_connector"])
+class PersonalConnectorViewSet(GenericViewSet):
+    """本人の個人Connector（design.md §4.9.7）。サービスごとに1つで、本人だけが見て、変える。
+
+    接続は、`connect` で得た同意の画面のURLへ画面ごと移り、プロバイダから戻ったコールバック
+    （`oauth_callback`）でtokenを保存して個人Connectorを作る
+    """
+
+    permission_classes = [AppUser]
+    queryset = Connector.objects.none()  # スキーマの生成のため。中身は _entries() で作る
+    lookup_field = "service"
+    lookup_value_regex = "|".join(OAuthService.values)
+    serializer_class = PersonalServiceSerializer
+    pagination_class = None
+
+    def _entries(self) -> list[dict]:
+        user = self.request.user
+        assert isinstance(user, User)  # AppUser で確かめた
+        apps = {app.service: app for app in OAuthApp.objects.active()}
+        tokens = {t.service: t for t in UserOAuthToken.objects.filter(user=user).select_related("app")}
+        connectors = {
+            c.service: c
+            for c in Connector.objects.filter(scope=ConnectorScope.PERSONAL, owner=user, deleted=False).select_related(
+                "current_version"
+            )
+        }
+        entries = []
+        for service in OAuthService:
+            app, token, connector = apps.get(service), tokens.get(service), connectors.get(service)
+            if app is None and token is None and connector is None:
+                continue
+            entries.append(
+                {
+                    "service": service.value,
+                    "service_display": service.label,
+                    "available": app is not None,
+                    "status": token.status if token else None,
+                    "usable": token is not None and token.is_usable(),
+                    "account_email": token.account_email if token else "",
+                    "connected": token.updated if token else None,
+                    "connector": {
+                        "id": connector.uid,
+                        "name": connector.name,
+                        "description": connector.current_version.description if connector.current_version else "",
+                    }
+                    if connector
+                    else None,
+                }
+            )
+        return entries
+
+    def _entry(self, service: str) -> dict:
+        for entry in self._entries():
+            if entry["service"] == service:
+                return entry
+        raise NotFound()
+
+    @extend_schema(responses=PersonalServiceSerializer(many=True))
+    def list(self, request, *args, **kwargs):
+        return Response(PersonalServiceSerializer(self._entries(), many=True).data)
+
+    @extend_schema(request=PersonalConnectorUpdateSerializer, responses=PersonalServiceSerializer)
+    @transaction.atomic
+    def partial_update(self, request, service: str, *args, **kwargs):
+        connector = get_object_or_404(
+            Connector.objects.select_for_update(of=("self",)).select_related("current_version"),
+            scope=ConnectorScope.PERSONAL,
+            owner=request.user,
+            service=service,
+            deleted=False,
+        )
+        serializer = PersonalConnectorUpdateSerializer(data=request.data, context={"connector": connector})
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        if "description" in data:
+            assert connector.current_version is not None  # 接続したときに版を作る
+            content = {name: getattr(connector.current_version, name) for name in VERSION_FIELDS}
+            content["description"] = data["description"]
+            connector.revise(actor=request.user, expected_version=connector.version_number, **content)
+        if "name" in data and data["name"] != connector.name:
+            connector.name = data["name"]
+            connector.save(update_fields=["name", "updated"])
+        return Response(PersonalServiceSerializer(self._entry(service)).data)
+
+    @extend_schema(
+        description="接続を始める。返したURL（同意の画面）へ画面ごと移る。接続し直すときも同じ",
+        request=None,
+        responses={200: OAuthAuthorizationSerializer, 409: OpenApiResponse(description="連携先がないか無効")},
+    )
+    @action(detail=True, methods=["post"])
+    def connect(self, request, service: str, *args, **kwargs):
+        app = OAuthApp.objects.active().filter(service=service).first()
+        if app is None:
+            raise Conflict(_("このサービスの連携先が登録されていないか、無効です"))
+        return Response(OAuthAuthorizationSerializer({"authorization_url": oauth.authorization_url(request, app)}).data)
+
+    @extend_schema(
+        description="切断する。プロバイダでtokenを失効させ（Googleだけ。失敗しても続ける）、保存したtokenを消す。"
+        "個人Connectorは残り、接続し直すと同じものに戻る",
+        request=None,
+        responses={204: None},
+    )
+    @action(detail=True, methods=["post"])
+    def disconnect(self, request, service: str, *args, **kwargs):
+        token = UserOAuthToken.objects.filter(user=request.user, service=service).first()
+        if token is not None:
+            oauth.disconnect(token)
+        return Response(status=HTTP_204_NO_CONTENT)
+
+
+def _connectors_page(**params: str) -> HttpResponseRedirect:
+    return HttpResponseRedirect(f"/connectors?{urlencode(params)}")
+
+
+@never_cache
+@require_GET
+def oauth_callback(request: HttpRequest) -> HttpResponseRedirect:
+    """プロバイダの同意の画面から戻る口（design.md §4.9.7）。結果は業務画面の `/connectors` へURLの引数で返す。
+
+    ログインしたセッション（Cookie）で本人を決める。接続を始めたセッションと違えば `state` が見つからず断る
+    """
+    user = request.user
+    if not user.is_authenticated or not user.is_active:
+        return HttpResponseRedirect(settings.LOGIN_URL)
+    try:
+        token = oauth.complete(
+            request,
+            state=request.GET.get("state", ""),
+            code=request.GET.get("code", ""),
+            error=request.GET.get("error", ""),
+        )
+    except oauth.OAuthError as exc:
+        if exc.code not in ("denied", "account"):
+            logger.warning("個人Connectorの接続に失敗した: %s", exc)
+        return _connectors_page(oauth_error="exchange" if exc.code == "invalid_grant" else exc.code)
+    return _connectors_page(connected=token.service)

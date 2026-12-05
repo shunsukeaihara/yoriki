@@ -66,6 +66,16 @@ const createAPI = () => {
         downloadUrl: () => `${config.public.apiEndpoint}app/v1/conversations/${id}/artifacts/${aid}/download/`,
       }),
     }),
+    // 本人の個人Connector（サービスごと。design.md §4.9.7）。接続は、返した同意の画面のURLへ画面ごと移る
+    personalConnectors: {
+      list: () => http.get<PersonalService[], PersonalService[]>('app/v1/personal_connectors/'),
+      patch: (service: OAuthServiceEnum, data: PersonalConnectorUpdate) =>
+        http.patch<PersonalService, PersonalService>(`app/v1/personal_connectors/${service}/`, data),
+      connect: (service: OAuthServiceEnum) =>
+        http.post<OAuthAuthorization, OAuthAuthorization>(`app/v1/personal_connectors/${service}/connect/`),
+      disconnect: (service: OAuthServiceEnum) =>
+        http.post<undefined, undefined>(`app/v1/personal_connectors/${service}/disconnect/`),
+    },
     // 会話で使える Connector（入力欄の `@` の候補と、Skill で宣言する Connector の候補）
     connectors: {
       list: (params?: ListParams) =>
@@ -343,6 +353,12 @@ const createAPI = () => {
       groups: {
         list: () => http.get<Group[], Group[]>('v1/groups/'),
       },
+      // 個人Connectorの連携先（OAuthのアプリ。種類ごとに1つ）
+      oauthApps: (id?: string) => ({
+        ...resource<OAuthApp, OAuthAppWrite>(http, 'v1/oauth_apps', id),
+        // 更新では種類を送れない
+        patch: (data: Partial<OAuthAppUpdate>) => http.patch<OAuthApp, OAuthApp>(`v1/oauth_apps/${id}/`, data),
+      }),
       ssoProviders: (id?: string) => ({
         ...resource<SSOProvider, SSOProviderWrite>(http, 'v1/sso_providers', id),
         // 更新では種別を送れない

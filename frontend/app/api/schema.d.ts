@@ -436,6 +436,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/app/v1/personal_connectors/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 本人の個人Connector（接続・切断・名前と説明の変更） */
+        get: operations["app_v1_personal_connectors_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/app/v1/personal_connectors/{service}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description 本人の個人Connector（接続・切断・名前と説明の変更） */
+        patch: operations["app_v1_personal_connectors_partial_update"];
+        trace?: never;
+    };
+    "/api/app/v1/personal_connectors/{service}/connect/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 接続を始める。返したURL（同意の画面）へ画面ごと移る。接続し直すときも同じ */
+        post: operations["app_v1_personal_connectors_connect_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/app/v1/personal_connectors/{service}/disconnect/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 切断する。プロバイダでtokenを失効させ（Googleだけ。失敗しても続ける）、保存したtokenを消す。個人Connectorは残り、接続し直すと同じものに戻る */
+        post: operations["app_v1_personal_connectors_disconnect_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/app/v1/plugin_extensions/": {
         parameters: {
             query?: never;
@@ -2415,6 +2483,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/oauth_apps/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 個人Connectorの連携先の管理API（permissionで判定する） */
+        get: operations["v1_oauth_apps_list"];
+        put?: never;
+        /** @description 個人Connectorの連携先の管理API（permissionで判定する） */
+        post: operations["v1_oauth_apps_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth_apps/{uid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 個人Connectorの連携先の管理API（permissionで判定する） */
+        get: operations["v1_oauth_apps_retrieve"];
+        /** @description 個人Connectorの連携先の管理API（permissionで判定する） */
+        put: operations["v1_oauth_apps_update"];
+        post?: never;
+        /** @description 個人Connectorの連携先の管理API（permissionで判定する） */
+        delete: operations["v1_oauth_apps_destroy"];
+        options?: never;
+        head?: never;
+        /** @description 個人Connectorの連携先の管理API（permissionで判定する） */
+        patch: operations["v1_oauth_apps_partial_update"];
+        trace?: never;
+    };
     "/api/v1/platform_settings/": {
         parameters: {
             query?: never;
@@ -2755,7 +2861,7 @@ export interface components {
             /** @description 機密。ローカルLLMのモデルの会話でだけ使える */
             readonly is_sensitive: boolean;
             /** 範囲 */
-            readonly scope: components["schemas"]["ConnectorScopeEnum"];
+            readonly scope: components["schemas"]["SkillScopeEnum"];
             readonly scope_display: string;
             readonly department_info: components["schemas"]["MinimumDepartment"] | null;
         };
@@ -2772,7 +2878,7 @@ export interface components {
             /** @description 機密。ローカルLLMのモデルの会話でだけ使える */
             readonly is_sensitive: boolean;
             /** 範囲 */
-            readonly scope: components["schemas"]["ConnectorScopeEnum"];
+            readonly scope: components["schemas"]["SkillScopeEnum"];
             readonly scope_display: string;
             readonly department_info: components["schemas"]["MinimumDepartment"] | null;
             readonly operations: components["schemas"]["ConnectorOperationEnum"][];
@@ -4840,6 +4946,77 @@ export interface components {
         NotifyEventEnum: "run.completed" | "run.failed" | "run.cancelled";
         /** @enum {unknown} */
         NullEnum: null;
+        /** @description 個人Connectorの連携先の作成と表示。client secretは書き込み専用で、応答には末尾の4文字だけを出す */
+        OAuthApp: {
+            readonly id: string;
+            /** 種類 */
+            service: components["schemas"]["OAuthServiceEnum"];
+            readonly service_display: string;
+            client_id: string;
+            readonly has_client_secret: boolean;
+            readonly client_secret_hint: string;
+            /** テナントID */
+            tenant_id?: string;
+            /** Workspaceのドメイン */
+            hosted_domain?: string;
+            /** @description 接続できるアカウントのメールアドレスのドメイン（例：example.co.jp） */
+            allowed_email_domains: string[];
+            /** @description プロバイダのアプリの登録に、リダイレクトURIとして登録するURL */
+            readonly callback_url: string;
+            /** 有効 */
+            is_active?: boolean;
+            readonly created_by: string;
+            /** Format: date-time */
+            readonly created: string;
+            /** Format: date-time */
+            readonly updated: string;
+        };
+        /** @description 個人Connectorの連携先の作成と表示。client secretは書き込み専用で、応答には末尾の4文字だけを出す */
+        OAuthAppRequest: {
+            /** 種類 */
+            service: components["schemas"]["OAuthServiceEnum"];
+            client_id: string;
+            /** @description 作成では必須。更新では、送らなければ変更しない */
+            client_secret?: string;
+            /** テナントID */
+            tenant_id?: string;
+            /** Workspaceのドメイン */
+            hosted_domain?: string;
+            /** @description 接続できるアカウントのメールアドレスのドメイン（例：example.co.jp） */
+            allowed_email_domains: string[];
+            /** 有効 */
+            is_active?: boolean;
+        };
+        /** @description 連携先の更新。種類は変えられないので、読み取り専用にする */
+        OAuthAppUpdateRequest: {
+            client_id: string;
+            /** @description 作成では必須。更新では、送らなければ変更しない */
+            client_secret?: string;
+            /** テナントID */
+            tenant_id?: string;
+            /** Workspaceのドメイン */
+            hosted_domain?: string;
+            /** @description 接続できるアカウントのメールアドレスのドメイン（例：example.co.jp） */
+            allowed_email_domains: string[];
+            /** 有効 */
+            is_active?: boolean;
+        };
+        OAuthAuthorization: {
+            /** @description 同意の画面のURL。画面ごとこのURLへ移る */
+            authorization_url: string;
+        };
+        /**
+         * @description * `google` - Google Drive
+         *     * `microsoft` - Microsoft（OneDrive・SharePoint）
+         * @enum {string}
+         */
+        OAuthServiceEnum: "google" | "microsoft";
+        /**
+         * @description * `1` - 使える
+         *     * `2` - 再接続が必要
+         * @enum {integer}
+         */
+        OAuthTokenStatusEnum: 1 | 2;
         PaginatedAppConnectorList: {
             /**
              * Format: uri
@@ -5203,6 +5380,19 @@ export interface components {
              */
             previous?: string | null;
             results: components["schemas"]["Notification"][];
+        };
+        PaginatedOAuthAppList: {
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?cursor=cD00ODY%3D"
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+             */
+            previous?: string | null;
+            results: components["schemas"]["OAuthApp"][];
         };
         PaginatedPluginList: {
             /**
@@ -5670,6 +5860,25 @@ export interface components {
             default_effort: string;
             change_reason?: string;
         };
+        /** @description 連携先の更新。種類は変えられないので、読み取り専用にする */
+        PatchedOAuthAppUpdateRequest: {
+            client_id?: string;
+            /** @description 作成では必須。更新では、送らなければ変更しない */
+            client_secret?: string;
+            /** テナントID */
+            tenant_id?: string;
+            /** Workspaceのドメイン */
+            hosted_domain?: string;
+            /** @description 接続できるアカウントのメールアドレスのドメイン（例：example.co.jp） */
+            allowed_email_domains?: string[];
+            /** 有効 */
+            is_active?: boolean;
+        };
+        /** @description 個人Connectorの名前と説明の変更（説明は版に入るので、変えると新しい版になる） */
+        PatchedPersonalConnectorUpdateRequest: {
+            name?: string;
+            description?: string;
+        };
         /** @description 基盤の設定（design.md §5.1） */
         PatchedPlatformSettingsRequest: {
             /** @description 会話・修正チャットのワークスペース（作業ファイル）を、最後の実行が終わってから残す日数。空なら自動では消さない */
@@ -5841,6 +6050,36 @@ export interface components {
             /** @description payloadの大きさの上限（バイト。既定1MiB、最大10MiB） */
             max_payload_bytes?: number;
             change_reason?: string;
+        };
+        PersonalConnectorInfo: {
+            id: string;
+            name: string;
+            description: string;
+        };
+        /** @description 本人の個人Connector（サービスごと）。連携先が有効なサービスと、本人が接続した・個人Connectorを持つサービスを返す */
+        PersonalService: {
+            service: components["schemas"]["OAuthServiceEnum"];
+            service_display: string;
+            /** @description 連携先が有効で、接続できる */
+            available: boolean;
+            /**
+             * @description 接続していなければnull
+             *
+             *     * `1` - 使える
+             *     * `2` - 再接続が必要
+             */
+            status: (components["schemas"]["OAuthTokenStatusEnum"] | components["schemas"]["NullEnum"]) | null;
+            /** @description 接続していて、使える状態（連携先も有効） */
+            usable: boolean;
+            /** @description 接続したアカウント */
+            account_email: string;
+            /**
+             * Format: date-time
+             * @description 接続した日時（再接続で更新する）
+             */
+            connected: string | null;
+            /** @description 個人Connector（初めて接続したときに作る） */
+            connector: components["schemas"]["PersonalConnectorInfo"] | null;
         };
         Ping: {
             readonly status: string;
@@ -8629,6 +8868,105 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["NotificationCount"];
                 };
+            };
+        };
+    };
+    app_v1_personal_connectors_list: {
+        parameters: {
+            query?: {
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalService"][];
+                };
+            };
+        };
+    };
+    app_v1_personal_connectors_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedPersonalConnectorUpdateRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedPersonalConnectorUpdateRequest"];
+                "multipart/form-data": components["schemas"]["PatchedPersonalConnectorUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalService"];
+                };
+            };
+        };
+    };
+    app_v1_personal_connectors_connect_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthAuthorization"];
+                };
+            };
+            /** @description 連携先がないか無効 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    app_v1_personal_connectors_disconnect_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -11889,11 +12227,12 @@ export interface operations {
                 /**
                  * @description 範囲
                  *
+                 *     * `1` - 個人
                  *     * `2` - 部門
                  *     * `3` - 全社
                  *     * `4` - システム
                  */
-                scope?: 2 | 3 | 4;
+                scope?: 1 | 2 | 3 | 4;
                 /** @description A search term. */
                 search?: string;
             };
@@ -13442,6 +13781,160 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelProfile"];
+                };
+            };
+        };
+    };
+    v1_oauth_apps_list: {
+        parameters: {
+            query?: {
+                /** @description The pagination cursor value. */
+                cursor?: string;
+                is_active?: boolean;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description Number of results to return per page. */
+                page_size?: number;
+                /** @description A search term. */
+                search?: string;
+                /**
+                 * @description * `google` - Google Drive
+                 *     * `microsoft` - Microsoft（OneDrive・SharePoint）
+                 */
+                service?: "google" | "microsoft";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedOAuthAppList"];
+                };
+            };
+        };
+    };
+    v1_oauth_apps_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OAuthAppRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["OAuthAppRequest"];
+                "multipart/form-data": components["schemas"]["OAuthAppRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthApp"];
+                };
+            };
+        };
+    };
+    v1_oauth_apps_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthApp"];
+                };
+            };
+        };
+    };
+    v1_oauth_apps_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OAuthAppUpdateRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["OAuthAppUpdateRequest"];
+                "multipart/form-data": components["schemas"]["OAuthAppUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthApp"];
+                };
+            };
+        };
+    };
+    v1_oauth_apps_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_oauth_apps_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedOAuthAppUpdateRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedOAuthAppUpdateRequest"];
+                "multipart/form-data": components["schemas"]["PatchedOAuthAppUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthApp"];
                 };
             };
         };

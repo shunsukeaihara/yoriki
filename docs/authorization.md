@@ -132,13 +132,13 @@ Connector管理者・連携の管理者・システム管理者・ユーザー�
 
 | 範囲 | 役割 | 資格情報 | 見る・使う | 作成・編集・削除 |
 |---|---|---|---|---|
-| 個人 | 自分のファイル（OneDrive・Google Drive等）を読ませる | 本人のOAuthのtoken | 本人 | 本人 |
+| 個人 | 自分のファイル（Google Drive、OneDrive・SharePoint）を読ませる | 本人のOAuthのtoken | 本人 | 本人（接続すると作られ、名前・説明の変更と切断ができる。design.md §4.9.7） |
 | 部門 | 部門の業務データ | 共有の資格情報 | 使える部門 | Connector管理者（`connector.add/change/delete_connector`） |
 | 全社 | 全社員に見せてよい共通のデータ | 共有の資格情報 | 全員 | Connector管理者 |
 | システム | システムタスクだけが使うデータ | 共有の資格情報 | `connector.view_connector` を持つ人（システム管理者・Connector管理者。定義だけ） | Connector管理者 |
 
 - 接続（接続先と資格情報）は、permission（`connector.view/add/change/delete_<接続のModel>`）だけで判定する。
-- 個人Connectorは、本人のtokenで読めるもの（本人に共有された他部門のファイルを含む）を読める。本人の権限を超えないので本人が作れる。外へ出す経路は §7で絞る。
+- 個人Connectorは、本人のtokenで読めるもの（本人に共有された他部門のファイルを含む）を読める。本人の権限を超えないので本人が作れる。外へ出す経路は §7で絞る。接続できるのは自社のアカウントだけ（連携先で許可したテナント・ドメイン）。管理画面には出さず、Connector管理者・基盤管理者も見ない・使わない。持ち主を無効にしたとき、連携先を無効にしたとき、tokenが失効したときは使えない。
 - Connectorの範囲（どの表・列、どのサイト・フォルダ）はサーバー側で操作のたびに強制する。
 - 管理画面での試し実行（SQLの実行）と、公開する表を選ぶための接続先の表の一覧は、接続先のデータを読むので編集の権限（`connector.change_connector`）で行う。見る権限（`connector.view_connector`）でできるのは、定義・表と列の説明・版の履歴まで。
 - 会話向けのConnectorのAPI（`app/v1/connectors/`）は、使えるConnectorの公開する表の名前と説明・操作だけを返し、列の説明と接続先は返さない（Skillの編集画面で宣言するConnectorの候補にも使う）。システムのConnectorは会話では使わないので、見る権限を持つ人が範囲にシステムを指定したときだけ返す。画面は、候補をSkillの範囲で宣言できるものに絞る。
@@ -314,7 +314,7 @@ Runの中身が外へ出る経路をすべて列挙し、どれにも「結果�
 | もの | 業務画面 | 管理画面 |
 |---|---|---|
 | Skill | `/skills`：個人・部門・全社 | システムSkill（`/manage/system_skills`。Skillの編集の部品を使い回す） |
-| Connector | `/connectors`（使えるConnectorを見る、個人Connector。個人Connectorの段階で作る。今は会話の `@` の一覧で見る） | `/manage/connectors`：部門・全社・システム（全件） |
+| Connector | `/connectors`（使えるConnectorを見る、個人Connectorの接続・切断・名前と説明の変更） | `/manage/connectors`：部門・全社・システム（全件。個人は出さない） |
 | 接続先 | — | `/manage/database_connections` |
 | タスク | `/tasks`：個人・部門・全社 | システムタスク（`/manage/system_tasks`） |
 | 入口 | タスクの画面で作り、変える（システムのタスクも同じ画面を使う） | 入口の一覧（見るだけ） |
@@ -369,7 +369,7 @@ Runの中身が外へ出る経路をすべて列挙し、どれにも「結果�
 
 ## 10 基盤の管理
 
-- 管理APIはすべてpermissionで判定する。対象：部門・全社・システムのConnector・出口、接続、入口の一覧、システムのSkill・タスク、LLMの接続・モデル設定、Runtime Profile、基盤の設定（ワークスペースの保存期限。design.md §8）、Pythonのpackageのカタログ（design.md §7.6）、予算（金額・月の実行回数・同時実行数の、既定の上限と部門ごとの上書き、Runごとの金額の上限。design.md §9.1・§9.2・§9.4）、監査ログ（見るだけ。design.md §8）、SSOの設定、ユーザー（招待のリンクの発行を含む）、Groupの一覧（割り当ての選択肢）、部門と所属。Django標準のpermission（view・add・change・delete。changeを持てばviewもできる）か、範囲ごとのpermissionを使う。追加・削除だけを任せることはせず、add・deleteはviewかchangeと一緒に付ける（一覧を見られないと、任せた操作にたどり着けないため）。
+- 管理APIはすべてpermissionで判定する。対象：部門・全社・システムのConnector・出口、接続、入口の一覧、システムのSkill・タスク、LLMの接続・モデル設定、Runtime Profile、基盤の設定（ワークスペースの保存期限。design.md §8）、Pythonのpackageのカタログ（design.md §7.6）、予算（金額・月の実行回数・同時実行数の、既定の上限と部門ごとの上書き、Runごとの金額の上限。design.md §9.1・§9.2・§9.4）、監査ログ（見るだけ。design.md §8）、SSOの設定、個人Connectorの連携先（design.md §4.9.7）、ユーザー（招待のリンクの発行を含む）、Groupの一覧（割り当ての選択肢）、部門と所属。Django標準のpermission（view・add・change・delete。changeを持てばviewもできる）か、範囲ごとのpermissionを使う。追加・削除だけを任せることはせず、add・deleteはviewかchangeと一緒に付ける（一覧を見られないと、任せた操作にたどり着けないため）。
 - agentセッションの物理削除（design.md §8）は、サーバーで運用者が流す管理コマンド（`purge_deleted_sessions`）だけで行い、画面・APIの操作とpermissionは持たない。
 - permissionの指定を書き忘れた操作を閉じる既定（`DEFAULT_PERMISSION_CLASSES`）は、誰も通さないものにする（superuserも通さない。書き忘れはテストですぐ分かる）。`PlatformAdmin`はなくす。
 - 委任したときの防止策（強い役割の中での事故を減らすためのもの）：

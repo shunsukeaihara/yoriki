@@ -2856,6 +2856,7 @@ export interface components {
             readonly id: string;
             /** 名前 */
             readonly name: string;
+            /** @description 種類。個人のものはサービスの名前 */
             readonly extension_name: string;
             readonly description: string;
             /** @description 機密。ローカルLLMのモデルの会話でだけ使える */
@@ -2873,6 +2874,7 @@ export interface components {
             readonly id: string;
             /** 名前 */
             readonly name: string;
+            /** @description 種類。個人のものはサービスの名前 */
             readonly extension_name: string;
             readonly description: string;
             /** @description 機密。ローカルLLMのモデルの会話でだけ使える */
@@ -3482,9 +3484,12 @@ export interface components {
         /**
          * @description * `datasource_describe` - 表・列の説明を見る
          *     * `datasource_query` - SELECT文で読み取る
+         *     * `files_search` - ファイルを検索する
+         *     * `files_list` - フォルダの中を一覧する
+         *     * `files_download` - ファイルを取得する
          * @enum {string}
          */
-        ConnectorOperationEnum: "datasource_describe" | "datasource_query";
+        ConnectorOperationEnum: "datasource_describe" | "datasource_query" | "files_search" | "files_list" | "files_download";
         /** @description SELECT文の試し実行（管理画面）。エージェントと同じ検査・上限を通る */
         ConnectorQueryRequest: {
             /** @description SELECT文。引数の場所は ? で書く */

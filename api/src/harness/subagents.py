@@ -25,16 +25,15 @@ from run.models import (
 )
 
 from .skills import explicit_text
-from .tools import SANDBOX_TOOLS
+from .tools import CONNECTOR_TOOLS, SANDBOX_TOOLS
 from .tools.base import Tool
-from .tools.datasource import DATASOURCE_TOOLS
 from .tools.skill_tool import SKILL
 from .untrusted import untrusted
 
 logger = logging.getLogger(__name__)
 
 # 子に出してよいTool。親に出しているToolとの共通部分だけを出す（harness.md §10.11）
-CHILD_TOOL_NAMES = frozenset(t.name for t in (*SANDBOX_TOOLS, *DATASOURCE_TOOLS, SKILL))
+CHILD_TOOL_NAMES = frozenset(t.name for t in (*SANDBOX_TOOLS, *CONNECTOR_TOOLS, SKILL))
 # 親へ返すテキストの上限（文字）。超えた分は切って、そのことを添える
 MAX_RESULT_CHARS = 50_000
 

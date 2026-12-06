@@ -32,6 +32,11 @@ TOOL_GUIDANCE = {
         "values in `params`. The full result is a CSV file in /workspace/input/connectors/; process it there "
         "instead of copying rows into your reply."
     ),
+    "files_search": (
+        '- Read the user\'s own files (cloud drives) only through the connectors with kind="files" in '
+        "<connectors>. Find them with `files_search` or `files_list`, then download only the files you need with "
+        "`files_download`; they are saved read-only in /workspace/input/connectors/."
+    ),
     "submit_result": (
         "- This work has a result schema. When the work is done and checked, call `submit_result` alone with the "
         "result, then write your final reply."

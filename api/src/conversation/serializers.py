@@ -419,7 +419,7 @@ class MessageSerializer(serializers.ModelSerializer):
             # 指定できるのは、利用者が使えるConnectorだけ（使えるか、機密ならモデルがローカルLLMかは、Run開始時に
             # もう一度確かめる）
             connector_relation: Any = connectors.child_relation
-            connector_relation.queryset = Connector.objects.usable_by(request.user)
+            connector_relation.queryset = Connector.objects.usable_by(request.user, personal=True)
         edit_skill: Any = fields["edit_skill"]
         if request is not None:
             # 編集の権限は validate_edit_skill() で確かめる（見えないSkillは、ないものとして断る）

@@ -237,6 +237,12 @@ export const toolLabel = (
       return t('Connectorの表を確かめる：{connector}', { connector: arg('connector') })
     case 'datasource_query':
       return t('Connectorで読み取る：{connector}', { connector: arg('connector') })
+    case 'files_search':
+      return t('ファイルを検索：{connector}「{query}」', { connector: arg('connector'), query: arg('query') })
+    case 'files_list':
+      return t('フォルダの中を見る：{connector}', { connector: arg('connector') })
+    case 'files_download':
+      return t('ファイルを取得：{connector}', { connector: arg('connector') })
     case 'submit_result':
       return t('業務結果を確定')
     case 'prepare_notification':

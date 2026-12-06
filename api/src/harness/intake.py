@@ -16,7 +16,7 @@ from run.models import Run
 from skill.models import Skill, SkillVersion
 
 from . import tasks
-from .connectors import ConnectorUnavailable, is_allowed_for
+from .connectors import ConnectorUnavailable, is_allowed_for, uses_personal_connectors
 from .connectors import resolve_explicit as resolve_explicit_connectors
 from .skills import loaded_entries, manifest_entry
 
@@ -107,7 +107,11 @@ def _take_connectors(run: Run, message: ConversationMessage, chosen: Chosen) -> 
             continue
         try:
             chosen.connectors += resolve_explicit_connectors(
-                [connector], run.owner, run.model_version, sensitive=run.handles_sensitive_data
+                [connector],
+                run.owner,
+                run.model_version,
+                sensitive=run.handles_sensitive_data,
+                personal=uses_personal_connectors(run),
             )
         except ConnectorUnavailable as exc:
             chosen.unusable.append(str(exc))

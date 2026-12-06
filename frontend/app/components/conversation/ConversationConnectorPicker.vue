@@ -40,7 +40,7 @@ const groups = computed(() => [
               description: usable
                 ? connector.description || undefined
                 : t('機密のConnectorは、個人情報・機密情報を扱う会話でだけ使えます'),
-              icon: connector.isSensitive ? 'i-lucide-shield' : 'i-lucide-database',
+              icon: connectorIcon(connector),
               disabled: !usable,
               onSelect: () => {
                 emit('select', connector)

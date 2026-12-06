@@ -15,7 +15,7 @@ from task import checks
 from . import tasks
 from .connectors import build_catalog as build_connector_catalog
 from .connectors import catalog_of as connector_catalog_of
-from .connectors import is_allowed_for
+from .connectors import is_allowed_for, uses_personal_connectors
 from .skills import (
     build_catalog,
     catalog_connectors,
@@ -26,15 +26,22 @@ from .skills import (
 
 
 def build_catalogs(
-    user, model_version, *, sensitive: bool, list_skills: bool, explicit: list[dict[str, Any]]
+    user,
+    model_version,
+    *,
+    sensitive: bool,
+    list_skills: bool,
+    explicit: list[dict[str, Any]],
+    personal: bool = True,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """（Skillの一覧、Connectorの一覧）。Toolを使えないモデルにはどちらも出さない。`explicit` は `@` で指定したものと
-    Skillが宣言したもので、数の上限で外れないように先に並べる。一覧のSkillが宣言したものも同じ"""
+    Skillが宣言したもので、数の上限で外れないように先に並べる。一覧のSkillが宣言したものも同じ。`personal` は本人の
+    個人のConnectorを載せるか（`uses_personal_connectors()`）"""
     if not model_version.supports_tools:
         return None, None
     catalog = build_catalog(user, model_version, sensitive=sensitive) if list_skills else None
     connector_catalog = build_connector_catalog(
-        user, sensitive=sensitive, explicit=[*explicit, *catalog_connectors(catalog)]
+        user, sensitive=sensitive, explicit=[*explicit, *catalog_connectors(catalog)], personal=personal
     )
     return catalog, connector_catalog
 
@@ -108,6 +115,7 @@ def rebuild_catalogs(
         sensitive=run.handles_sensitive_data,
         list_skills=lists_skills(run),
         explicit=explicit,
+        personal=uses_personal_connectors(run),
     )
 
 
@@ -119,7 +127,9 @@ def _run_scope(run: Run):
         if task is None:
             return Skill.objects.none(), Connector.objects.none()
         return _task_scope(task, tasks.launcher(run))
-    return Skill.objects.usable_by(run.owner), Connector.objects.usable_by(run.owner)
+    return Skill.objects.usable_by(run.owner), Connector.objects.usable_by(
+        run.owner, personal=uses_personal_connectors(run)
+    )
 
 
 def _only_uid(queryset, name: str) -> str | None:

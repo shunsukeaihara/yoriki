@@ -15,6 +15,12 @@ export const ConnectorScope = {
   SYSTEM: 4,
 } as const satisfies Record<string, SkillScopeEnum>
 
+/** 入力欄で Connector に付けるアイコン。機密は盾、個人（本人のファイル）はフォルダ、社内DBはDB */
+export const connectorIcon = (connector: Pick<AppConnector, 'isSensitive' | 'scope'>) => {
+  if (connector.isSensitive) return 'i-lucide-shield'
+  return connector.scope === ConnectorScope.PERSONAL ? 'i-lucide-folder' : 'i-lucide-database'
+}
+
 /** 範囲の選択肢（作成と検索条件）。一覧の表示はサーバーの scopeDisplay を使う */
 export const connectorScopeItems = (t: T) => [
   { value: ConnectorScope.DEPARTMENT, title: t('部門'), description: t('その部門の人が会話で使います') },

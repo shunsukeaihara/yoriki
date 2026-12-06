@@ -8269,6 +8269,7 @@ components:
         extension_name:
           type: string
           readOnly: true
+          description: 種類。個人のものはサービスの名前
         description:
           type: string
           readOnly: true
@@ -8314,6 +8315,7 @@ components:
         extension_name:
           type: string
           readOnly: true
+          description: 種類。個人のものはサービスの名前
         description:
           type: string
           readOnly: true
@@ -9613,7 +9615,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ConnectorOperationEnum'
-          maxItems: 2
+          maxItems: 5
         tables:
           type: array
           items:
@@ -9637,7 +9639,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ConnectorOperationEnum'
-          maxItems: 2
+          maxItems: 5
         tables:
           type: array
           items:
@@ -9653,10 +9655,16 @@ components:
       enum:
       - datasource_describe
       - datasource_query
+      - files_search
+      - files_list
+      - files_download
       type: string
       description: |-
         * `datasource_describe` - 表・列の説明を見る
         * `datasource_query` - SELECT文で読み取る
+        * `files_search` - ファイルを検索する
+        * `files_list` - フォルダの中を一覧する
+        * `files_download` - ファイルを取得する
     ConnectorQueryRequest:
       type: object
       description: SELECT文の試し実行（管理画面）。エージェントと同じ検査・上限を通る

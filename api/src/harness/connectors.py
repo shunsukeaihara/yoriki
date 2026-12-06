@@ -14,10 +14,12 @@ from django.utils.translation import gettext as _
 
 from connector.models import Connector, ConnectorAction, ConnectorVersion
 from plugin import registry
-from run.models import Run
+from run.models import Run, RunKind, RunTrigger
 
 # ConnectorのTool（harness/tools/datasource.py）の名前
 DATASOURCE_TOOL_NAMES = ("datasource_describe", "datasource_query")
+# 個人のConnector（本人のファイル）のTool（harness/tools/connector_files.py）の名前
+FILES_TOOL_NAMES = ("files_search", "files_list", "files_download")
 # 一覧に載せる数と、説明の長さ（文字）
 MAX_CATALOG_CONNECTORS = 50
 DESCRIPTION_LIMIT = 300
@@ -46,21 +48,26 @@ def is_allowed_for(version: ConnectorVersion, *, sensitive: bool) -> bool:
     return not version.is_sensitive or sensitive
 
 
-def _usable(user, *, sensitive: bool) -> list[Connector]:
-    connectors = Connector.objects.usable_by(user).select_related("current_version").order_by("name", "pk")
+def uses_personal_connectors(run: Run) -> bool:
+    """本人の個人のConnectorを使えるRunか。今は本人の会話（修正チャット・Skillの編集を含む）だけで、タスクとDraftの
+    評価では使わない（design.md §4.9.7。個人のタスクとSkillの宣言は後の段階で決める）"""
+    return run.trigger != RunTrigger.TASK and run.kind != RunKind.EVALUATION
+
+
+def _usable(user, *, sensitive: bool, personal: bool = False) -> list[Connector]:
+    connectors = (
+        Connector.objects.usable_by(user, personal=personal).select_related("current_version").order_by("name", "pk")
+    )
     return [c for c in connectors if c.current_version and is_allowed_for(c.current_version, sensitive=sensitive)]
 
 
-def usable_uids(user, *, sensitive: bool) -> set[str]:
-    """このRunで使えるConnectorのID（一覧の数の上限で外す前）"""
-    return {c.uid for c in _usable(user, sensitive=sensitive)}
-
-
-def build_catalog(user, *, sensitive: bool, explicit: Sequence[dict[str, Any]] = ()) -> dict[str, Any] | None:
-    """エージェントに見せる一覧：依頼した人が使えるConnector（部門・全社）の名前と説明。機密のConnectorは機密の
-    Runのときだけ（`sensitive`）。なければNone。`@` で指定したものと `/` で指定したSkillが宣言したもの（`explicit`）は、
-    数の上限で外れないように先に並べる"""
-    return catalog_of(_usable(user, sensitive=sensitive), explicit)
+def build_catalog(
+    user, *, sensitive: bool, explicit: Sequence[dict[str, Any]] = (), personal: bool = False
+) -> dict[str, Any] | None:
+    """エージェントに見せる一覧：依頼した人が使えるConnector（部門・全社と、`personal` なら本人の個人のもの）の名前と
+    説明。機密のConnectorは機密のRunのときだけ（`sensitive`）。なければNone。`@` で指定したものと `/` で指定した
+    Skillが宣言したもの（`explicit`）は、数の上限で外れないように先に並べる"""
+    return catalog_of(_usable(user, sensitive=sensitive, personal=personal), explicit)
 
 
 def catalog_of(usable: list[Connector], explicit: Sequence[dict[str, Any]] = ()) -> dict[str, Any] | None:
@@ -74,6 +81,8 @@ def catalog_of(usable: list[Connector], explicit: Sequence[dict[str, Any]] = ())
             "connector": c.uid,
             "name": c.name,
             "description": _one_line(c.current_version.description, DESCRIPTION_LIMIT) if c.current_version else "",
+            # 本人のファイルを扱うもの（ファイルのTool）。社内DBのものは持たない
+            **({"kind": "files"} if c.is_personal else {}),
         }
         for c in usable[:MAX_CATALOG_CONNECTORS]
     ]
@@ -90,7 +99,10 @@ def plugin_versions(
     uids = {e["connector"] for e in (connector_catalog or {}).get("connectors", [])} | {
         e["connector"] for e in explicit
     }
-    ids = set(Connector.objects.filter(uid__in=uids).values_list("connection__extension", flat=True))
+    # 個人のConnectorは接続（Plugin）を持たない
+    ids = set(
+        Connector.objects.filter(uid__in=uids, connection__isnull=False).values_list("connection__extension", flat=True)
+    )
     return registry.versions(ids | set(extension_ids))
 
 
@@ -106,22 +118,28 @@ def catalog_text(value: dict[str, Any]) -> str:
     """`<runtime_context>` の中の `<connectors>`"""
     lines = ["  <connectors>"]
     for entry in value["connectors"]:
-        lines.append(f'    <connector name="{_escape(entry["name"])}">{_escape(entry["description"])}</connector>')
+        kind = f' kind="{entry["kind"]}"' if entry.get("kind") else ""
+        lines.append(
+            f'    <connector name="{_escape(entry["name"])}"{kind}>{_escape(entry["description"])}</connector>'
+        )
     if value.get("omitted"):
         lines.append(f"    ({value['omitted']} more connectors are not listed. You can still use them by exact name.)")
     lines.append("  </connectors>")
     return "\n".join(lines)
 
 
-def resolve_explicit(connectors: list[Connector], user, model_version, *, sensitive: bool) -> list[dict[str, Any]]:
-    """入力欄の `@` で指定したConnectorを確かめて、Manifestに固定する内容にする。使えなければ ConnectorUnavailable"""
+def resolve_explicit(
+    connectors: list[Connector], user, model_version, *, sensitive: bool, personal: bool = True
+) -> list[dict[str, Any]]:
+    """入力欄の `@` で指定したConnectorを確かめて、Manifestに固定する内容にする。使えなければ ConnectorUnavailable。
+    `personal` は本人の個人のConnectorを使えるRunか（`uses_personal_connectors()`）"""
     if len(connectors) > MAX_EXPLICIT_CONNECTORS:
         raise ConnectorUnavailable(_("指定できるConnectorは%(limit)s個までです") % {"limit": MAX_EXPLICIT_CONNECTORS})
     if connectors and not model_version.supports_tools:
         raise ConnectorUnavailable(_("このモデルはToolを使えないので、Connectorを使えません"))
     entries = []
     for connector in connectors:
-        if not connector.can(user, ConnectorAction.USE):
+        if not connector.can(user, ConnectorAction.USE, personal=personal):
             raise ConnectorUnavailable(_("%(name)s：使う権限がないか、無効です") % {"name": connector.name})
         assert connector.current_version is not None  # can() が確かめた
         if not is_allowed_for(connector.current_version, sensitive=sensitive):
@@ -141,10 +159,10 @@ def resolve_explicit(connectors: list[Connector], user, model_version, *, sensit
 
 
 def explicit_text(entries: list[dict[str, Any]]) -> str:
-    """`@` で指定したConnectorの説明（公開している表の名前と説明）。最初の発言に添える。列の型はDBから読むので
-    ここには入れず、`datasource_describe` で確かめさせる（Run開始時に接続先へつながない）"""
-    versions = ConnectorVersion.objects.in_bulk([e["version"] for e in entries])
-    blocks = []
+    """`@` で指定したConnectorの説明（社内DBは公開している表の名前と説明、個人のものは説明）。最初の発言に添える。
+    列の型はDBから読むのでここには入れず、`datasource_describe` で確かめさせる（Run開始時に接続先へつながない）"""
+    versions = ConnectorVersion.objects.select_related("connector").in_bulk([e["version"] for e in entries])
+    databases, files = [], []
     for entry in entries:
         version = versions.get(entry["version"])
         if version is None:
@@ -152,6 +170,10 @@ def explicit_text(entries: list[dict[str, Any]]) -> str:
         lines = [f'<connector name="{_escape(entry["name"])}">']
         if version.description.strip():
             lines.append(f"<description>{_escape(version.description.strip())}</description>")
+        if version.connector.is_personal:
+            lines.append("</connector>")
+            files.append("\n".join(lines))
+            continue
         lines.append("<tables>")
         for table in version.tables[:MAX_EXPLICIT_TABLES]:
             name = f"{table['schema']}.{table['name']}" if table.get("schema") else table["name"]
@@ -161,9 +183,18 @@ def explicit_text(entries: list[dict[str, Any]]) -> str:
             lines.append(f"  ({len(version.tables) - MAX_EXPLICIT_TABLES} more tables: see datasource_describe)")
         lines.append("</tables>")
         lines.append("</connector>")
-        blocks.append("\n".join(lines))
-    head = (
-        "Use these connectors for this request. Check the columns with datasource_describe, then read "
-        "the data with datasource_query:"
-    )
-    return head + "\n" + "\n\n".join(blocks)
+        databases.append("\n".join(lines))
+    parts = []
+    if databases:
+        head = (
+            "Use these connectors for this request. Check the columns with datasource_describe, then read "
+            "the data with datasource_query:"
+        )
+        parts.append(head + "\n" + "\n\n".join(databases))
+    if files:
+        head = (
+            "Use these connectors to the user's files for this request. Find the files with files_search or "
+            "files_list, then download the ones you need with files_download:"
+        )
+        parts.append(head + "\n" + "\n\n".join(files))
+    return "\n\n".join(parts)

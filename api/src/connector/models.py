@@ -49,10 +49,15 @@ class Operation(models.TextChoices):
 
     DATASOURCE_DESCRIBE = "datasource_describe", _("表・列の説明を見る")
     DATASOURCE_QUERY = "datasource_query", _("SELECT文で読み取る")
+    FILES_SEARCH = "files_search", _("ファイルを検索する")
+    FILES_LIST = "files_list", _("フォルダの中を一覧する")
+    FILES_DOWNLOAD = "files_download", _("ファイルを取得する")
 
 
 # 社内DBのConnectorの操作は、どれも読取り（design.md §4.9.1）
 DATASOURCE_OPERATIONS = (Operation.DATASOURCE_DESCRIBE, Operation.DATASOURCE_QUERY)
+# 個人のConnector（本人のファイル）の操作も、どれも読取り（design.md §4.9.7）
+FILES_OPERATIONS = (Operation.FILES_SEARCH, Operation.FILES_LIST, Operation.FILES_DOWNLOAD)
 
 
 class DatabaseConnection(models.Model):
@@ -257,15 +262,18 @@ class ConnectorQuerySet(models.QuerySet):
         personal = models.Q(scope=ConnectorScope.PERSONAL, owner__is_active=True) & models.Q(models.Exists(token))
         return self.filter(shared | personal, deleted=False, is_active=True, current_version__isnull=False)
 
-    def usable_by(self, user) -> "ConnectorQuerySet":
+    def usable_by(self, user, *, personal: bool = False) -> "ConnectorQuerySet":
         """会話で使えるConnector（`ConnectorAction.USE`）。部門のものは使える部門の人、全社のものは全員。
-        個人のものは、操作のToolを足す段階（design.md §4.9.7）で本人に足す"""
+        `personal` なら本人の個人のものも含める。個人のものは今は本人の会話でだけ使い、タスク・Skillでは使わない
+        （design.md §4.9.7。個人のタスクとSkillの宣言は後の段階で決める）"""
         if not user.is_active:
             return self.none()
-        return self.in_service().filter(
-            models.Q(scope=ConnectorScope.DEPARTMENT, department__in=Department.objects.usable_by(user))
-            | models.Q(scope=ConnectorScope.COMPANY)
+        condition = models.Q(scope=ConnectorScope.DEPARTMENT, department__in=Department.objects.usable_by(user)) | (
+            models.Q(scope=ConnectorScope.COMPANY)
         )
+        if personal:
+            condition |= models.Q(scope=ConnectorScope.PERSONAL, owner=user)
+        return self.in_service().filter(condition)
 
 
 class Connector(models.Model):
@@ -369,6 +377,11 @@ class Connector(models.Model):
         return self.connection.extension if self.connection else ""
 
     @property
+    def extension_name(self) -> str:
+        """種類の表示名。社内DBは接続のAdapterの名前、個人のものはサービスの名前"""
+        return self.connection.extension_name if self.connection else self.get_service_display()
+
+    @property
     def is_personal(self) -> bool:
         return self.scope == ConnectorScope.PERSONAL
 
@@ -391,7 +404,7 @@ class Connector(models.Model):
     @property
     def operations(self) -> tuple[Operation, ...]:
         """このConnectorが提供する操作"""
-        return DATASOURCE_OPERATIONS
+        return FILES_OPERATIONS if self.is_personal else DATASOURCE_OPERATIONS
 
     def in_service(self) -> bool:
         """`ConnectorQuerySet.in_service()` と同じ規則"""
@@ -407,11 +420,13 @@ class Connector(models.Model):
             and registry.is_available(self.connection.extension)
         )
 
-    def can(self, user, action: ConnectorAction) -> bool:
+    def can(self, user, action: ConnectorAction, *, personal: bool = False) -> bool:
         """利用者がこの操作をできるか。一覧の `ConnectorQuerySet.usable_by()` と同じ規則。
-        個人のものは、操作のToolを足す段階（design.md §4.9.7）で本人に許す"""
-        if not user.is_active or self.is_personal or not self.in_service():
+        個人のものは `personal` のときだけ、本人に許す"""
+        if not user.is_active or not self.in_service():
             return False
+        if self.is_personal:
+            return personal and self.owner_id == user.pk
         if self.scope == ConnectorScope.DEPARTMENT:
             return self.department_id in usable_department_ids(user)
         return self.scope == ConnectorScope.COMPANY

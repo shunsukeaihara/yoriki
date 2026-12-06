@@ -22,8 +22,9 @@ const { items: usable, fetchAll } = useFetchAll(() => api.connectors.list({ page
 const { items: system, fetchAll: fetchSystem } = useFetchAll(() =>
   api.connectors.list({ pageSize: 200, scope: SkillScope.SYSTEM }),
 )
-/** Skill の範囲で宣言できるか（サーバーも公開するときに確かめる） */
+/** Skill の範囲で宣言できるか（サーバーも公開するときに確かめる）。個人の Connector は今は本人の会話でだけ使う */
 const fits = (connector: AppConnector) => {
+  if (connector.scope === SkillScope.PERSONAL) return false
   switch (props.skill?.scope) {
     case SkillScope.DEPARTMENT:
       return connector.scope === SkillScope.COMPANY || connector.departmentInfo?.id === props.skill.departmentInfo?.id

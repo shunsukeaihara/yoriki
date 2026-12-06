@@ -30,3 +30,11 @@ describe('tableLabel', () => {
     expect(tableLabel({ schema: '', name: 'vendors' })).toBe('vendors')
   })
 })
+
+describe('connectorIcon', () => {
+  it('機密は盾、個人はフォルダ、それ以外はDB', () => {
+    expect(connectorIcon({ isSensitive: true, scope: ConnectorScope.COMPANY })).toBe('i-lucide-shield')
+    expect(connectorIcon({ isSensitive: false, scope: ConnectorScope.PERSONAL })).toBe('i-lucide-folder')
+    expect(connectorIcon({ isSensitive: false, scope: ConnectorScope.DEPARTMENT })).toBe('i-lucide-database')
+  })
+})

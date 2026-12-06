@@ -458,7 +458,7 @@ class AppConnectorSerializer(serializers.ModelSerializer):
     公開する表は返さない（authorization.md §7.2「候補のAPIと設定のAPIを分ける」）"""
 
     id = serializers.CharField(source="uid", read_only=True)
-    extension_name = serializers.CharField(source="connection.extension_name", read_only=True)
+    extension_name = serializers.CharField(read_only=True, help_text=_("種類。個人のものはサービスの名前"))
     description = serializers.CharField(source="current_version.description", read_only=True)
     is_sensitive = serializers.BooleanField(
         source="current_version.is_sensitive",

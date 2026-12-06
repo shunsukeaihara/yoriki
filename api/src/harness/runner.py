@@ -106,9 +106,8 @@ from .script_connectors import ScriptConnectors
 from .skill_edit import revoked_edit
 from .skills import explicit_versions
 from .task_edit import revoked_task_edit
-from .tools import ALL_TOOLS, SANDBOX_TOOLS, WORKSPACE_WRITING_TOOLS
+from .tools import ALL_TOOLS, CONNECTOR_TOOLS, SANDBOX_TOOLS, WORKSPACE_WRITING_TOOLS
 from .tools.base import Effect, Tool, ToolContext, ToolResult
-from .tools.datasource import DATASOURCE_TOOLS
 from .tools.prepare_notification import PREPARE_NOTIFICATION
 from .tools.request_skill_edit import REQUEST_SKILL_EDIT
 from .tools.request_task_edit import REQUEST_TASK_EDIT
@@ -980,29 +979,29 @@ class Runner:
         if self.run_obj.kind == RunKind.SKILL_EDIT:
             # Skillの編集のRun：Skill管理のToolも出す。提案のToolは出さない（harness.md §10.9）。
             # 新しいSkillを作る依頼でだけ create_skill を出す
-            tools = (*ALL_TOOLS, *DATASOURCE_TOOLS, SKILL, *SKILL_ADMIN_TOOLS, TEST_SKILL_DRAFT)
+            tools = (*ALL_TOOLS, *CONNECTOR_TOOLS, SKILL, *SKILL_ADMIN_TOOLS, TEST_SKILL_DRAFT)
             if not ((self.run_obj.manifest or {}).get("fixed") or {}).get("skill_edit", {}).get("skill"):
                 tools += (CREATE_SKILL,)
         elif self.run_obj.kind == RunKind.TASK_EDIT:
             # タスクの編集のRun：タスク管理のToolも出す（harness.md §10.10）
-            tools = (*ALL_TOOLS, *DATASOURCE_TOOLS, SKILL, *TASK_ADMIN_TOOLS)
+            tools = (*ALL_TOOLS, *CONNECTOR_TOOLS, SKILL, *TASK_ADMIN_TOOLS)
         elif tasks.is_task_run(self.run_obj):
             tools = self._task_run_tools()
         elif self.run_obj.kind == RunKind.EVALUATION:
             # Draftの評価のRun：評価するSkillを使うよう指示して動かす。Toolは絞らない（design.md §3.7.1）
-            tools = (*ALL_TOOLS, *DATASOURCE_TOOLS)
+            tools = (*ALL_TOOLS, *CONNECTOR_TOOLS)
             schema = next((v.output_schema for v in explicit if v.output_schema), None)
             if schema:
                 tools += (make_submit_result_tool(schema),)
         else:
-            tools = (*ALL_TOOLS, *DATASOURCE_TOOLS, SKILL, REQUEST_SKILL_EDIT)
+            tools = (*ALL_TOOLS, *CONNECTOR_TOOLS, SKILL, REQUEST_SKILL_EDIT)
         self.skill_tools = tools
         return tools
 
     def _task_run_tools(self) -> tuple[Tool, ...]:
         """タスクのRun：Toolは絞らず、タスクの範囲の一覧から `skill` で読み込める（authorization.md §5.4）。
         業務結果のSchemaはタスクのもの（なければ定義で指示したSkillのもの）"""
-        tools = (*ALL_TOOLS, *DATASOURCE_TOOLS, SKILL)
+        tools = (*ALL_TOOLS, *CONNECTOR_TOOLS, SKILL)
         # 通知の書き方に従って、通知の文章と渡すファイルを決める（design.md §4.3）。通知Skillを固定していた頃に
         # 受け付けたRunも同じ
         entry = tasks.task_entry(self.run_obj)

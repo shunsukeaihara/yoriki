@@ -24,7 +24,7 @@ from connector.limits import connection_slot, run_holding
 from connector.models import Connector, ConnectorAction, ConnectorVersion
 
 from ..catalogs import unlisted_connector
-from ..connectors import DATASOURCE_TOOL_NAMES, catalog, is_allowed_for
+from ..connectors import DATASOURCE_TOOL_NAMES, catalog, is_allowed_for, uses_personal_connectors
 from ..tasks import connector_permitted, is_task_run
 from ..untrusted import close_cut, untrusted
 from .base import Effect, Tool, ToolContext, ToolResult
@@ -89,7 +89,10 @@ QUERY_PARAMETERS = {
 MAX_CANDIDATES = 20
 
 
-def _resolve(arguments: dict[str, Any], context: ToolContext) -> tuple[Connector, ConnectorVersion] | ToolResult:
+def resolve(
+    arguments: dict[str, Any], context: ToolContext, *, files: bool = False
+) -> tuple[Connector, ConnectorVersion] | ToolResult:
+    """引数の名前のConnectorと今の版。使えなければエラーの結果。`files` はファイルのTool（個人のConnector）か"""
     run = context.run
     listed = catalog(run).get("connectors", [])
     uid = next((e["connector"] for e in listed if e["name"] == arguments["connector"]), None)
@@ -109,11 +112,19 @@ def _resolve(arguments: dict[str, Any], context: ToolContext) -> tuple[Connector
         # 依頼した人は操作のたびにDBから読む（無効にされた・所属を外されたら、次の操作から使わせない。
         # 所属の判定はユーザーのオブジェクトに保存されるので、Runが持つものを使い回さない）
         owner = type(run.owner).objects.get(pk=run.owner_id)
-        permitted = connector.can(owner, ConnectorAction.USE)
+        permitted = connector.can(owner, ConnectorAction.USE, personal=uses_personal_connectors(run))
     if connector is None or not permitted:
         return ToolResult.error(
             "This connector cannot be used now: it was disabled or deleted, or the user can no longer use it. "
             "Continue without it, and tell the user."
+        )
+    if connector.is_personal != files:
+        if files:
+            return ToolResult.error(
+                f'"{connector.name}" is a database connector. Use datasource_describe and datasource_query with it.'
+            )
+        return ToolResult.error(
+            f'"{connector.name}" holds the user\'s files. Use files_search, files_list and files_download with it.'
         )
     version = connector.current_version
     assert version is not None  # can() が確かめた
@@ -132,7 +143,7 @@ def _recheck(
     arguments: dict[str, Any], context: ToolContext, connector: Connector
 ) -> tuple[Connector, ConnectorVersion] | ToolResult:
     """枠を取った後に、もう一度確かめる。枠は接続ごとなので、使う接続が変わっていないことも確かめる"""
-    rechecked = _resolve(arguments, context)
+    rechecked = resolve(arguments, context)
     if not isinstance(rechecked, ToolResult) and rechecked[0].connection_id != connector.connection_id:
         return ToolResult.error("The connector changed while waiting. Call the tool again.")
     return rechecked
@@ -190,7 +201,7 @@ class Described:
 
 def describe_tables(arguments: dict[str, Any], context: ToolContext) -> Described | ToolResult:
     """表の一覧を読む。Toolとスクリプトからの呼出し（harness/script_connectors.py）で同じものを使う"""
-    resolved = _resolve(arguments, context)
+    resolved = resolve(arguments, context)
     if isinstance(resolved, ToolResult):
         return resolved
     connector, version = resolved
@@ -302,7 +313,7 @@ def query(arguments: dict[str, Any], context: ToolContext) -> ToolResult:
 def run_query(arguments: dict[str, Any], context: ToolContext, *, keep: int) -> Queried | ToolResult:
     """問い合わせを実行し、結果をCSVのArtifactにしてSandboxの /workspace/input に置く。メモリには先頭の `keep` 行
     だけを残す。Toolとスクリプトからの呼出し（harness/script_connectors.py）で同じものを使う"""
-    resolved = _resolve(arguments, context)
+    resolved = resolve(arguments, context)
     if isinstance(resolved, ToolResult):
         return resolved
     connector, version = resolved

@@ -174,12 +174,7 @@ const onSubmit = () => {
         </ul>
         <ul v-if="selectedConnectors.length" class="flex flex-wrap gap-2">
           <li v-for="connector in selectedConnectors" :key="connector.id">
-            <UBadge
-              color="info"
-              variant="subtle"
-              :icon="connector.isSensitive ? 'i-lucide-shield' : 'i-lucide-database'"
-              class="gap-1"
-            >
+            <UBadge color="info" variant="subtle" :icon="connectorIcon(connector)" class="gap-1">
               {{ connector.name }}
               <DBtn
                 icon="i-lucide-x"

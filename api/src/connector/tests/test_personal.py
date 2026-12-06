@@ -474,13 +474,19 @@ class TestInService:
         app_user.save()
         check(False)
 
-    def test_not_used_in_conversations_yet(self, app_user):
-        """会話・タスクで使うのは、操作のToolを足す段階から（design.md §4.9.7）"""
+    def test_used_only_by_the_owner_in_conversations(self, app_user, other_user):
+        """本人の会話でだけ使う。タスク・Skillの判定（`personal` なし）には含めない（design.md §4.9.7）"""
         connect(app_user)
         connector = Connector.objects.get(owner=app_user)
+        assert connector.can(app_user, ConnectorAction.USE, personal=True)
         assert not connector.can(app_user, ConnectorAction.USE)
+        assert not connector.can(other_user, ConnectorAction.USE, personal=True)
+        assert Connector.objects.usable_by(app_user, personal=True).filter(pk=connector.pk).exists()
         assert not Connector.objects.usable_by(app_user).filter(pk=connector.pk).exists()
-        assert login(app_user).get("/api/app/v1/connectors/").data["results"] == []
+        assert not Connector.objects.usable_by(other_user, personal=True).filter(pk=connector.pk).exists()
+        [listed] = login(app_user).get("/api/app/v1/connectors/").data["results"]
+        assert (listed["id"], listed["scope"], listed["extension_name"]) == (connector.uid, 1, "Google Drive")
+        assert login(other_user).get("/api/app/v1/connectors/").data["results"] == []
 
     def test_not_in_manage(self, app_user, platform_admin):
         """個人のものは本人だけが見る。管理画面には出さない"""

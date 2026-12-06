@@ -383,8 +383,8 @@ class ConnectorVersionViewSet(ConnectorMixin, ReadOnlyModelViewSet):
     )
 )
 class AppConnectorViewSet(ListModelMixin, RetrieveModelMixin, GenericViewSet):
-    """依頼した人が会話で使えるConnector（部門のものは使える部門の人、全社のものは全員。authorization.md §5.2）。
-    機密のものも返す（ローカルLLMのモデルの会話でだけ使える。画面で出し分ける）。
+    """依頼した人が会話で使えるConnector（部門のものは使える部門の人、全社のものは全員、個人のものは本人。
+    authorization.md §5.2）。機密のものも返す（ローカルLLMのモデルの会話でだけ使える。画面で出し分ける）。
 
     システムのConnectorは会話では使わないが、システムのSkillに宣言する候補として、見る権限を持つ人（システムの
     Skillの管理者）に `scope=4` を付けたときだけ返す（authorization.md §5.4。詳細も同じ人だけ）"""
@@ -403,7 +403,7 @@ class AppConnectorViewSet(ListModelMixin, RetrieveModelMixin, GenericViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        visible = Connector.objects.usable_by(user)
+        visible = Connector.objects.usable_by(user, personal=True)
         if user.has_perm("connector.view_connector"):
             visible = visible | Connector.objects.in_service().filter(scope=ConnectorScope.SYSTEM)
         qs = super().get_queryset().filter(pk__in=visible.values("pk"))

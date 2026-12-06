@@ -2,7 +2,7 @@
 
 作業を引き継ぐための文書。何ができていて、何が決まっていて、次に何をするかをまとめる。作業の区切りごとに更新する。
 
-- 最終更新：2026-12-06（個人Connectorの②（Google DriveのTool）を #179 で足した。次は③Microsoft（OneDrive・SharePoint）。§4）
+- 最終更新：2026-12-06（個人Connectorの③（Microsoft（OneDrive・SharePoint））を #180 で足した。次は④（範囲を利用者と決める）。§4）
 - 何を作るかは [design.md](design.md)（実装の順番は §12）、どう書くかは各規約（[backend-conventions.md](backend-conventions.md)、[frontend-conventions.md](frontend-conventions.md)、[development.md](development.md)、[deployment.md](deployment.md)）を正とする。本書と食い違う場合は、それらを優先する。
 
 ---
@@ -88,6 +88,7 @@
 | #169 | 会話のタイトルの変更（design.md 0.77 §11.2）：会話の画面の見出しのメニュー「タイトルを変更」のダイアログ（`ConversationRenameDialog`）。APIは今の `PATCH app/v1/conversations/{id}/` で、タイトルを1行にし、空を断る（空だと次の発言から付け直されるため） |
 | #170 | 個人Connectorの①（design.md 0.78 §4.9.7）：連携先（OAuthのアプリ。`OAuthApp`、管理画面 `/manage/oauth_apps`）、本人のOAuthの接続（PKCE・`state`、自社のアカウントだけ）とtokenの保存・行ロックでの更新・切断（`UserOAuthToken`、`connector/oauth.py`）、個人の範囲のConnector（接続の代わりに持ち主とサービス）、業務画面の `/connectors`（個人Connectorの接続・切断・名前と説明の変更、会話で使えるConnectorの一覧）。会話・タスクではまだ使わない |
 | #179 | 個人Connectorの②（design.md 0.79 §4.9.7、harness.md §10.2）：ファイルのTool `files_search`・`files_list`・`files_download`（`harness/tools/connector_files.py`）とGoogle Drive APIの処理（`connector/files/`）。本人の会話でだけ個人Connectorを一覧（`kind="files"`）・`@` に出して使う（`usable_by()`・`can()` の `personal`）。取得したファイルは「Connectorの結果」として `/workspace/input/connectors/` に置き、ID・版・hashを記録 |
+| #180 | 個人Connectorの③（design.md 0.80 §4.9.7、harness.md §10.2）：Microsoft（OneDrive・SharePoint）のファイルの操作（`connector/files/microsoft.py`）。検索はMicrosoft Search API（`driveItem`）、一覧の起点は本人のOneDriveの直下とフォローしているサイト、IDは `{driveId}/{itemId}`・`{driveId}`・`site:{siteId}`、取得はリダイレクト先へtokenを付けずに取る |
 | #87 | 発言の渡し方（design.md 0.51 §5.5・§11.4、harness.md §7.5・§10.1・§10.2・§10.4）：発言の種類の選択をなくし、`/`・`@` を指定した発言も親へ渡す。Skill・Connectorの一覧を発言ごとに作り直し、`skill`・`connector` の引数を文字列にする。Runがアクセスできるものを権限モデルだけで決め、`/`・`@`、タスクの定義、Skillの宣言と `tools` は使用の指示にする（タスク・評価のRunも絞らない） |
 
 各PRの中身は、Pull Requestの説明と設計書を見る。
@@ -161,11 +162,15 @@
 
 **今の状態（2026-11-03。2026-11-11 に⑦まで進んだ）**：design.md §12の第1段階のうち、Skill（①〜⑤）と、Connector・タスク・配信（①〜⑦、Connectorの④a・④b）は終わった（#72・#73まで）。今は、業務（下の「第1段階の順番」の3）を作る前の整理を、利用者と決めた次の順で進めている。文書の整理は #74 と、その残り（design.md・harness.md の突き合わせ。#75）で、テストの高速化は #76 で行った（バックエンドのテスト全体は、手元（8コア）で約5分から約35秒に、4並列でも約45秒になった）。#74 では、status.md の終わった段階の「決めたこと・判断した点」を設計書と突き合わせ、設計書になかった今の動きに関わるものを design.md・authorization.md・harness.md・frontend-conventions.md・sandbox/CONTRACT.md へ移してから消した（経過・レビュー・確かめたことは消した。各PRの説明に残っている）。§1 はPRごとの短い一覧にした。確認用の道具は #77 で入れた（偽のLLM `fake_llm`、確認用のデータ `seed_dev`、ログイン済みのセッション `dev_session`。development.md §6）。 2026-11-06 に、agentセッションとSandboxのイメージの案を設計書へ反映した。実装は下の⑦（Sandboxのイメージ）まで済んだ。後回しにしていた画面・コマンドは、タスクの実行の論理削除（#151）、物理削除の管理コマンド（#152）、監査ログの画面#164で終わった。
 
-**次の作業**（#179 のマージを確かめてから）：個人Connectorの③（Microsoft（OneDrive・SharePoint）のファイルのTool。design.md §4.9.7）。2026-12-05〜06 に利用者と決めた順は ① 連携先・接続とtoken・`/connectors`（#170）→ ② Google DriveのTool（#179）→ ③ Microsoft → ④ 個人タスク・Skillの宣言・スクリプトからの呼出し（④は③の後に改めて範囲を決める）。
-- ③の範囲の案（未確認。始める前に利用者と確かめる）：`connector/files/microsoft.py` に `FileService`（`search`・`list`・`download`）をMicrosoft Graphで書き、`connector/files/__init__.py` の `file_service()` で選ぶ（今は `unsupported` を返す）。Toolの引数・結果・記録は②と同じ（harness.md §10.2）。検索は `/me/drive/root/search(q=…)` か Microsoft Search API（`/search/query`。OneDriveとSharePointをまとめて探せるが、`driveItem` の検索は `entityTypes` 等の決まりがある）のどちらにするか、種類・更新日の絞り込みをどう当てるか（Graphの検索は `$filter` が効かないことがある）を決める。一覧は、`folder` を省いたら本人のOneDriveの直下と、本人がフォローしている・使ったSharePointのサイトのドキュメントライブラリ（`/me/followedSites` 等）を返す案。IDは `driveId` と `itemId` の組なので、Toolの `file_id` に1つの文字列として入れる形（例：`{driveId}!{itemId}` の形をYorikiが作る）を決める。取得は `/drives/{driveId}/items/{itemId}/content`（リダイレクト先は認証なしで取るので、Authorizationを付けない）。版は `eTag`・`cTag`・`lastModifiedDateTime`。Officeの文書はそのまま取る。テナントの設定によっては管理者の同意が要る（#170 で書いた）。
-- ②で決めたこと（会話にしかない判断）：ファイルのToolは社内DBのToolと同じくいつも出す（接続していない人にも定義が載る）。サービスの処理はPluginにしない。取得は1つのファイルで100MBまで（`connector/files/base.py` の `MAX_DOWNLOAD_BYTES`）。個人Connectorはタスク・Draftの評価・Skillの宣言では使わない（`harness.connectors.uses_personal_connectors()`。`usable_by()`・`can()` は `personal` を渡したときだけ個人のものを返す。④で決めるときにここを直す）。
-- 読むもの：design.md §4.9.7、harness.md §10.2、`connector/files/`（`base.py`・`google.py`）、`harness/tools/connector_files.py`、`connector/oauth.py` の `MicrosoftProvider`。
+**次の作業**（#180 のマージを確かめてから）：個人Connectorの④（個人タスク・Skillの宣言・スクリプトからの呼出し。design.md §4.9.7 の「使える場所」）。2026-12-05〜06 に利用者と決めた順は ① 連携先・接続とtoken・`/connectors`（#170）→ ② Google DriveのTool（#179）→ ③ Microsoft（#180）→ ④。④は③の後に改めて範囲を決める約束なので、始める前に利用者と範囲を決める。
+- 決めることの候補（未確認）：個人のタスクで個人Connectorを使うか（タスクは持ち主の個人のものだけ。実行したときに持ち主のtokenが使えなければどうするか）、Skillで個人Connectorを宣言できるか（宣言はSkillの範囲の全員に見えるものだけなので、個人のSkillに限るか）、Skillのスクリプトからファイルを取れるようにするか。今は `harness.connectors.uses_personal_connectors()` で会話だけに絞り、`usable_by()`・`can()` は `personal` を渡したときだけ個人のものを返す。
+- ②・③で決めたこと（会話にしかない判断）：ファイルのToolは社内DBのToolと同じくいつも出す（接続していない人にも定義が載る）。サービスの処理はPluginにしない。取得は1つのファイルで100MBまで（`connector/files/base.py` の `MAX_DOWNLOAD_BYTES`）。
+- 読むもの：design.md §4.9.7、harness.md §10.2、authorization.md §5.4・§6、`harness/connectors.py`、`connector/files/`。
 - そのほかの候補：対話の連携の残り（下の「これまでの経過（#122）」）、§3 のほかの課題（frontendのコンテナをなくす、テーマの色等）。
+
+これまでの経過（#180）：2026-12-06 に利用者と③の範囲を確かめた。決めたこと（design.md 0.80 §4.9.7、harness.md §10.2 に書いた）：検索はMicrosoft Search API（`/search/query`、`driveItem`。OneDriveとSharePointを1回でまとめて探す。`/me/drive/search` はSharePointのサイトを探せないので採らなかった）。`files_list` で `folder` を省いたら、本人のOneDriveの直下と、本人がフォローしているSharePointのサイト（Googleの共有ドライブと同じ扱い）。ほかは私の案のとおり。実装で決めたこと：KQLは語を1つずつ `"…"` で囲み（`"` は除く）、種類は `filetype:`（フォルダは `IsContainer:true`）、更新日は `LastModifiedTime>=`。語も絞り込みもなければ断る。検索の `page_token` は次の位置（数字）。IDは `{driveId}/{itemId}`・`{driveId}`（ライブラリ）・`site:{siteId}` で、パスに入れる前に形を確かめる（`..` や `/` を含むものを断る）。一覧の次のページは `$skiptoken` だけを渡す（`@odata.nextLink` のURLをそのまま渡すと、エージェントが書き換えた先へtokenを送りうるため）。OneDriveを持たない人（`/me/drive` が404）にはサイトだけを見せる。`remoteItem` は元のアイテムを指す。取得のリダイレクト先はHTTPSだけで、tokenを付けない（`FilesHTTP.anonymous()`）。版は中身の版の `cTag`（なければ `eTag`）。検索の結果に `file` が載らないときは名前からMIMEの型を推す。上限つきの書込みは `base.copy_limited()` にしてGoogleと共有した。
+
+#180 で確かめたこと：手元で、バックエンドのテスト全体（1729件成功、31件は飛ばした。`connector/tests/test_files_microsoft.py` は31件。Graphは `httpx.MockTransport` で置き換えた）・ruff・mypy。画面とAPIのスキーマは変えていない。試していないこと：実際のMicrosoft Graphへの要求（特に検索の結果の `resource` の形、`$skiptoken` のページ分け、`followedSites` の応答）、E2E（足していない）。Codexのレビューは受けていない。
 
 これまでの経過（#179）：2026-12-06 に利用者と②の範囲を確かめた。決めたこと（design.md 0.79 §4.9.7、harness.md §10.2 に書いた）：ファイルのTool（検索・一覧・取得）はToolを使えるモデルのRunにいつも出す（社内DBのToolと同じ。途中で接続しても次の発言から使え、prompt cacheが保たれる）。Google Drive・MicrosoftのAdapterはPluginにせず本体のコードに置く。取得は1つのファイルで100MBまで。ほかは私の案のとおり（検索の条件はYorikiが組み立てる、共有ドライブ・共有されたものも対象、Googleの文書は docx・xlsx・pptx に書き出す、取得したものは「Connectorの結果」として置きID・版・hashを記録、機密の会話でも使える、タスクでは使わない）。実装で決めたこと：一覧の項目に `kind: "files"` を足し、`<connector … kind="files">` で見せる（社内DBのものは付けない）。社内DBのToolとファイルのToolは、違う種類のConnectorを渡されたら使うToolを添えて断る。`files_list` の `folder` を省くと、マイドライブの直下と共有ドライブ（100件まで）を返す。検索は `fullText contains`（名前も含む）で、`fullText` では並べ替えられないので関連の順。サービスへの要求はDBに触らない別のスレッドで行い（`run_holding`）、access tokenの取得・更新はその前にRunnerのスレッドで行う。接続の同時実行数の枠は使わない。サービスのエラーのうち「断られた」（`denied`）の文は囲む。`AppConnectorSerializer.extension_name` は `Connector.extension_name`（個人のものはサービスの名前）にした。画面の `@` の候補と選んだものは、個人のものをフォルダのアイコンにした（`connectorIcon`）。
 

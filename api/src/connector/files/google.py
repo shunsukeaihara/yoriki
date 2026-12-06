@@ -22,6 +22,8 @@ from .base import (
     FileService,
     FilesHTTP,
     FileType,
+    copy_limited,
+    too_large,
 )
 
 logger = logging.getLogger(__name__)
@@ -201,7 +203,7 @@ class GoogleDrive(FileService):
                     "exported (as docx, xlsx and pptx).",
                 )
             if entry.size is not None and entry.size > max_bytes:
-                raise FilesError(FilesErrorKind.TOO_LARGE, _too_large(entry.size, max_bytes))
+                raise FilesError(FilesErrorKind.TOO_LARGE, too_large(entry.size, max_bytes))
             if export:
                 url, query = f"{API}/files/{entry.id}/export", {"mimeType": export[1]}
                 name, mime = _with_extension(entry.name, export[2]), export[1]
@@ -216,10 +218,6 @@ def _with_extension(name: str, extension: str) -> str:
     return name if name.lower().endswith(f".{extension}") else f"{name}.{extension}"
 
 
-def _too_large(size: int, max_bytes: int) -> str:
-    return f"The file is too large to download ({size:,} bytes; the limit is {max_bytes:,} bytes)."
-
-
 def _stream(
     client: httpx.Client, url: str, params: dict[str, str], out: BinaryIO, max_bytes: int, *, file_id: str
 ) -> int:
@@ -228,14 +226,8 @@ def _stream(
             if response.status_code != 200:
                 response.read()
                 raise _error(response, file_id=file_id)
-            size = 0
-            for chunk in response.iter_bytes():
-                size += len(chunk)
-                if size > max_bytes:
-                    raise FilesError(FilesErrorKind.TOO_LARGE, _too_large(size, max_bytes))
-                out.write(chunk)
+            return copy_limited(response, out, max_bytes)
     except httpx.HTTPError as exc:
         raise FilesError(
             FilesErrorKind.UNAVAILABLE, f"Could not read the file from Google Drive ({type(exc).__name__})."
         ) from exc
-    return size

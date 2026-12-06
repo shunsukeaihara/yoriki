@@ -59,7 +59,7 @@ class FileEntry:
     is_folder: bool = False
     modified: str = ""
     size: int | None = None
-    # サービスの版（Google Driveは `version`）
+    # サービスの版（Google Driveは `version`、Microsoftは中身の版の `cTag`）
     version: str = ""
     web_url: str = ""
     # 取得するときに書き出す形式の拡張子（Googleの文書は docx 等）。そのまま取るものは空
@@ -97,6 +97,11 @@ class FilesHTTP:
             headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
         )
 
+    @classmethod
+    def anonymous(cls) -> httpx.Client:
+        """tokenを付けない要求（サービスが返した、署名済みの取得のURL）"""
+        return httpx.Client(timeout=TIMEOUT, trust_env=False, transport=cls.transport)
+
 
 class FileService:
     """サービスごとの操作"""
@@ -111,3 +116,18 @@ class FileService:
 
     def download(self, file_id: str, out: BinaryIO, *, max_bytes: int = MAX_DOWNLOAD_BYTES) -> Downloaded:
         raise NotImplementedError
+
+
+def too_large(size: int, max_bytes: int) -> str:
+    return f"The file is too large to download ({size:,} bytes; the limit is {max_bytes:,} bytes)."
+
+
+def copy_limited(response: httpx.Response, out: BinaryIO, max_bytes: int) -> int:
+    """応答の中身を `out` に書く。上限を超えたら止める。読む途中の通信の失敗は呼び出し側で扱う"""
+    size = 0
+    for chunk in response.iter_bytes():
+        size += len(chunk)
+        if size > max_bytes:
+            raise FilesError(FilesErrorKind.TOO_LARGE, too_large(size, max_bytes))
+        out.write(chunk)
+    return size

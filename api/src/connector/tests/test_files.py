@@ -10,6 +10,7 @@ import pytest
 from connector.files import file_service
 from connector.files.base import FilesError, FilesErrorKind, FilesHTTP, FileType
 from connector.files.google import DOCX, GoogleDrive
+from connector.files.microsoft import MicrosoftFiles
 
 API = "/drive/v3"
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -233,7 +234,9 @@ def test_unreachable_service(drive):
     assert exc.value.kind == FilesErrorKind.UNAVAILABLE
 
 
-def test_microsoft_is_not_supported_yet():
+def test_file_service_by_service():
+    assert isinstance(file_service("google", "t"), GoogleDrive)
+    assert isinstance(file_service("microsoft", "t"), MicrosoftFiles)
     with pytest.raises(FilesError) as exc:
-        file_service("microsoft", "t")
+        file_service("other", "t")
     assert exc.value.kind == FilesErrorKind.UNSUPPORTED

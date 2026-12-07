@@ -7717,9 +7717,12 @@ export interface components {
          *     * `todo_write` - todo_write
          *     * `datasource_describe` - datasource_describe
          *     * `datasource_query` - datasource_query
+         *     * `files_search` - files_search
+         *     * `files_list` - files_list
+         *     * `files_download` - files_download
          * @enum {string}
          */
-        ToolsEnum: "read" | "write" | "edit" | "glob" | "grep" | "shell" | "job_output" | "job_kill" | "install_python_packages" | "ask_user" | "todo_write" | "datasource_describe" | "datasource_query";
+        ToolsEnum: "read" | "write" | "edit" | "glob" | "grep" | "shell" | "job_output" | "job_kill" | "install_python_packages" | "ask_user" | "todo_write" | "datasource_describe" | "datasource_query" | "files_search" | "files_list" | "files_download";
         /**
          * @description 入口の作成と表示（タスクを管理できる人。authorization.md §5.5）。受け取り方は今の版の値を平らに出す。
          *

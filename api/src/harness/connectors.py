@@ -49,8 +49,9 @@ def is_allowed_for(version: ConnectorVersion, *, sensitive: bool) -> bool:
 
 
 def uses_personal_connectors(run: Run) -> bool:
-    """本人の個人のConnectorを使えるRunか。今は本人の会話（修正チャット・Skillの編集を含む）だけで、タスクとDraftの
-    評価では使わない（design.md §4.9.7。個人のタスクとSkillの宣言は後の段階で決める）"""
+    """会話・評価のRunで、本人の個人のConnectorを使えるか。本人の会話（修正チャット・Skillの編集を含む）では使い、
+    Draftの評価では使わない（design.md §4.9.7）。タスクのRunはタスクの範囲で判定する（`task.checks`。個人のタスクは
+    持ち主の個人のものを含む）"""
     return run.trigger != RunTrigger.TASK and run.kind != RunKind.EVALUATION
 
 

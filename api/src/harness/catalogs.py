@@ -51,7 +51,7 @@ def _task_scope(task, launcher):
     skills, connectors = checks.allowed_skills(task), checks.allowed_connectors(task)
     if launcher is not None:
         skills = skills.filter(pk__in=Skill.objects.usable_by(launcher).values("pk"))
-        connectors = connectors.filter(pk__in=Connector.objects.usable_by(launcher).values("pk"))
+        connectors = connectors.filter(pk__in=Connector.objects.usable_by(launcher, personal=True).values("pk"))
     return skills, connectors
 
 

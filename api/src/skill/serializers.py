@@ -298,10 +298,19 @@ class SkillContentSerializer(serializers.ModelSerializer):
     def validate_input_schema(self, value: Any) -> Any:
         return _schema_or_none(value)
 
+    def _is_personal_skill(self) -> bool:
+        """宣言するSkillが個人のものか（Draftは編集するSkill、作成は送られた範囲）"""
+        skill = getattr(self.instance, "skill", None)
+        if skill is not None:
+            return skill.scope == SkillScope.PERSONAL
+        return str(self.initial_data.get("scope", "")) == str(SkillScope.PERSONAL)
+
     def validate_connectors(self, value: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """宣言できるのは、宣言する人が使えるConnector（システムのConnectorは見る権限を持つ人）だけ。範囲と境界は
-        公開するときに確かめる（Connectorの版は後で変わるため）"""
+        """宣言できるのは、宣言する人が使えるConnector（システムのConnectorは見る権限を持つ人）だけ。本人の個人の
+        Connectorは個人のSkillだけ（design.md §4.9.7）。範囲と境界は公開するときに確かめる（Connectorの版は後で
+        変わるため）"""
         request = self.context.get("request")
+        personal = self._is_personal_skill()
         uids = [d["connector"] for d in value]
         if len(uids) > skill_connectors.MAX_DECLARED_CONNECTORS:
             raise serializers.ValidationError(
@@ -314,13 +323,21 @@ class SkillContentSerializer(serializers.ModelSerializer):
         declared = []
         for declaration in value:
             connector = connectors.get(declaration["connector"])
-            if connector is None or request is None or not skill_connectors.usable_by_declarer(connector, request.user):
+            if (
+                connector is None
+                or request is None
+                or not skill_connectors.usable_by_declarer(connector, request.user, personal=personal)
+            ):
                 raise serializers.ValidationError(
                     _("宣言できないConnectorがあります（使う権限がないか、削除されました）")
                 )
             if not declaration["operations"]:
                 raise serializers.ValidationError(
                     _("Connector「%(name)s」で使う操作を選んでください") % {"name": connector.name}
+                )
+            if connector.is_personal and [t for t in declaration.get("tables", []) if t.strip()]:
+                raise serializers.ValidationError(
+                    _("Connector「%(name)s」はファイルを扱うので、表を宣言できません") % {"name": connector.name}
                 )
             declared.append(
                 {

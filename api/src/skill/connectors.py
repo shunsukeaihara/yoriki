@@ -75,7 +75,7 @@ def declaration_problems(content: Any, skill, actor) -> list[str]:
         if not connector.in_service():
             errors.append(_("Connector「%(name)s」は無効です") % {"name": name})
             continue
-        if not usable_by_declarer(connector, actor):
+        if not usable_by_declarer(connector, actor, personal=skill.scope == SkillScope.PERSONAL):
             errors.append(_("Connector「%(name)s」を使う権限がありません") % {"name": name})
             continue
         if not scope_allows(skill, connector):
@@ -117,7 +117,7 @@ def scope_errors(content: Any, skill) -> list[str]:
             continue  # 消えたものは名前が見えない
         visible = scope_allows(skill, connector)
         if visible and skill.scope == SkillScope.PERSONAL:
-            visible = skill.owner is not None and connector.can(skill.owner, ConnectorAction.USE)
+            visible = skill.owner is not None and connector.can(skill.owner, ConnectorAction.USE, personal=True)
         if not visible:
             errors.append(
                 _("Connector「%(name)s」は、このSkillの範囲（%(scope)s）の全員には見えないので宣言できません")
@@ -126,12 +126,13 @@ def scope_errors(content: Any, skill) -> list[str]:
     return errors
 
 
-def usable_by_declarer(connector: Connector, actor) -> bool:
+def usable_by_declarer(connector: Connector, actor, *, personal: bool) -> bool:
     """宣言する人・公開する人が使えるConnectorか。システムのConnectorは会話では使わないので、見る権限を持つ人
-    （システムのSkillの管理者）が宣言する（authorization.md §5.4）"""
+    （システムのSkillの管理者）が宣言する（authorization.md §5.4）。本人の個人のConnectorは、`personal`（個人のSkill）の
+    ときだけ（design.md §4.9.7）"""
     if connector.scope == ConnectorScope.SYSTEM:
         return connector.in_service() and actor.has_perm("connector.view_connector")
-    return connector.can(actor, ConnectorAction.USE)
+    return connector.can(actor, ConnectorAction.USE, personal=personal)
 
 
 def scope_allows(skill, connector: Connector) -> bool:

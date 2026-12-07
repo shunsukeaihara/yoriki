@@ -264,8 +264,8 @@ class ConnectorQuerySet(models.QuerySet):
 
     def usable_by(self, user, *, personal: bool = False) -> "ConnectorQuerySet":
         """会話で使えるConnector（`ConnectorAction.USE`）。部門のものは使える部門の人、全社のものは全員。
-        `personal` なら本人の個人のものも含める。個人のものは今は本人の会話でだけ使い、タスク・Skillでは使わない
-        （design.md §4.9.7。個人のタスクとSkillの宣言は後の段階で決める）"""
+        `personal` なら本人の個人のものも含める。個人のものは本人の会話・個人のタスク・個人のSkillの宣言でだけ使い、
+        Draftの評価では使わない（design.md §4.9.7）"""
         if not user.is_active:
             return self.none()
         condition = models.Q(scope=ConnectorScope.DEPARTMENT, department__in=Department.objects.usable_by(user)) | (

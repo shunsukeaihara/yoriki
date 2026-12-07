@@ -73,8 +73,8 @@ def connector_allowed(task: TaskLike, connector: Connector) -> bool:
     """このタスクの範囲の中にあるConnectorで、今も有効か"""
     if not connector.in_service():
         return False
-    if task.scope == TaskScope.PERSONAL:
-        return task.owner is not None and connector.can(task.owner, ConnectorAction.USE)
+    if task.scope == TaskScope.PERSONAL:  # 本人が使えるもの。本人の個人のConnectorも含む（design.md §4.9.7）
+        return task.owner is not None and connector.can(task.owner, ConnectorAction.USE, personal=True)
     if connector.scope not in SCOPE_CONNECTORS.get(task.scope, ()):
         return False
     if connector.scope == ConnectorScope.DEPARTMENT and (connector.department is None or connector.department.deleted):
@@ -82,6 +82,25 @@ def connector_allowed(task: TaskLike, connector: Connector) -> bool:
     if task.scope == TaskScope.DEPARTMENT and connector.scope == ConnectorScope.DEPARTMENT:
         return connector.department_id == task.department_id
     return True
+
+
+def needs_reconnect(task: TaskLike, connector: Connector) -> bool:
+    """個人のタスクの持ち主の個人のConnectorで、tokenが使えない（未接続・再接続が必要・連携先が無効）もの。
+    `/connectors` で接続し直せば使える"""
+    return (
+        task.scope == TaskScope.PERSONAL
+        and connector.is_personal
+        and task.owner is not None
+        and connector.owner_id == task.owner.pk
+        and not connector.deleted
+        and not connector.in_service()
+    )
+
+
+def reconnect_message(connector: Connector) -> str:
+    return _("個人のConnector「%(name)s」を使えません。「Connector」の画面（/connectors）で接続し直してください") % {
+        "name": connector.name
+    }
 
 
 def allowed_skills(task: TaskLike) -> QuerySet[Skill]:
@@ -101,7 +120,9 @@ def allowed_skills(task: TaskLike) -> QuerySet[Skill]:
 def allowed_connectors(task: TaskLike) -> QuerySet[Connector]:
     """範囲の中にあるConnector（`connector_allowed()` と同じ規則のSQL）。編集画面の候補とRunの一覧に使う"""
     if task.scope == TaskScope.PERSONAL:
-        return Connector.objects.usable_by(task.owner) if task.owner is not None else Connector.objects.none()
+        if task.owner is None:
+            return Connector.objects.none()
+        return Connector.objects.usable_by(task.owner, personal=True)
     scopes = SCOPE_CONNECTORS.get(task.scope, ())
     condition = Q(scope__in=[s for s in scopes if s != ConnectorScope.DEPARTMENT])
     if ConnectorScope.DEPARTMENT in scopes:
@@ -179,6 +200,8 @@ def _check_connectors(task: TaskLike, content: dict[str, Any], errors: Errors) -
         connector = connectors.get(uid)
         if connector is None or connector.deleted:
             errors.add("connectors", _("登録したConnectorが削除されました"))
+        elif needs_reconnect(task, connector):
+            errors.add("connectors", reconnect_message(connector))
         elif not connector_allowed(task, connector):
             errors.add("connectors", _("Connector「%(name)s」は、このタスクでは使えません") % {"name": connector.name})
         elif connector.current_version is not None and connector.current_version.is_sensitive and not sensitive:
@@ -376,4 +399,5 @@ def launcher_skill_problem(user, skill: Skill) -> str:
 
 
 def launcher_connector_permitted(user, connector: Connector) -> bool:
-    return connector.can(user, ConnectorAction.USE)
+    """個人のConnectorは、個人のタスクを本人が起動したときだけここまで来る（範囲の判定が先に外すので）"""
+    return connector.can(user, ConnectorAction.USE, personal=True)

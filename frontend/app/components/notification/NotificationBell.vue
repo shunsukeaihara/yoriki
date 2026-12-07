@@ -29,18 +29,21 @@ watch(open, (value) => {
 const select = async (item: AppNotification) => {
   open.value = false
   store.markRead(item).catch(notify)
-  await navigateTo(`/tasks/${item.task}/runs/${item.run}`)
+  // スケジュールで始められなかった知らせはRunを持たないので、入口の受付の履歴を開く（design.md §4.2）
+  await navigateTo(item.run ? `/tasks/${item.task}/runs/${item.run}` : `/tasks/${item.task}/triggers/${item.trigger}`)
 }
 
-const icons: Record<NotifyEventEnum, string> = {
+const icons: Record<NotificationEventTypeEnum, string> = {
   'run.completed': 'i-lucide-circle-check',
   'run.failed': 'i-lucide-circle-x',
   'run.cancelled': 'i-lucide-circle-slash',
+  'schedule.failed': 'i-lucide-calendar-x',
 }
-const colors: Record<NotifyEventEnum, string> = {
+const colors: Record<NotificationEventTypeEnum, string> = {
   'run.completed': 'text-success',
   'run.failed': 'text-error',
   'run.cancelled': 'text-muted',
+  'schedule.failed': 'text-warning',
 }
 </script>
 

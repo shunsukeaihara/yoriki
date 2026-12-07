@@ -52,6 +52,16 @@ class NotifyEvent(models.TextChoices):
     CANCELLED = "run.cancelled", _("停止")
 
 
+class NotificationEvent(models.TextChoices):
+    """画面の通知のイベント。Runの配信（NotifyEvent）と、スケジュールの入口でRunを始められなかったこと
+    （design.md §4.2）"""
+
+    COMPLETED = "run.completed", _("完了")
+    FAILED = "run.failed", _("失敗")
+    CANCELLED = "run.cancelled", _("停止")
+    SCHEDULE_FAILED = "schedule.failed", _("スケジュールで始められなかった")
+
+
 class NotifyContent(models.TextChoices):
     """通知の内容（design.md §4.3）"""
 
@@ -638,18 +648,33 @@ class Notification(models.Model):
 
     受け手は送るときに決める（`delivery/in_app.py`）。中身はタスクの名前とRunの状態と、通知の書き方に従って決めた通知の文章
     （送る内容にあるときだけ）で、業務結果・成果物は載せない（結果を確かめる画面へのリンクは、タスクのRunの画面が
-    できてから足す）"""
+    できてから足す）。
+
+    スケジュールの入口でRunを始められなかったときの知らせ（`schedule.failed`）は、配信とRunを持たず、受付の記録
+    （`receipt`）を指し、`message` に理由を入れる（task/schedule.py）"""
 
     uid = NanoidField(unique=True)
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications", verbose_name=_("受け手")
     )
-    delivery = models.ForeignKey(Delivery, on_delete=models.CASCADE, related_name="notifications")
-    run = models.ForeignKey("run.Run", on_delete=models.CASCADE, related_name="+", verbose_name=_("実行"))
+    delivery = models.ForeignKey(
+        Delivery, on_delete=models.CASCADE, null=True, blank=True, related_name="notifications"
+    )
+    run = models.ForeignKey(
+        "run.Run", on_delete=models.CASCADE, null=True, blank=True, related_name="+", verbose_name=_("実行")
+    )
+    receipt = models.ForeignKey(
+        "task.TriggerReceipt",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name=_("入口の受付"),
+    )
     task = models.ForeignKey(
         "task.TaskDefinition", on_delete=models.CASCADE, related_name="+", verbose_name=_("タスク")
     )
-    event_type = models.CharField(_("イベント"), max_length=30, choices=NotifyEvent.choices)
+    event_type = models.CharField(_("イベント"), max_length=30, choices=NotificationEvent.choices)
     # 送ったときのタスクの名前（後で名前を変えても、通知は送ったときのまま）
     task_name = models.CharField(_("タスクの名前"), max_length=200)
     # 通知の書き方に従って決めた通知の文章（design.md §4.3）
@@ -663,7 +688,10 @@ class Notification(models.Model):
     class Meta:
         verbose_name = _("画面の通知")
         verbose_name_plural = verbose_name
-        constraints = [models.UniqueConstraint(fields=["delivery", "user"], name="uniq_notification_recipient")]
+        constraints = [
+            models.UniqueConstraint(fields=["delivery", "user"], name="uniq_notification_recipient"),
+            models.UniqueConstraint(fields=["receipt", "user"], name="uniq_notification_receipt_recipient"),
+        ]
         indexes = [models.Index(fields=["user", "-created"])]
 
     def __str__(self):

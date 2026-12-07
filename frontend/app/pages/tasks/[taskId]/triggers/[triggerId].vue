@@ -1,10 +1,12 @@
 <script setup lang="ts">
 /**
- * タスクの入口（Webhook）の画面（タスクを管理できる人。authorization.md §5.5）。受け取り方の編集（保存のたびに版）、
- * サンプルのpayloadで試す、受付の履歴、版の履歴、停止・鍵の作り直し・削除
+ * タスクの入口の画面（タスクを管理できる人。authorization.md §5.5）。Webhookは受け取り方の編集（保存のたびに版）、
+ * サンプルのpayloadで試す、受付の履歴、版の履歴、停止・鍵の作り直し・削除。スケジュールは、いつ動かすか・入力の値の
+ * 編集（保存のたびに版）、これから動く時刻、受付の履歴（始められなかった理由を含む）、版の履歴、停止・削除（design.md §4.2）
  */
 import { AxiosError } from 'axios'
 import TriggerBindingForm from '~/components/trigger-binding/TriggerBindingForm.vue'
+import TriggerBindingScheduleForm from '~/components/trigger-binding/TriggerBindingScheduleForm.vue'
 
 const route = useRoute()
 const api = useAPI()
@@ -20,6 +22,10 @@ if (error.value) throw createError(error.value) // 404 / 403 はエラー画面�
 
 const backPath = `/tasks/${taskId}?tab=triggers`
 const formRef = ref<InstanceType<typeof TriggerBindingForm> | null>(null)
+const scheduleFormRef = ref<InstanceType<typeof TriggerBindingScheduleForm> | null>(null)
+const isSchedule = computed(() => binding.value?.extension === TriggerExtension.SCHEDULE)
+// 保存のボタンが使うフォーム
+const activeForm = computed(() => (isSchedule.value ? scheduleFormRef.value : formRef.value))
 const tab = ref('settings')
 const revisionsReloadKey = ref(0)
 const receiptsReloadKey = ref(0)
@@ -47,6 +53,7 @@ const reloadLatest = async () => {
     return
   }
   formRef.value?.reset()
+  scheduleFormRef.value?.reset()
   conflicted.value = false
   revisionsReloadKey.value = Date.now()
 }
@@ -65,7 +72,11 @@ const run = async (fn: () => Promise<void>) => {
 const onSuspend = async () => {
   const ok = await confirm({
     title: t('入口を停止しますか？'),
-    description: t('「{name}」は新しい要求を受け付けず、送り元には403を返します', { name: binding.value?.name ?? '' }),
+    description: isSchedule.value
+      ? t('「{name}」は、停止を解くまで予定時刻になっても動きません。停止の間の予定は、後から動かしません', {
+          name: binding.value?.name ?? '',
+        })
+      : t('「{name}」は新しい要求を受け付けず、送り元には403を返します', { name: binding.value?.name ?? '' }),
     confirmLabel: t('停止'),
     color: 'error',
   })
@@ -99,9 +110,11 @@ const onRotate = async () => {
 const onDelete = async () => {
   const ok = await confirm({
     title: t('入口を削除しますか？'),
-    description: t('「{name}」の鍵はすぐに使えなくなります。受け付けたRunは止めません', {
-      name: binding.value?.name ?? '',
-    }),
+    description: isSchedule.value
+      ? t('「{name}」は、これから動きません。動いているRunは止めません', { name: binding.value?.name ?? '' })
+      : t('「{name}」の鍵はすぐに使えなくなります。受け付けたRunは止めません', {
+          name: binding.value?.name ?? '',
+        }),
     confirmLabel: t('削除'),
     color: 'error',
   })
@@ -117,7 +130,7 @@ const onDelete = async () => {
 
 const tabs = computed(() => [
   { label: t('設定'), value: 'settings', slot: 'settings' as const },
-  { label: t('取り出しを試す'), value: 'preview', slot: 'preview' as const },
+  ...(isSchedule.value ? [] : [{ label: t('取り出しを試す'), value: 'preview', slot: 'preview' as const }]),
   { label: t('受付の履歴'), value: 'receipts', slot: 'receipts' as const },
   { label: t('版の履歴'), value: 'revisions', slot: 'revisions' as const },
 ])
@@ -142,7 +155,9 @@ const tabs = computed(() => [
               {{ $t('停止を解く') }}
             </DBtn>
             <DBtn v-else color="neutral" variant="outline" :loading="busy" @click="onSuspend">{{ $t('停止') }}</DBtn>
-            <DBtn color="neutral" variant="outline" :loading="busy" @click="onRotate">{{ $t('鍵を作り直す') }}</DBtn>
+            <DBtn v-if="!isSchedule" color="neutral" variant="outline" :loading="busy" @click="onRotate">
+              {{ $t('鍵を作り直す') }}
+            </DBtn>
             <DBtn color="error" variant="ghost" icon="i-lucide-trash-2" :aria-label="$t('削除')" @click="onDelete">
               <span class="hidden sm:inline">{{ $t('削除') }}</span>
             </DBtn>
@@ -158,7 +173,9 @@ const tabs = computed(() => [
           color="error"
           variant="subtle"
           icon="i-lucide-pause"
-          :title="$t('停止中です。新しい要求を受け付けません')"
+          :title="
+            isSchedule ? $t('停止中です。予定時刻になっても動きません') : $t('停止中です。新しい要求を受け付けません')
+          "
         />
         <TriggerBindingKeyWarning v-if="binding.keyNeedsRotation" :created-by="binding.keyCreatedBy" />
         <UAlert
@@ -185,33 +202,50 @@ const tabs = computed(() => [
               {{ $t('タスクは停止中') }}
             </UBadge>
           </dd>
-          <dt class="text-muted">{{ $t('URL') }}</dt>
-          <dd>
-            <code class="break-all text-xs">POST {{ hookUrl(binding.url) }}</code>
-          </dd>
-          <dt class="text-muted">{{ $t('鍵') }}</dt>
-          <dd>
-            <code class="text-xs">Authorization: Bearer {{ binding.keyPrefix }}…</code>
-            <span v-if="binding.keyRotated" class="ml-2 text-xs text-muted">
-              {{ $t('鍵を作った日時：{date}', { date: formatDatetime(binding.keyRotated) }) }}
-              <template v-if="binding.keyCreatedBy">
-                （{{ binding.keyCreatedBy.displayName || binding.keyCreatedBy.email }}）
-              </template>
-            </span>
-          </dd>
+          <template v-if="isSchedule">
+            <dt class="text-muted">{{ $t('いつ') }}</dt>
+            <dd>{{ describeSchedule(binding.schedule, t) }}</dd>
+            <dt class="text-muted">{{ $t('次の予定') }}</dt>
+            <dd data-testid="schedule-next">
+              {{ binding.nextFireAt && !binding.suspended ? formatDatetime(binding.nextFireAt) : '—' }}
+            </dd>
+          </template>
+          <template v-else>
+            <dt class="text-muted">{{ $t('URL') }}</dt>
+            <dd>
+              <code class="break-all text-xs">POST {{ hookUrl(binding.url) }}</code>
+            </dd>
+            <dt class="text-muted">{{ $t('鍵') }}</dt>
+            <dd>
+              <code class="text-xs">Authorization: Bearer {{ binding.keyPrefix }}…</code>
+              <span v-if="binding.keyRotated" class="ml-2 text-xs text-muted">
+                {{ $t('鍵を作った日時：{date}', { date: formatDatetime(binding.keyRotated) }) }}
+                <template v-if="binding.keyCreatedBy">
+                  （{{ binding.keyCreatedBy.displayName || binding.keyCreatedBy.email }}）
+                </template>
+              </span>
+            </dd>
+          </template>
         </dl>
         <UTabs v-model="tab" :items="tabs" variant="link" :unmount-on-hide="false">
           <template #settings>
             <div class="grid gap-4 pt-4">
-              <TriggerBindingForm ref="formRef" v-model="binding" @updated="onUpdated" @failed="onFailed" />
+              <TriggerBindingScheduleForm
+                v-if="isSchedule"
+                ref="scheduleFormRef"
+                v-model="binding"
+                @updated="onUpdated"
+                @failed="onFailed"
+              />
+              <TriggerBindingForm v-else ref="formRef" v-model="binding" @updated="onUpdated" @failed="onFailed" />
               <div class="flex justify-end border-t border-default pt-4">
-                <DBtn :disabled="!formRef?.canPost" :loading="formRef?.loading" @click="formRef?.onSubmit()">
+                <DBtn :disabled="!activeForm?.canPost" :loading="activeForm?.loading" @click="activeForm?.onSubmit()">
                   {{ $t('更新') }}
                 </DBtn>
               </div>
             </div>
           </template>
-          <template #preview>
+          <template v-if="!isSchedule" #preview>
             <div class="pt-4">
               <TriggerBindingPreview :task-id="taskId" :binding-id="triggerId" :settings="previewSettings" />
             </div>
@@ -222,6 +256,7 @@ const tabs = computed(() => [
                 v-model:reload-key="receiptsReloadKey"
                 :task-id="taskId"
                 :binding-id="triggerId"
+                :schedule="isSchedule"
               />
             </div>
           </template>

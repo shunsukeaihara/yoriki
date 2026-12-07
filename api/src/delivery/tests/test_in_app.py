@@ -181,6 +181,7 @@ def test_the_list_shows_only_my_notifications_and_marks_them_read():
         "task_name",
         "message",
         "run",
+        "trigger",
         "read",
         "created",
     }

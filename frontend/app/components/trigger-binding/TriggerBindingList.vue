@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * タスクの入口（Webhook）の一覧（タスクの画面の「入口」のタブ。authorization.md §5.5）。1つのタスクに、送り元ごとに複数の
- * 入口を付けられる。名前から入口の画面（受け取り方・試す・受付の履歴・版の履歴・鍵）へ移る
+ * タスクの入口（Webhook・スケジュール）の一覧（タスクの画面の「入口」のタブ。authorization.md §5.5）。1つのタスクに、
+ * 送り元・時刻ごとに複数の入口を付けられる。名前から入口の画面（設定・受付の履歴・版の履歴）へ移る
  */
 import type { TableColumn } from '@nuxt/ui'
 
@@ -12,6 +12,8 @@ const api = useAPI()
 const { t } = useI18n()
 const params = ref<ListParams>({})
 
+const scheduleText = (schedule: string) => describeSchedule(schedule, t)
+
 const onSaved = () => {
   reloadKey.value = Date.now()
   emit('changed')
@@ -19,7 +21,8 @@ const onSaved = () => {
 
 const columns: TableColumn<TriggerBinding>[] = [
   { accessorKey: 'name', header: t('名前') },
-  { accessorKey: 'keyPrefix', header: t('鍵') },
+  { accessorKey: 'extensionName', header: t('種類') },
+  { accessorKey: 'keyPrefix', header: t('鍵・次の予定') },
   { accessorKey: 'version', header: t('版') },
   { accessorKey: 'suspended', header: t('状態') },
   { accessorKey: 'updated', header: t('更新日時') },
@@ -46,7 +49,13 @@ const columns: TableColumn<TriggerBinding>[] = [
       </NuxtLink>
     </template>
     <template #keyPrefix-cell="{ row }">
-      <code class="text-xs text-muted">{{ row.original.keyPrefix }}…</code>
+      <template v-if="row.original.extension === TriggerExtension.SCHEDULE">
+        <div>{{ scheduleText(row.original.schedule) }}</div>
+        <div class="text-xs text-muted">
+          {{ row.original.nextFireAt && !row.original.suspended ? formatDatetime(row.original.nextFireAt) : '—' }}
+        </div>
+      </template>
+      <code v-else class="text-xs text-muted">{{ row.original.keyPrefix }}…</code>
       <UBadge v-if="row.original.keyNeedsRotation" color="warning" variant="subtle" size="sm" class="ml-2">
         {{ $t('鍵の確認') }}
       </UBadge>

@@ -33,6 +33,7 @@ export const RunLaunch = {
   WEBHOOK: 2,
   CHAT: 3,
   FIX: 4,
+  SCHEDULE: 5,
 } as const satisfies Record<string, RunLaunchEnum>
 
 type T = (key: string, params?: Record<string, unknown>) => string
@@ -55,6 +56,7 @@ export const taskRunLaunchItems = (t: T) => [
   { value: RunLaunch.MANUAL, title: t('タスクの画面からの手動実行') },
   { value: RunLaunch.WEBHOOK, title: t('Webhook') },
   { value: RunLaunch.CHAT, title: t('チャットからの起動') },
+  { value: RunLaunch.SCHEDULE, title: t('スケジュール') },
 ]
 
 // バックエンドの CANCELLABLE_STATUSES・ACTIVE_STATUSES と同じ

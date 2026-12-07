@@ -55,6 +55,7 @@ from .serializers import (
     HookReceivedSerializer,
     HookRunSerializer,
     LaunchableTaskSerializer,
+    SchedulePreviewSerializer,
     TaskChatLaunchSerializer,
     TaskDefinitionDetailSerializer,
     TaskDefinitionRevisionSerializer,
@@ -715,6 +716,8 @@ class AppTaskTriggerViewSet(TaskMixin, SoftDeleteMixin, ModelViewSet):
     )
     @action(detail=True, methods=["post"], url_path="rotate_key", serializer_class=TriggerBindingStateSerializer)
     def rotate_key(self, request, *args, **kwargs):
+        if self.get_object().is_schedule:
+            raise ValidationError(_("スケジュールの入口は鍵を持ちません"))
         return self._change_state(request, TriggerBindingKeySerializer, rotate_key=True, actor=request.user)
 
     @transaction.atomic
@@ -733,9 +736,23 @@ class AppTaskTriggerViewSet(TaskMixin, SoftDeleteMixin, ModelViewSet):
     @action(detail=True, methods=["post"], serializer_class=TriggerPreviewSerializer)
     def preview(self, request, *args, **kwargs):
         binding = self.get_object()
+        if binding.is_schedule:
+            raise ValidationError(_("サンプルのpayloadで試せるのはWebhookの入口だけです"))
         serializer = TriggerPreviewSerializer(data=request.data, context=self.get_serializer_context())
         serializer.is_valid(raise_exception=True)
         return Response(serializer.preview(binding))
+
+    @extend_schema(
+        description="cron式から、これから動く時刻を出す（保存しない。スケジュールの入口の画面で使う）",
+        request=SchedulePreviewSerializer,
+        responses=SchedulePreviewSerializer,
+    )
+    @action(detail=False, methods=["post"], url_path="schedule_preview", serializer_class=SchedulePreviewSerializer)
+    def schedule_preview(self, request, *args, **kwargs):
+        self.task  # noqa: B018  管理できるタスクかを確かめる
+        serializer = SchedulePreviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(SchedulePreviewSerializer(serializer.preview()).data)
 
 
 class TaskTriggerMixin(TaskMixin):
@@ -789,6 +806,11 @@ class TriggerBindingViewSet(mixins.ListModelMixin, GenericViewSet):
     )
     serializer_class = TriggerBindingListSerializer
     filterset_fields = ["suspended"]
+
+    def get_queryset(self):
+        # 個人のタスク（のスケジュール）は出さない。個人のタスクは本人だけが見る（authorization.md §5.5）
+        return super().get_queryset().exclude(task__scope=TaskScope.PERSONAL)
+
     search_fields = ("name", "task__name")
     ordering = ("name", "pk")
 

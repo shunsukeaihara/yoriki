@@ -222,8 +222,11 @@ def test_the_list_shows_only_what_is_decided_and_cannot_change_anything(api_clie
     assert [row["id"] for row in rows] == [binding.uid]
     assert set(rows[0]) == {
         "id",
+        "extension",
+        "extension_name",
         "name",
         "task_info",
+        "next_fire_at",
         "key_prefix",
         "suspended",
         "created_by",

@@ -249,6 +249,9 @@ const createAPI = () => {
         resume: () => http.post<TriggerBinding, TriggerBinding>(`app/v1/tasks/${id}/triggers/${triggerId}/resume/`),
         rotateKey: () =>
           http.post<TriggerBindingKey, TriggerBindingKey>(`app/v1/tasks/${id}/triggers/${triggerId}/rotate_key/`),
+        // スケジュールのcron式から、これから動く時刻を出す（保存しない。triggerId は使わない）
+        schedulePreview: (schedule: string) =>
+          http.post<SchedulePreview, SchedulePreview>(`app/v1/tasks/${id}/triggers/schedule_preview/`, { schedule }),
         // サンプルのpayloadで取り出しを試す（保存しない）
         preview: (data: TriggerPreviewRequest) =>
           http.post<TriggerPreview, TriggerPreview>(`app/v1/tasks/${id}/triggers/${triggerId}/preview/`, data),

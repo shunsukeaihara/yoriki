@@ -239,6 +239,7 @@ SPECTACULAR_SETTINGS = {
         "RunKindEnum": "run.models.RunKind",
         "RunLaunchEnum": "run.models.RunLaunch",
         "RunTriggerEnum": "run.models.RunTrigger",
+        "TriggerExtensionEnum": "task.serializers.TRIGGER_EXTENSION_CHOICES",
         "ClarificationKindEnum": "run.models.ClarificationKind",
         "ClarificationStatusEnum": "run.models.ClarificationStatus",
         "InstructionKindEnum": "conversation.models.InstructionKind",

@@ -351,7 +351,11 @@ const remove = async () => {
               <dd class="min-w-0 break-words">
                 {{ run.launchDisplay }}<template v-if="launchedBy"><br />{{ launchedBy }}</template>
               </dd>
-              <template v-if="run.receipt?.dedupKey">
+              <template v-if="run.receipt?.scheduledFor">
+                <dt class="text-muted">{{ $t('予定時刻') }}</dt>
+                <dd>{{ formatDatetime(run.receipt.scheduledFor) }}</dd>
+              </template>
+              <template v-else-if="run.receipt?.dedupKey">
                 <dt class="text-muted">{{ $t('重複のキー') }}</dt>
                 <dd class="min-w-0 font-mono text-xs break-all">{{ run.receipt.dedupKey }}</dd>
               </template>

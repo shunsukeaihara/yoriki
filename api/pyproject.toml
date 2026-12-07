@@ -46,7 +46,7 @@ dev = [
     "types-boto3[s3]>=1.44.9",
     "types-docker>=7.2.0.20261102",
     "types-jsonschema>=4.26.0.20261006",
-    "types-pymysql>=1.2.4.20261111",
+    "types-pymysql>=1.2.4.20261116",
 ]
 
 [tool.uv]

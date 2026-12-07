@@ -6,7 +6,8 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from connector.factories import ConnectorFactory
-from connector.models import VERSION_FIELDS, ConnectorScope
+from connector.models import VERSION_FIELDS, Connector, ConnectorScope
+from connector.tests.test_personal import connect
 from skill.factories import SkillDraftFactory, SkillFactory, SkillVersionFactory
 from skill.models import Skill, SkillScope
 from user.factories import DepartmentFactory, grant
@@ -185,3 +186,47 @@ def test_a_skill_cannot_publish_a_connector_its_scope_cannot_see(api_client, app
     res = _publish(api_client, skill["id"], draft)
     assert res.status_code == 400
     assert "見えない" in str(res.json())
+
+
+@pytest.mark.django_db
+def test_personal_skill_declares_the_owners_personal_connector(api_client, app_user):
+    """個人のConnectorを宣言できるのは個人のSkillだけ。操作はファイルのToolで、表は持たない（design.md §4.9.7）"""
+    connect(app_user)
+    personal = Connector.objects.get(owner=app_user)
+    skill = _create(api_client, app_user, instructions="見積書を探す", tools=["files_search", "files_download"])
+    draft = _draft(api_client, skill["id"])
+    files = _declaration(personal, operations=("files_search", "files_download"), tables=())
+    res = _patch(api_client, skill["id"], draft, connectors=[{**files, "tables": ["public.vendors"]}])
+    assert res.status_code == 400
+    assert "表を宣言できません" in str(res.json())
+    res = _patch(api_client, skill["id"], draft, connectors=[files])
+    assert res.status_code == 200, res.json()
+    draft = res.json()
+    assert draft["connector_problems"] == []
+    assert _publish(api_client, skill["id"], draft).status_code == 201
+
+
+@pytest.mark.django_db
+def test_shared_skill_cannot_declare_a_personal_connector(api_client, app_user):
+    grant(app_user, AppPermission.EDIT_COMPANY_SKILLS, AppPermission.PUBLISH_COMPANY_SKILLS)
+    connect(app_user)
+    personal = Connector.objects.get(owner=app_user)
+    skill = _create(api_client, app_user, scope=SkillScope.COMPANY, tools=["files_search"])
+    draft = _draft(api_client, skill["id"])
+    res = _patch(
+        api_client, skill["id"], draft, connectors=[_declaration(personal, operations=("files_search",), tables=())]
+    )
+    assert res.status_code == 400
+    assert "connectors" in res.json()
+
+
+@pytest.mark.django_db
+def test_personal_skill_cannot_declare_someone_elses_personal_connector(api_client, app_user, other_user):
+    connect(other_user)
+    theirs = Connector.objects.get(owner=other_user)
+    skill = _create(api_client, app_user, tools=["files_search"])
+    draft = _draft(api_client, skill["id"])
+    res = _patch(
+        api_client, skill["id"], draft, connectors=[_declaration(theirs, operations=("files_search",), tables=())]
+    )
+    assert res.status_code == 400

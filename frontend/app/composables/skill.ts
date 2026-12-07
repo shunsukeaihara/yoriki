@@ -100,6 +100,9 @@ export const skillToolItems = (t: T) =>
     { value: 'todo_write', title: 'todo_write', description: t('作業の計画を書く') },
     { value: 'datasource_describe', title: 'datasource_describe', description: t('Connectorの表・列の説明を見る') },
     { value: 'datasource_query', title: 'datasource_query', description: t('ConnectorでSELECT文を実行する') },
+    { value: 'files_search', title: 'files_search', description: t('個人のConnectorでファイルを探す') },
+    { value: 'files_list', title: 'files_list', description: t('個人のConnectorでフォルダの中を見る') },
+    { value: 'files_download', title: 'files_download', description: t('個人のConnectorでファイルを取る') },
   ] satisfies { value: ToolName; title: string; description: string }[]
 
 /** SkillChange の summary.fields の項目名 */

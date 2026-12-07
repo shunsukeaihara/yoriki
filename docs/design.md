@@ -1,8 +1,8 @@
 # Yoriki — 社内AI Agent基盤 設計企画書
 
 作成日：2026年10月2日  
-更新日：2026年12月6日  
-版：0.80 設計案  
+更新日：2026年12月7日  
+版：0.81 設計案  
 対象：サービス企画、開発、運用担当
 
 プロダクト名はYoriki（よりき）とする（0.16でYuhitsuから変更）。同名の製品・サービスがあることは承知の上で、検索での見つけやすさは重視しない。名称の商標・ドメイン等の確認は本設計の対象外とする。
@@ -928,7 +928,7 @@ Connectorは、LLMのTool呼出しだけでなく、SkillのPythonスクリプ�
 | tokenの更新 | access tokenの期限が近ければ、tokenの行ロックを取ってから1つのWorkerだけがrefreshする（§4.9.5）。refresh tokenが失効していたら（`invalid_grant`）「再接続が必要」にして `/connectors` に出し、その間は使えない。本人を無効にしたときも使えない |
 | 操作 | 両方のサービスに共通のTool `files_search`（名前と本文の語で探す。種類・更新日で絞れる）・`files_list`（フォルダの中。指定しなければ本人のドライブの直下と、Googleは共有ドライブ、MicrosoftはフォローしているSharePointのサイト）・`files_download`（読取り。harness.md §10.2）。検索の条件はエージェントに書かせず、引数からYorikiが組み立てる（サービスごとに書き方が違うため）。ダウンロードしたファイルは社内DBの結果と同じく `/workspace/input/connectors/{invocation_id}/` に置き、ファイルのID・版・hashを記録する（§4.9.3）。Googleの文書・スプレッドシート・スライドは、docx・xlsx・pptxに書き出して取る（Googleの書き出しの上限は約10MB）。ほかのGoogleの形式（フォーム等）とフォルダは取らない。Microsoftは、Microsoft Search API（`driveItem`）で本人のOneDrive・本人が見られるSharePointのサイト・共有されたファイルをまとめて探し、Officeの文書はそのまま取る（OneNoteのノートブック等は取らない）。1つのファイルは100MBまで |
 | Adapter | サービスごとの処理はPluginにせず、本体のコード（`connector/files/`）に置く（OAuthの連携先の種類も本体の選択肢で、Registryの種類ごとの基底は社内DBのものなので）。サービスへの要求は本人のaccess tokenで行い、tokenの更新はその前に行う |
-| 使える場所 | 本人の会話（`@` で選ぶのも、エージェントが一覧から探すのも、ほかのConnectorと同じ。修正チャット・Skillの編集の会話を含み、Draftの評価を除く）と、本人の個人のタスク（authorization.md §5.4・§6）。個人のタスクは後の段階で足す（それまでは会話だけ）。Skillでの宣言とスクリプトからの呼出しも後の段階で決める |
+| 使える場所 | 本人の会話（`@` で選ぶのも、エージェントが一覧から探すのも、ほかのConnectorと同じ。修正チャット・Skillの編集の会話を含む）と、本人の個人のタスク（定義で選べる。手動実行・チャットからの起動・修正チャット。authorization.md §5.4・§6）。スケジュールの入口で使うのは、本人がそのタスクで無人の実行を有効にしたときだけで、その設定はスケジュールの入口と一緒に足す。定義で選んだ個人のConnectorのtokenが使えない（未接続・再接続が必要・連携先が無効）ときは、受付で断り、`/connectors` での再接続を案内する。Skillで宣言できるのは個人のSkillだけ（Skillの範囲の全員に見えるものだけを宣言できるため。authorization.md §5.1）。Draftの評価では使わない（評価は自動で何度も流すので、本人のファイルを読ませない。個人のConnectorを使うSkillの評価のケースは、ファイルを添付で渡して書く）。Skillのスクリプト（`yoriki_connector`。§4.9.6）からは呼ばない（Toolで取ったファイルを `/workspace/input/connectors/` から読む） |
 
 ## 5 実行と履歴と再開
 
@@ -2235,3 +2235,4 @@ Sandboxイメージの定義は本体と同じリポジトリの `sandbox/` で�
 | 0.78 | 2026年12月6日 | 個人のConnectorを決めた（§4.9.7）。対象はGoogle DriveとMicrosoft（OneDrive・SharePoint）の読取り。tokenはログインでは取らず、使う人だけが業務画面で接続して同意する（§10.0を改めた）。OAuthのアプリはSSOとは別の連携先として登録し、接続できるのは自社のアカウントだけ。個人のConnectorはサービスごとに1人1つで、本人が見られるもの全部を扱う |
 | 0.79 | 2026年12月6日 | 個人のConnectorの操作を決めた（§4.9.7、harness.md §10.2）。ファイルのTool（検索・一覧・取得）は社内DBのToolと同じくいつも出し、検索の条件はYorikiが組み立てる。取得は1つのファイルで100MBまで。サービスごとの処理はPluginにせず本体のコードに置く。個人のタスクで使うのは後の段階 |
 | 0.80 | 2026年12月6日 | 個人のConnectorのMicrosoft（OneDrive・SharePoint）の操作を決めた（§4.9.7、harness.md §10.2）。検索はMicrosoft Search APIで、OneDriveとSharePointをまとめて探す。一覧の起点は本人のOneDriveの直下とフォローしているサイト。Officeの文書はそのまま取る |
+| 0.81 | 2026年12月7日 | 個人のConnectorを使える場所を決めた（§4.9.7、authorization.md §5.1・§6、harness.md §10.2）。本人の個人のタスク（定義で選べる。手動実行・チャットからの起動・修正チャット）で使う。スケジュールの入口で使うのは本人が無人の実行を有効にしたときだけで、その設定は入口と一緒に足す。定義で選んだもののtokenが使えなければ受付で断る。Skillで宣言できるのは個人のSkillだけ。Draftの評価とSkillのスクリプトからは使わない |

@@ -17,8 +17,15 @@ from conversation.factories import ConversationFactory
 from harness.connectors import build_catalog
 from harness.runner import Runner
 from harness.tools import connector_files
-from run.models import Run, RunEvent, RunEventKind, RunStatus, ToolInvocation
+from llm.factories import ModelProfileFactory
+from run.models import Run, RunEvent, RunEventKind, RunLaunch, RunStatus, ToolInvocation
 from run.tasks import claim_run
+from task import checks
+from task.dispatch import start_task_run
+from task.errors import CannotRun
+from task.factories import TaskDefinitionFactory
+from task.models import TaskScope
+from user.factories import DepartmentFactory
 
 from .fakes import FakeAdapter, calls, reply
 
@@ -249,9 +256,65 @@ def test_chosen_personal_connector_is_described_in_the_first_message(conversatio
 
 
 @pytest.mark.django_db
-def test_catalog_for_tasks_and_evaluations_leaves_out_personal_connectors(app_user):
-    """個人のタスクとSkillの宣言は後の段階で決める。今は本人の会話だけで使う（design.md §4.9.7）"""
+def test_catalog_leaves_out_personal_connectors_unless_asked(app_user):
+    """Draftの評価の一覧（`personal` を渡さない）には載せない（design.md §4.9.7）"""
     connect(app_user)
     assert build_catalog(app_user, sensitive=False) is None
     catalog = build_catalog(app_user, sensitive=False, personal=True)
     assert catalog is not None and catalog["connectors"][0]["kind"] == "files"
+
+
+def _personal_task(owner, **revision):
+    return TaskDefinitionFactory.create(
+        created_by=owner,
+        **{f"revision__{k}": v for k, v in revision.items()},
+        revision__model_profile=ModelProfileFactory.create(version__supports_tools=True),
+    )
+
+
+@pytest.mark.django_db
+def test_personal_task_uses_the_owners_personal_connector(app_user):
+    """個人のタスクは本人の権限で動き、本人の個人のConnectorを使える（design.md §4.9.7、authorization.md §5.4）"""
+    connect(app_user)
+    personal = Connector.objects.get(owner=app_user)
+    task = _personal_task(app_user, connectors=[personal.uid])
+    assert checks.connector_allowed(task, personal)
+    assert personal in checks.allowed_connectors(task)
+    run = start_task_run(task, inputs={}, actor=app_user, launch=RunLaunch.MANUAL)
+    entries = run.manifest["fixed"]["connector_catalog"]["connectors"]
+    assert [(e["name"], e.get("kind")) for e in entries] == [("Google Drive", "files")]
+
+    run = execute(
+        run,
+        FakeAdapter([calls(("c1", "files_search", {"connector": "Google Drive", "query": "見積書"})), reply("完了")]),
+    )
+    assert run.status == RunStatus.COMPLETED, run.error
+    assert ("search", "見積書", None, "", "") in FakeFiles.calls
+
+
+@pytest.mark.django_db
+def test_shared_tasks_and_other_people_do_not_get_a_personal_connector(app_user, other_user):
+    connect(app_user)
+    personal = Connector.objects.get(owner=app_user)
+    department = DepartmentFactory.create()
+    shared = TaskDefinitionFactory.create(scope=TaskScope.DEPARTMENT, department=department, created_by=app_user)
+    assert not checks.connector_allowed(shared, personal)
+    assert personal not in checks.allowed_connectors(shared)
+    theirs = _personal_task(other_user)
+    assert not checks.connector_allowed(theirs, personal)
+    assert personal not in checks.allowed_connectors(theirs)
+
+
+@pytest.mark.django_db
+def test_personal_task_asks_to_reconnect_when_the_token_cannot_be_used(app_user):
+    """定義で選んだ個人のConnectorのtokenが使えなければ、受付で断り、再接続を案内する"""
+    connect(app_user)
+    personal = Connector.objects.get(owner=app_user)
+    task = _personal_task(app_user, connectors=[personal.uid])
+    token = personal.personal_token()
+    assert token is not None
+    token.status = OAuthTokenStatus.REAUTH_REQUIRED
+    token.save(update_fields=["status"])
+    with pytest.raises(CannotRun, match="/connectors"):
+        start_task_run(task, inputs={}, actor=app_user, launch=RunLaunch.MANUAL)
+    assert checks.needs_reconnect(task, personal)

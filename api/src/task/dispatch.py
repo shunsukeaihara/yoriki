@@ -262,6 +262,8 @@ def plan_run(
     for uid in revision.connectors:
         connector = connectors.get(uid)
         # 修正チャット（出口へ送らないRun）は、停止中のタスクでも動かす
+        if connector is not None and checks.needs_reconnect(task, connector):
+            raise CannotRun(checks.reconnect_message(connector))
         if connector is None or not checks.connector_permitted(task, connector, allow_suspended=not deliver):
             name = connector.name if connector else uid
             raise CannotRun(_("Connector「%(name)s」を使えません。タスクの定義を確かめてください。") % {"name": name})

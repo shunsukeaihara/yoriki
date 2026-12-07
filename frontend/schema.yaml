@@ -19025,6 +19025,9 @@ components:
       - todo_write
       - datasource_describe
       - datasource_query
+      - files_search
+      - files_list
+      - files_download
       type: string
       description: |-
         * `read` - read
@@ -19040,6 +19043,9 @@ components:
         * `todo_write` - todo_write
         * `datasource_describe` - datasource_describe
         * `datasource_query` - datasource_query
+        * `files_search` - files_search
+        * `files_list` - files_list
+        * `files_download` - files_download
     TriggerBinding:
       type: object
       description: |-

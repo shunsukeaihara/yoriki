@@ -12,7 +12,6 @@ from typing import Any
 from django.db.models import Case, IntegerField, Value, When
 from django.utils.translation import gettext as _
 
-from connector.models import Operation
 from run.models import Run, Subagent
 from skill import connectors as skill_connectors
 from skill.models import (
@@ -282,9 +281,12 @@ def connectors_text(version: SkillContentSource, names: dict[str, str] | None = 
         connector = connectors.get(declaration["connector"])
         if connector is None:
             continue
-        operations = ", ".join(declaration["operations"]) or ", ".join(Operation.values)
-        tables = ", ".join(declaration.get("tables", [])) or "any published table"
+        operations = ", ".join(declaration["operations"]) or ", ".join(connector.operations)
         name = names.get(connector.uid, connector.name)
+        if connector.is_personal:  # 本人のファイル。表を持たない（design.md §4.9.7）
+            lines.append(f"  {_escape(name)} — {operations} (files)")
+            continue
+        tables = ", ".join(declaration.get("tables", [])) or "any published table"
         lines.append(f"  {_escape(name)} — {operations} (tables: {_escape(tables)})")
     lines.append("</connectors>")
     return "\n".join(lines)

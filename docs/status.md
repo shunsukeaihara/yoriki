@@ -2,7 +2,7 @@
 
 作業を引き継ぐための文書。何ができていて、何が決まっていて、次に何をするかをまとめる。作業の区切りごとに更新する。
 
-- 最終更新：2026-12-07（スケジュールの入口を #182 で足した。次の作業は利用者と選ぶ。§4）
+- 最終更新：2026-12-08（Dependabotの #171〜#178 を #183 にまとめた。次の作業は利用者と選ぶ。§4）
 - 何を作るかは [design.md](design.md)（実装の順番は §12）、どう書くかは各規約（[backend-conventions.md](backend-conventions.md)、[frontend-conventions.md](frontend-conventions.md)、[development.md](development.md)、[deployment.md](deployment.md)）を正とする。本書と食い違う場合は、それらを優先する。
 
 ---
@@ -91,6 +91,7 @@
 | #180 | 個人Connectorの③（design.md 0.80 §4.9.7、harness.md §10.2）：Microsoft（OneDrive・SharePoint）のファイルの操作（`connector/files/microsoft.py`）。検索はMicrosoft Search API（`driveItem`）、一覧の起点は本人のOneDriveの直下とフォローしているサイト、IDは `{driveId}/{itemId}`・`{driveId}`・`site:{siteId}`、取得はリダイレクト先へtokenを付けずに取る |
 | #181 | 個人Connectorの④（design.md 0.81 §4.9.7、authorization.md §5.1・§6）：個人のタスクで持ち主の個人Connectorを使う（定義で選べる。手動実行・チャットからの起動・修正チャット）。定義で選んだもののtokenが使えなければ保存・受付で再接続を案内する（`task.checks.needs_reconnect()`）。個人のSkillだけが個人Connectorを宣言できる（操作はファイルのTool、表は持たない）。Skillの「使うTool」にファイルのToolを足した。Draftの評価とスクリプトからは使わない |
 | #182 | スケジュールの入口（design.md 0.82 §4.2、authorization.md §5.5・§6）：入口の種類 `yoriki.trigger.schedule`（Pluginではない）。cron式（`task/cron.py`。画面ではよく使う形かcron式）、入口の版の入力の固定値・個人Connectorを無人で使う設定、1分ごとのQ2のSchedule `fire_schedules`（`task/schedule.py`。止まっていた間は最新の1回だけ）、始められなかったときの受付の記録（`TriggerReceipt.failure`）とRunのない画面の通知（`schedule.failed`）、個人のタスクの入口、`RunLaunch.SCHEDULE` |
+| #183 | 依存の更新（Dependabotの #171〜#178 をまとめた）：anthropic 2.12.0、openai 3.57.0、google-genai 3.6.1、boto3 1.44.9、sqlglot 30.33.0、ruff 0.17.6（apiとsandbox）、types-boto3 1.44.19、types-pymysql、`@nuxt/ui` 4.13.0、type-fest 6.0.3（メジャー。型の確認は通った）、vitest 5.1.1、`@vue/test-utils` 2.6.0、cloudflared 2026.11.1、mise-action 5.3.0。コードの変更はない |
 | #87 | 発言の渡し方（design.md 0.51 §5.5・§11.4、harness.md §7.5・§10.1・§10.2・§10.4）：発言の種類の選択をなくし、`/`・`@` を指定した発言も親へ渡す。Skill・Connectorの一覧を発言ごとに作り直し、`skill`・`connector` の引数を文字列にする。Runがアクセスできるものを権限モデルだけで決め、`/`・`@`、タスクの定義、Skillの宣言と `tools` は使用の指示にする（タスク・評価のRunも絞らない） |
 
 各PRの中身は、Pull Requestの説明と設計書を見る。
@@ -165,7 +166,7 @@
 
 **今の状態（2026-11-03。2026-11-11 に⑦まで進んだ）**：design.md §12の第1段階のうち、Skill（①〜⑤）と、Connector・タスク・配信（①〜⑦、Connectorの④a・④b）は終わった（#72・#73まで）。今は、業務（下の「第1段階の順番」の3）を作る前の整理を、利用者と決めた次の順で進めている。文書の整理は #74 と、その残り（design.md・harness.md の突き合わせ。#75）で、テストの高速化は #76 で行った（バックエンドのテスト全体は、手元（8コア）で約5分から約35秒に、4並列でも約45秒になった）。#74 では、status.md の終わった段階の「決めたこと・判断した点」を設計書と突き合わせ、設計書になかった今の動きに関わるものを design.md・authorization.md・harness.md・frontend-conventions.md・sandbox/CONTRACT.md へ移してから消した（経過・レビュー・確かめたことは消した。各PRの説明に残っている）。§1 はPRごとの短い一覧にした。確認用の道具は #77 で入れた（偽のLLM `fake_llm`、確認用のデータ `seed_dev`、ログイン済みのセッション `dev_session`。development.md §6）。 2026-11-06 に、agentセッションとSandboxのイメージの案を設計書へ反映した。実装は下の⑦（Sandboxのイメージ）まで済んだ。後回しにしていた画面・コマンドは、タスクの実行の論理削除（#151）、物理削除の管理コマンド（#152）、監査ログの画面#164で終わった。
 
-**次の作業**（#182 のマージを確かめてから）：利用者と選ぶ。スケジュールの入口は #182 で終わった。
+**次の作業**（#183 のマージを確かめてから）：利用者と選ぶ。スケジュールの入口は #182 で、Dependabotのまとめは #183 で終わった。
 - 候補：対話の連携の残り（下の「これまでの経過（#122）」）、§3 のほかの課題（frontendのコンテナをなくす、テーマの色、個人ConnectorのE2E、スケジュールの入口の後回し等）。
 - 個人Connectorで決めたこと（会話にしかない判断）：ファイルのToolは社内DBのToolと同じくいつも出す（接続していない人にも定義が載る）。サービスの処理はPluginにしない。取得は1つのファイルで100MBまで（`connector/files/base.py` の `MAX_DOWNLOAD_BYTES`）。
 

@@ -25,6 +25,7 @@ const notification = (id: string, readAt: string | null = null, message = ''): A
   taskName: '請求書チェック',
   message,
   run: 'r1',
+  trigger: null,
   read: readAt,
   created: '2026-10-29T09:00:00+09:00',
 })
@@ -83,6 +84,31 @@ describe('NotificationBell', () => {
     await flushPromises()
     expect(read).toHaveBeenCalledWith('n1')
     expect(navigate).toHaveBeenCalledWith('/tasks/t1/runs/r1')
+    wrapper.unmount()
+  })
+
+  it('スケジュールで始められなかった知らせは、その入口の画面を開く', async () => {
+    navigate.mockReset()
+    list.mockResolvedValue({
+      results: [
+        {
+          ...notification('n9', null, '入口「毎朝」で実行を始められませんでした'),
+          eventType: 'schedule.failed',
+          eventDisplay: 'スケジュールで始められなかった',
+          run: null,
+          trigger: 'b1',
+        },
+      ],
+      next: null,
+      previous: null,
+    })
+    const wrapper = await mountSuspended(NotificationBell, { attachTo: document.body })
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    const item = [...document.body.querySelectorAll('button')].find((b) => b.textContent?.includes('毎朝'))
+    item!.click()
+    await flushPromises()
+    expect(navigate).toHaveBeenCalledWith('/tasks/t1/triggers/b1')
     wrapper.unmount()
   })
 

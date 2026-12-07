@@ -76,9 +76,17 @@ def skill_problem(run: Run, skill, version) -> str:
     return ""
 
 
+def uses_personal_connectors(run: Run) -> bool:
+    """個人のタスクのRunが本人の個人Connectorを使えるか。無人で使う設定のないスケジュールのRunは使えない
+    （受付時にManifestへ固定する。authorization.md §6）"""
+    return task_entry(run).get("personal_connectors", True)
+
+
 def connector_permitted(run: Run, connector) -> bool:
     task = load_task(run)
-    if task is None or not checks.connector_permitted(task, connector, allow_suspended=run.is_task_fix):
+    if task is None or not checks.connector_permitted(
+        task, connector, allow_suspended=run.is_task_fix, personal=uses_personal_connectors(run)
+    ):
         return False
     if run.launch == RunLaunch.CHAT:
         user = launcher(run)

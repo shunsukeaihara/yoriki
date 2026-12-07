@@ -5,6 +5,7 @@ import jsonschema
 from django.conf import settings
 from django.core.files.uploadedfile import UploadedFile
 from django.db import models, transaction
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -32,6 +33,8 @@ from utils.fields import NormalizedTextField
 from utils.serializers import ReadOnlyModelSerializer
 
 from . import checks
+from .cron import CronError
+from .cron import parse as parse_cron
 from .dispatch import plan_run, received_run
 from .errors import CannotRun, VersionConflict
 from .inputs import InputFile, clean_inputs, render
@@ -39,6 +42,7 @@ from .models import (
     DEFAULT_MAX_PAYLOAD_BYTES,
     MAX_PAYLOAD_BYTES,
     REVISION_FIELDS,
+    SCHEDULE_TRIGGER,
     TRIGGER_REVISION_FIELDS,
     WEBHOOK_TASK_SCOPES,
     TaskAction,
@@ -122,9 +126,13 @@ class TaskTriggerSerializer(ReadOnlyModelSerializer):
             "suspended",
             "key_prefix",
             "key_needs_rotation",
+            "next_fire_at",
             "created",
         ]
 
+
+# 入口の種類（OpenAPIの TriggerExtensionEnum）
+TRIGGER_EXTENSION_CHOICES = [(builtin.WEBHOOK_TRIGGER, "Webhook"), (SCHEDULE_TRIGGER, _("スケジュール"))]
 
 # タスク単位の上限（版の外。design.md §9.3）
 RUN_LIMIT_FIELDS = ("hourly_runs_limit", "concurrent_runs_limit")
@@ -469,7 +477,7 @@ class TaskDefinitionSerializer(serializers.ModelSerializer):
             )
         except VersionConflict as exc:
             raise Conflict() from exc
-        # Webhookの入口があるタスクは、失敗を知らせる先を外せない（design.md §4.2）。入口の作成もタスクの行を
+        # 入口があるタスクは、失敗を知らせる先を外せない（design.md §4.2）。入口の作成もタスクの行を
         # ロックしてから確かめるので、行をロックした後（revise() の後）に確かめる
         if (
             not checks.notifies_failure(validated_data["content"])
@@ -478,7 +486,8 @@ class TaskDefinitionSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {
                     "notify_events": _(
-                        "Webhookの入口があるタスクでは、失敗（run.failed）を知らせる通知先か、対話の出口が必要です"
+                        "入口（Webhook・スケジュール）があるタスクでは、失敗（run.failed）を知らせる通知先か、"
+                        "対話の出口が必要です"
                     )
                 }
             )
@@ -761,12 +770,16 @@ class TriggerInputSerializer(serializers.Serializer):
 
 
 class TriggerTaskInputSerializer(serializers.Serializer):
-    """入口の画面に出すタスクの入力の項目（取り出しの設定に要る名前・表示名・型・必須）"""
+    """入口の画面に出すタスクの入力の項目（取り出しの設定に要る名前・表示名・型・必須と、スケジュールの値の入力に要る
+    説明・選択肢・文字数の上限）"""
 
     name = serializers.CharField(read_only=True)
     label = serializers.CharField(read_only=True)  # type: ignore[assignment]
     type = serializers.ChoiceField(choices=TaskInputType.choices, read_only=True)
     required = serializers.BooleanField(read_only=True, default=False)  # type: ignore[assignment]
+    description = serializers.CharField(read_only=True, default="")
+    choices = serializers.ListField(child=serializers.CharField(), read_only=True, default=list)
+    max_length = serializers.IntegerField(read_only=True, allow_null=True, default=None)
 
 
 class TriggerTaskSerializer(ReadOnlyModelSerializer):
@@ -806,7 +819,12 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
     """
 
     id = serializers.CharField(source="uid", read_only=True)
-    extension = serializers.CharField(read_only=True, help_text=_("種類（PluginのAdapterのID）。今はWebhookだけ"))
+    extension = serializers.ChoiceField(
+        choices=TRIGGER_EXTENSION_CHOICES,
+        required=False,
+        default=builtin.WEBHOOK_TRIGGER,
+        help_text=_("種類（Webhookか、スケジュール）。作成のときだけ決め、変えない。個人のタスクはスケジュールだけ"),
+    )
     extension_name = serializers.CharField(read_only=True)
     task: "serializers.SlugRelatedField[TaskDefinition]" = serializers.SlugRelatedField(
         slug_field="uid", read_only=True
@@ -845,8 +863,33 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
         default=DEFAULT_MAX_PAYLOAD_BYTES,
         help_text=_("payloadの大きさの上限（バイト。既定1MiB、最大10MiB）"),
     )
+    schedule = serializers.CharField(
+        source="current_revision.schedule",
+        max_length=100,
+        required=False,
+        allow_blank=True,
+        default="",
+        help_text=_("スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する）"),
+    )
+    input_values = serializers.DictField(
+        source="current_revision.input_values",
+        child=serializers.JSONField(allow_null=True),
+        required=False,
+        default=dict,
+        help_text=_("スケジュール：タスクの入力の項目ごとの固定の値（ファイルの項目には渡せない）"),
+    )
+    unattended_connectors = serializers.BooleanField(
+        source="current_revision.unattended_connectors",
+        required=False,
+        default=False,
+        help_text=_("個人のタスクのスケジュール：本人の個人Connectorを無人で使う（authorization.md §6）"),
+    )
+    next_fire_at = serializers.DateTimeField(
+        read_only=True, allow_null=True, help_text=_("スケジュール：次の予定時刻（停止中・実行される日がなければ空）")
+    )
+    upcoming = serializers.SerializerMethodField(help_text=_("スケジュール：これから動く時刻（5回分）"))
     change_reason = serializers.CharField(max_length=500, required=False, allow_blank=True, write_only=True)
-    url = serializers.SerializerMethodField(help_text=_("送り元に設定するURL（/api/ からのパス）"))
+    url = serializers.SerializerMethodField(help_text=_("送り元に設定するURL（/api/ からのパス）。スケジュールでは空"))
     created_by = MinimumUserSerializer(read_only=True)
     key_created_by = MinimumUserSerializer(read_only=True, allow_null=True)
     key_needs_rotation = serializers.BooleanField(read_only=True, help_text=KEY_NEEDS_ROTATION_HELP)
@@ -863,6 +906,8 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
             "suspended",
             "version",
             *TRIGGER_REVISION_FIELDS,
+            "next_fire_at",
+            "upcoming",
             "change_reason",
             "url",
             "key_prefix",
@@ -876,7 +921,27 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
         read_only_fields = ["suspended", "key_prefix", "key_rotated", "created", "updated"]
 
     def get_url(self, obj: TriggerBinding) -> str:
+        if obj.is_schedule:
+            return ""
         return f"/api/hooks/v1/tasks/{obj.task.uid}/"
+
+    @extend_schema_field(serializers.ListField(child=serializers.DateTimeField()))
+    def get_upcoming(self, obj: TriggerBinding) -> list[str]:
+        if not obj.is_schedule or obj.current_revision is None or obj.suspended:
+            return []
+        try:
+            spec = parse_cron(obj.current_revision.schedule)
+        except CronError:
+            return []
+        return [serializers.DateTimeField().to_representation(t) for t in spec.upcoming(timezone.now(), UPCOMING)]
+
+    def validate_schedule(self, value: str) -> str:
+        if not value.strip():
+            return ""
+        try:
+            return parse_cron(value).expression
+        except CronError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
     def validate_inputs(self, value: list[dict[str, str]]) -> list[dict[str, str]]:
         return _check_trigger_inputs(value)
@@ -892,20 +957,35 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         if self.instance is None:
             task: TaskDefinition = self.context["task"]
-            if task.scope not in WEBHOOK_TASK_SCOPES:
+            extension = attrs.get("extension", builtin.WEBHOOK_TRIGGER)
+            if extension == SCHEDULE_TRIGGER:
+                pass  # スケジュールはどの範囲のタスクにも付けられる（authorization.md §5.5）
+            elif task.scope not in WEBHOOK_TASK_SCOPES:
                 raise serializers.ValidationError({"task": _("個人のタスクには、Webhookの入口を付けられません")})
             # 停止中・廃止予定のPluginの入口は新しく作らない（design.md §3.11.1）
-            if builtin.WEBHOOK_TRIGGER not in registry.available_ids(ExtensionType.TRIGGER, for_new=True):
+            elif builtin.WEBHOOK_TRIGGER not in registry.available_ids(ExtensionType.TRIGGER, for_new=True):
                 raise serializers.ValidationError(_("Webhookの入口は今は作れません（Pluginが停止中等）"))
         else:
             if "version_number" not in attrs:
                 raise serializers.ValidationError({"version": _("編集を始めた時点の版を送ってください")})
             task = self.instance.task
+            # 種類は作成のときだけ決める
+            attrs.pop("extension", None)
+            extension = self.instance.extension
         if "name" in attrs:
             attrs["name"] = attrs["name"].strip()
         sent = attrs.pop("current_revision", {})
         current = self.instance.current_revision if self.instance else None
-        content = {name: sent[name] if name in sent else getattr(current, name) for name in TRIGGER_REVISION_FIELDS}
+        content = {
+            name: sent[name] if name in sent else getattr(current, name, _revision_default(name))
+            for name in TRIGGER_REVISION_FIELDS
+        }
+        if extension == SCHEDULE_TRIGGER:
+            attrs["content"] = _schedule_content(
+                task, content, check_inputs=self.instance is None or "input_values" in sent
+            )
+            return attrs
+        content.update({"schedule": "", "input_values": {}, "unattended_connectors": False})
         # タスクの今の版にない項目は取り出せない。確かめるのは作成時と取り出しを送ったときだけ（タスクから項目を
         # 消した後も、名前や上限は変えられるように。消した項目の取り出しは受付時に使わない）
         sent_inputs = sent.get("inputs", []) if self.instance else content["inputs"]
@@ -933,8 +1013,9 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
             actor=validated_data["actor"],
             change_reason=validated_data.get("change_reason", ""),
             content=validated_data["content"],
+            extension=validated_data.get("extension", builtin.WEBHOOK_TRIGGER),
         )
-        binding.issued_key = key  # type: ignore[attr-defined]
+        binding.issued_key = key or None  # type: ignore[attr-defined]
         return binding
 
     @transaction.atomic
@@ -963,16 +1044,74 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
 
 
 def _check_failure_notice(task: TaskDefinition) -> None:
-    """Webhookで起動するタスクは、失敗を知らせる先が必須（design.md §4.2）。タスクの行をロックしてから呼ぶ"""
+    """入口（Webhook・スケジュール）で起動するタスクは、失敗を知らせる先が必須（design.md §4.2）。タスクの行をロック
+    してから呼ぶ"""
     if task.current_revision is None or not checks.notifies_failure(task.current_revision):
         raise serializers.ValidationError(
             {
                 "task": _(
-                    "Webhookで起動するタスクには、失敗（run.failed）を知らせる通知先か、対話の出口が必要です。"
-                    "タスクの結果の通知か対話の出口を設定してください"
+                    "入口（Webhook・スケジュール）で起動するタスクには、失敗（run.failed）を知らせる通知先か、"
+                    "対話の出口が必要です。タスクの結果の通知か対話の出口を設定してください"
                 )
             }
         )
+
+
+# 入口の画面に出す、これから動く時刻の数
+UPCOMING = 5
+
+
+# 入口の版の項目の既定値（作成時の、送られなかった項目）
+REVISION_DEFAULTS: dict[str, Any] = {
+    "event_id_path": "",
+    "inputs": [],
+    "max_payload_bytes": DEFAULT_MAX_PAYLOAD_BYTES,
+    "schedule": "",
+    "input_values": {},
+    "unattended_connectors": False,
+}
+
+
+def _revision_default(name: str) -> Any:
+    value = REVISION_DEFAULTS[name]
+    return type(value)() if isinstance(value, list | dict) else value
+
+
+def schedule_input_errors(task: TaskDefinition, values: dict[str, Any]) -> dict[str, str]:
+    """スケジュールの入力の値の誤り（項目ごと）。タスクの今の版の項目で確かめる。ファイルの項目には値を渡せず、
+    必須のファイルの項目があるタスクには付けられない（design.md §4.2）"""
+    definitions = task.current_revision.inputs if task.current_revision else []
+    files = {d["name"]: d for d in definitions if d.get("type") == TaskInputType.FILE}
+    errors: dict[str, str] = {}
+    for name, definition in files.items():
+        if name in values:
+            errors[name] = str(_("ファイルの項目には、スケジュールで値を渡せません"))
+        elif definition.get("required"):
+            errors[name] = str(_("必須のファイルの項目があるタスクは、スケジュールで動かせません"))
+    _cleaned, value_errors = clean_inputs(
+        [d for d in definitions if d["name"] not in files], {k: v for k, v in values.items() if k not in files}
+    )
+    return {**{k: str(v) for k, v in value_errors.items()}, **errors}
+
+
+def _schedule_content(task: TaskDefinition, content: dict[str, Any], *, check_inputs: bool) -> dict[str, Any]:
+    """スケジュールの入口の版の中身。cron式は必須。入力の値は作成時と送ったときに確かめる（タスクの項目を変えた後も、
+    名前やcron式は変えられるように。受付時にも確かめ直す）。無人の設定は個人のタスクだけ"""
+    if not content["schedule"]:
+        raise serializers.ValidationError({"schedule": _("いつ動かすか（cron式）を入力してください")})
+    values = content["input_values"] or {}
+    if check_inputs and (errors := schedule_input_errors(task, values)):
+        raise serializers.ValidationError({"input_values": errors})
+    unattended = bool(content["unattended_connectors"]) and task.scope == TaskScope.PERSONAL
+    return {
+        # Webhookの項目は既定のまま
+        "event_id_path": "",
+        "inputs": [],
+        "max_payload_bytes": DEFAULT_MAX_PAYLOAD_BYTES,
+        "schedule": content["schedule"],
+        "input_values": values,
+        "unattended_connectors": unattended,
+    }
 
 
 class TriggerBindingUpdateSerializer(TriggerBindingSerializer):
@@ -1012,12 +1151,17 @@ class TriggerBindingListSerializer(ReadOnlyModelSerializer):
     key_created_by = MinimumUserSerializer(read_only=True, allow_null=True)
     key_needs_rotation = serializers.BooleanField(read_only=True, help_text=KEY_NEEDS_ROTATION_HELP)
 
+    extension_name = serializers.CharField(read_only=True)
+
     class Meta:
         model = TriggerBinding
         fields = [
             "id",
+            "extension",
+            "extension_name",
             "name",
             "task_info",
+            "next_fire_at",
             "key_prefix",
             "suspended",
             "created_by",
@@ -1031,7 +1175,12 @@ class TriggerBindingListSerializer(ReadOnlyModelSerializer):
 class TriggerBindingKeySerializer(TriggerBindingSerializer):
     """作成・鍵の作り直しの応答。鍵はこのときだけ返す（再表示はできない）"""
 
-    key = serializers.CharField(source="issued_key", read_only=True, help_text=_("入口の鍵。いま一度だけ表示する"))
+    key = serializers.CharField(
+        source="issued_key",
+        read_only=True,
+        allow_null=True,
+        help_text=_("入口の鍵。いま一度だけ表示する（鍵のないスケジュールの入口では空）"),
+    )
 
     class Meta(TriggerBindingSerializer.Meta):
         fields = [*TriggerBindingSerializer.Meta.fields, "key"]
@@ -1259,16 +1408,40 @@ class TriggerBindingStateSerializer(serializers.Serializer):
 
     def update(self, instance: TriggerBinding, validated_data) -> TriggerBinding:
         if "suspended" in validated_data:
-            current = TriggerBinding.objects.select_for_update(of=("self",)).get(pk=instance.pk)
+            current = (
+                TriggerBinding.objects.select_for_update(of=("self",))
+                .select_related("current_revision")
+                .get(pk=instance.pk)
+            )
+            fields = ["suspended", "updated"]
+            if current.suspended and not validated_data["suspended"] and current.is_schedule:
+                # 停止の間の予定は飛ばし、次の予定時刻を今から計算し直す（design.md §4.2）
+                current.next_fire_at = current.schedule_next()
+                fields.append("next_fire_at")
             current.suspended = validated_data["suspended"]
-            current.save(update_fields=["suspended", "updated"])
-            instance.suspended = current.suspended
+            current.save(update_fields=fields)
+            instance.suspended, instance.next_fire_at = current.suspended, current.next_fire_at
         if validated_data.get("rotate_key"):
             instance.issued_key = instance.rotate_key(actor=validated_data["actor"])  # type: ignore[attr-defined]
         return instance
 
     def create(self, validated_data):
         raise NotImplementedError
+
+
+class SchedulePreviewSerializer(serializers.Serializer):
+    """cron式から、これから動く時刻を出す（保存しない。入口の画面で入力しながら確かめる）"""
+
+    schedule = serializers.CharField(max_length=200, write_only=True)
+    upcoming = serializers.ListField(child=serializers.DateTimeField(), read_only=True)
+    error = serializers.CharField(read_only=True, help_text=_("読めない・実行される日がない式の理由（読めたら空）"))
+
+    def preview(self) -> dict[str, Any]:
+        try:
+            spec = parse_cron(self.validated_data["schedule"])
+        except CronError as exc:
+            return {"upcoming": [], "error": str(exc)}
+        return {"upcoming": spec.upcoming(timezone.now(), UPCOMING), "error": ""}
 
 
 class TriggerBindingRevisionSerializer(ReadOnlyModelSerializer):
@@ -1305,6 +1478,9 @@ class TriggerReceiptSerializer(ReadOnlyModelSerializer):
             "run",
             "run_status",
             "run_status_display",
+            "scheduled_for",
+            "skipped",
+            "failure",
             "created",
         ]
 
@@ -1327,7 +1503,7 @@ class TaskRunReceiptSerializer(ReadOnlyModelSerializer):
 
     class Meta:
         model = TriggerReceipt
-        fields = ["id", "binding", "binding_name", "binding_version", "dedup_key", "created"]
+        fields = ["id", "binding", "binding_name", "binding_version", "dedup_key", "scheduled_for", "created"]
 
 
 class TaskRunDeliveryStateSerializer(ReadOnlyModelSerializer):

@@ -440,6 +440,10 @@ class TaskDefinitionRevision(models.Model):
 
 # Webhookの入口を付けられるタスクの範囲（個人のタスクの入口はスケジュールだけ。authorization.md §5.4）
 WEBHOOK_TASK_SCOPES = (TaskScope.DEPARTMENT, TaskScope.COMPANY, TaskScope.SYSTEM)
+# スケジュールの入口の種類（design.md §4.2）。Pluginにせず本体に置く（Adapterで吸収する違いがなく、止める理由もない）
+SCHEDULE_TRIGGER = "yoriki.trigger.schedule"
+# 受付の記録の重複のキーの出所（スケジュールは予定時刻。design.md §4.2）
+SCHEDULE_KEY_PREFIX = "schedule:"
 # payloadの大きさの上限（入口ごとに設定する。既定1MiB・最大10MiB。nginxの client_max_body_size も合わせる）
 DEFAULT_MAX_PAYLOAD_BYTES = 1024 * 1024
 MAX_PAYLOAD_BYTES = 10 * 1024 * 1024
@@ -464,14 +468,15 @@ class TriggerBinding(models.Model):
     """
 
     uid = NanoidField(unique=True)
-    # 使うAdapter（Pluginのextension_id。design.md §3.11.1）。今はWebhookだけで、スケジュールは後で足す
+    # 使うAdapter（Pluginのextension_id。design.md §3.11.1）か、スケジュール（SCHEDULE_TRIGGER。Pluginではない）
     extension = models.CharField(_("種類"), max_length=200, default=builtin.WEBHOOK_TRIGGER)
     task = models.ForeignKey(
         TaskDefinition, on_delete=models.PROTECT, related_name="triggers", verbose_name=_("タスク")
     )
     name = models.CharField(_("名前"), max_length=100)
-    key_hash = models.CharField(_("鍵のハッシュ"), max_length=64, unique=True, editable=False)
-    key_prefix = models.CharField(_("鍵の先頭"), max_length=20, editable=False)
+    # スケジュールの入口は鍵を持たない（空）
+    key_hash = models.CharField(_("鍵のハッシュ"), max_length=64, unique=True, null=True, blank=True, editable=False)
+    key_prefix = models.CharField(_("鍵の先頭"), max_length=20, blank=True, default="", editable=False)
     current_revision = models.ForeignKey(
         "TriggerBindingRevision",
         on_delete=models.PROTECT,
@@ -496,6 +501,10 @@ class TriggerBinding(models.Model):
         verbose_name=_("鍵を作った人"),
     )
 
+    # スケジュールの入口の次の予定時刻（design.md §4.2）。版の保存・停止を解いたときに今から計算し直す。
+    # 実行される日がなくなった（式に合う日がない）ときと、Webhookの入口では空
+    next_fire_at = models.DateTimeField(_("次の予定時刻"), null=True, blank=True, db_index=True)
+
     created = models.DateTimeField(auto_now_add=True, db_index=True)
     updated = models.DateTimeField(auto_now=True)
     deleted = models.BooleanField(default=False)
@@ -515,18 +524,37 @@ class TriggerBinding(models.Model):
             not self.deleted
             and not self.suspended
             and self.current_revision_id is not None
-            and registry.is_available(self.extension)
+            and (self.is_schedule or registry.is_available(self.extension))
         )
 
     @property
+    def is_schedule(self) -> bool:
+        return self.extension == SCHEDULE_TRIGGER
+
+    @property
     def extension_name(self) -> str:
+        if self.is_schedule:
+            return str(_("スケジュール"))
         return registry.display_name(self.extension)
 
     @property
     def key_needs_rotation(self) -> bool:
         """鍵を作った人がタスクを管理できない（手元に鍵が残っているおそれがある）。表示のときに今の権限で判定し、
-        鍵を作り直すと消える。自動では止めない（authorization.md §5.5）"""
+        鍵を作り直すと消える。自動では止めない（authorization.md §5.5）。鍵のないスケジュールの入口は偽"""
+        if self.is_schedule:
+            return False
         return self.key_created_by is None or not self.task.can(self.key_created_by, TaskAction.MANAGE)
+
+    def schedule_next(self, moment=None):
+        """今の版のcron式で、`moment`（既定は今）より後の最初の予定時刻。スケジュールでなければ None"""
+        from .cron import CronError, parse  # noqa: PLC0415  循環しないよう使うときに読む
+
+        if not self.is_schedule or self.current_revision is None:
+            return None
+        try:
+            return parse(self.current_revision.schedule).next_after(moment or timezone.now())
+        except CronError:
+            return None
 
     @property
     def version_number(self) -> int:
@@ -543,19 +571,31 @@ class TriggerBinding(models.Model):
     @classmethod
     @transaction.atomic
     def create_with_revision(
-        cls, *, task: TaskDefinition, name: str, actor, change_reason: str = "", content: dict[str, Any]
+        cls,
+        *,
+        task: TaskDefinition,
+        name: str,
+        actor,
+        change_reason: str = "",
+        content: dict[str, Any],
+        extension: str = builtin.WEBHOOK_TRIGGER,
     ) -> tuple["TriggerBinding", str]:
-        """入口と最初の版を作る。（入口、鍵）。鍵はここでだけ返す"""
-        key, key_hash, prefix = cls.new_key()
-        binding = cls.objects.create(
-            task=task,
-            name=name,
-            key_hash=key_hash,
-            key_prefix=prefix,
-            key_rotated=timezone.now(),
-            key_created_by=actor,
-            created_by=actor,
-        )
+        """入口と最初の版を作る。（入口、鍵）。鍵はここでだけ返す（スケジュールの入口は鍵を持たず、空文字）"""
+        if extension == SCHEDULE_TRIGGER:
+            binding = cls.objects.create(task=task, name=name, extension=extension, created_by=actor)
+            key = ""
+        else:
+            key, key_hash, prefix = cls.new_key()
+            binding = cls.objects.create(
+                task=task,
+                name=name,
+                extension=extension,
+                key_hash=key_hash,
+                key_prefix=prefix,
+                key_rotated=timezone.now(),
+                key_created_by=actor,
+                created_by=actor,
+            )
         binding.revise(actor=actor, expected_version=0, change_reason=change_reason, **content)
         return binding, key
 
@@ -581,8 +621,11 @@ class TriggerBinding(models.Model):
             binding=current, number=latest_number + 1, created_by=actor, change_reason=change_reason, **fields
         )
         current.current_revision = revision
-        current.save(update_fields=["current_revision", "updated"])
+        # スケジュールは、保存したら次の予定時刻を今から計算し直す（design.md §4.2）
+        current.next_fire_at = current.schedule_next()
+        current.save(update_fields=["current_revision", "next_fire_at", "updated"])
         self.current_revision = revision
+        self.next_fire_at = current.next_fire_at
         return revision
 
     @transaction.atomic
@@ -598,8 +641,10 @@ class TriggerBinding(models.Model):
         return key
 
 
-# 入口の版に入れる項目。変えると新しい版になる
-TRIGGER_REVISION_FIELDS = ("event_id_path", "inputs", "max_payload_bytes")
+# 入口の版に入れる項目。変えると新しい版になる（Webhook、スケジュール）
+WEBHOOK_REVISION_FIELDS = ("event_id_path", "inputs", "max_payload_bytes")
+SCHEDULE_REVISION_FIELDS = ("schedule", "input_values", "unattended_connectors")
+TRIGGER_REVISION_FIELDS = (*WEBHOOK_REVISION_FIELDS, *SCHEDULE_REVISION_FIELDS)
 
 
 class TriggerBindingRevision(models.Model):
@@ -609,6 +654,9 @@ class TriggerBindingRevision(models.Model):
       `Idempotency-Key` ヘッダーか、推奨の形式の `event_id`（どれもなければ判定しない）
     - `inputs`：項目の取り出し。`[{"name": "vendor", "path": "$.data.vendor_name"}]`。型と必須かどうかは、
       タスクの版の入力の項目の定義で決める。空なら、推奨の形式の `inputs` をそのまま入力の値にする
+    - `schedule`（スケジュール）：cron式（5項目。基盤のタイムゾーンで解釈する。task/cron.py）
+    - `input_values`（スケジュール）：タスクの入力の項目ごとの固定の値（ファイルの項目には渡せない）
+    - `unattended_connectors`（個人のタスクのスケジュール）：本人の個人Connectorを無人で使うか（authorization.md §6）
     """
 
     uid = NanoidField(unique=True)
@@ -619,6 +667,9 @@ class TriggerBindingRevision(models.Model):
     event_id_path = models.CharField(_("イベントIDの場所"), max_length=200, blank=True)
     inputs = models.JSONField(_("項目の取り出し"), default=list)
     max_payload_bytes = models.PositiveIntegerField(_("payloadの大きさの上限"), default=DEFAULT_MAX_PAYLOAD_BYTES)
+    schedule = models.CharField(_("cron式"), max_length=100, blank=True, default="")
+    input_values = models.JSONField(_("入力の値"), default=dict, blank=True)
+    unattended_connectors = models.BooleanField(_("個人Connectorを無人で使う"), default=False)
     change_reason = models.CharField(_("変更理由"), max_length=500, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", verbose_name=_("保存した人")
@@ -641,6 +692,9 @@ class TriggerReceipt(models.Model):
     重複のキー（送り元のイベントIDか `Idempotency-Key`）があれば、入口ごとに一意にする。同じキーと同じ入力の再送には
     既存のRunを返し、同じキーで違う入力は断る。入口の版が変わっても、同じ受信の再送で新しいRunを作らない。
     キーがなければ重複の判定をせず、届くたびに新しいRunを作る。キーは今は消さずに持ち続ける
+
+    スケジュールの入口では、重複のキーは予定時刻（`schedule:` と時刻）。始められなかった予定も、Runを空にして
+    理由（`failure`）を残す（design.md §4.2）
     """
 
     uid = NanoidField(unique=True)
@@ -665,6 +719,12 @@ class TriggerReceipt(models.Model):
         related_name="trigger_receipt",
         verbose_name=_("実行"),
     )
+
+    # スケジュールの予定時刻と、止まっていて飛ばした予定の数（最新の1回だけ動かす）
+    scheduled_for = models.DateTimeField(_("予定時刻"), null=True, blank=True)
+    skipped = models.PositiveIntegerField(_("飛ばした予定の数"), default=0)
+    # Runを始められなかった理由（スケジュール）。空なら始めた
+    failure = models.TextField(_("始められなかった理由"), blank=True, default="")
 
     created = models.DateTimeField(_("受付日時"), auto_now_add=True, db_index=True)
 

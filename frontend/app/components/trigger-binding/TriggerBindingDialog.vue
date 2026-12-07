@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import DDialog from '../common/DDialog.vue'
+import TriggerBindingScheduleForm from './TriggerBindingScheduleForm.vue'
 
 /**
- * 入口（Webhook）の作成（タスクを管理できる人。authorization.md §5.5）。名前だけを決め、イベントIDの場所・項目の
- * 取り出し・上限は、作った後の画面でサンプルのpayloadを試しながら決める。結果の通知はタスクに1つなので、どの入口から
- * 起動したRunの結果も同じ出口へ届くことを示す。作成の応答にだけ鍵が入るので、閉じる前に表示する
+ * 入口の作成（タスクを管理できる人。authorization.md §5.5）。種類（Webhook・スケジュール）を選ぶ。個人のタスクは
+ * スケジュールだけ。Webhookは名前だけを決め、イベントIDの場所・項目の取り出し・上限は、作った後の画面でサンプルの
+ * payloadを試しながら決める。作成の応答にだけ鍵が入るので、閉じる前に表示する。スケジュールは、いつ動かすかと入力の値を
+ * ここで決める。結果の通知はタスクに1つなので、どの入口から起動したRunの結果も同じ出口へ届くことを示す
  */
 const props = defineProps<{ task: TaskDetail }>()
 const emit = defineEmits<{ saved: [value: TriggerBinding] }>()
@@ -14,16 +16,33 @@ const toast = useToast()
 const { t } = useI18n()
 
 const dialog = ref<InstanceType<typeof DDialog> | null>(null)
+const scheduleForm = ref<InstanceType<typeof TriggerBindingScheduleForm> | null>(null)
 const emptyForm = () => ({ name: '' })
 const form = ref(emptyForm())
 const created = ref<TriggerBindingKey | null>(null)
+// 個人のタスクにはWebhookを付けない（authorization.md §5.4）
+const personal = computed(() => props.task.scope === TaskScope.PERSONAL)
+const kind = ref<TriggerExtensionEnum>(TriggerExtension.SCHEDULE)
+const kindItems = computed(() => [
+  { value: TriggerExtension.WEBHOOK, title: 'Webhook' },
+  { value: TriggerExtension.SCHEDULE, title: t('スケジュール') },
+])
+// 作成のフォームを開くたびに作り直す
+const formKey = ref(0)
 
 const onOpen = (open: boolean) => {
   if (open) {
     form.value = emptyForm()
     created.value = null
     errors.value = {}
+    kind.value = personal.value ? TriggerExtension.SCHEDULE : TriggerExtension.WEBHOOK
+    formKey.value += 1
   }
+}
+
+const onScheduleCreated = (value: TriggerBinding) => {
+  emit('saved', value)
+  dialog.value?.closeDialog()
 }
 
 const { onSubmit, loading, errors } = createSubmit({
@@ -35,8 +54,11 @@ const { onSubmit, loading, errors } = createSubmit({
       .triggers()
       .create({
         name: f.name.trim(),
+        extension: TriggerExtension.WEBHOOK,
         eventIdPath: '',
         maxPayloadBytes: DEFAULT_MAX_PAYLOAD_KIB * 1024,
+        schedule: '',
+        unattendedConnectors: false,
       }),
   onSuccess: (result) => {
     created.value = result
@@ -68,10 +90,28 @@ const openSettings = () => {
     </template>
     <template #header>{{ created ? $t('入口を追加しました') : $t('入口を追加') }}</template>
     <template #content>
-      <div v-if="created" class="grid gap-3">
+      <DSelectButton
+        v-if="!created && !personal"
+        v-model="kind"
+        :label="$t('種類')"
+        :items="kindItems"
+        class="mb-4"
+        data-testid="trigger-kind"
+      />
+      <div v-if="!created && kind === TriggerExtension.SCHEDULE" class="grid gap-4">
+        <TriggerBindingScheduleForm ref="scheduleForm" :key="formKey" :task="task" @updated="onScheduleCreated" />
+        <div class="grid gap-1 text-sm">
+          <span class="text-muted">{{ $t('結果の届け先') }}</span>
+          <span v-if="task.destinationInfo">{{ task.destinationInfo.name }}</span>
+          <span v-if="!task.destinationInfo && !task.interactionDestinationInfo" class="text-warning">{{
+            $t('通知先がありません。スケジュールで起動するタスクには、失敗を知らせる通知先か対話の出口が必要です')
+          }}</span>
+        </div>
+      </div>
+      <div v-else-if="created" class="grid gap-3">
         <IntegrationIssuedSecret
           :label="$t('入口の鍵')"
-          :value="created.key"
+          :value="created.key ?? ''"
           :description="
             $t(
               '送り元に Authorization: Bearer で設定してもらいます。鍵はこの画面でしか表示できません。分からなくなったら、鍵を作り直します',
@@ -115,6 +155,19 @@ const openSettings = () => {
       <template v-if="created">
         <DBtn color="neutral" variant="ghost" @click="closeDialog()">{{ $t('閉じる') }}</DBtn>
         <DBtn @click="openSettings">{{ $t('取り出しを設定する') }}</DBtn>
+      </template>
+      <template v-else-if="kind === TriggerExtension.SCHEDULE">
+        <DBtn color="neutral" variant="ghost" :disabled="scheduleForm?.loading" @click="closeDialog()">
+          {{ $t('キャンセル') }}
+        </DBtn>
+        <DBtn
+          :disabled="!scheduleForm?.canPost"
+          :loading="scheduleForm?.loading"
+          data-testid="trigger-schedule-save"
+          @click="scheduleForm?.onSubmit()"
+        >
+          {{ $t('保存') }}
+        </DBtn>
       </template>
       <template v-else>
         <DBtn color="neutral" variant="ghost" :disabled="loading" @click="closeDialog()">

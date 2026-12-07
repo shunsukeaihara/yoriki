@@ -2930,6 +2930,7 @@ paths:
           - 2
           - 3
           - 4
+          - 5
         description: |-
           起動のしかた
 
@@ -2937,6 +2938,7 @@ paths:
           * `2` - Webhook
           * `3` - チャットからの起動
           * `4` - 修正チャット
+          * `5` - スケジュール
       - name: ordering
         required: false
         in: query
@@ -3349,11 +3351,13 @@ paths:
           - 2
           - 3
           - 4
+          - 5
         description: |-
           * `1` - タスクの画面からの手動実行
           * `2` - Webhook
           * `3` - チャットからの起動
           * `4` - 修正チャット
+          * `5` - スケジュール
       - name: ordering
         required: false
         in: query
@@ -4026,6 +4030,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TriggerBinding'
+          description: ''
+  /api/app/v1/tasks/{task}/triggers/schedule_preview/:
+    post:
+      operationId: app_v1_tasks_triggers_schedule_preview_create
+      description: cron式から、これから動く時刻を出す（保存しない。スケジュールの入口の画面で使う）
+      parameters:
+      - in: path
+        name: task
+        schema:
+          type: string
+          pattern: ^[^/]+$
+        required: true
+      tags:
+      - app/task/trigger
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SchedulePreviewRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SchedulePreviewRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SchedulePreviewRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchedulePreview'
           description: ''
   /api/app/v1/tasks/{uid}/:
     get:
@@ -12934,7 +12972,7 @@ components:
           readOnly: true
         event_type:
           allOf:
-          - $ref: '#/components/schemas/NotifyEventEnum'
+          - $ref: '#/components/schemas/NotificationEventTypeEnum'
           readOnly: true
         event_display:
           type: string
@@ -12954,6 +12992,13 @@ components:
         run:
           type: string
           readOnly: true
+          nullable: true
+          description: Runを始められなかった知らせでは空
+        trigger:
+          type: string
+          readOnly: true
+          nullable: true
+          description: スケジュールで始められなかった知らせの入口（ほかの通知では空）
         read:
           type: string
           format: date-time
@@ -12974,6 +13019,7 @@ components:
       - run
       - task
       - task_name
+      - trigger
     NotificationCount:
       type: object
       properties:
@@ -12982,6 +13028,18 @@ components:
           readOnly: true
       required:
       - unread
+    NotificationEventTypeEnum:
+      enum:
+      - run.completed
+      - run.failed
+      - run.cancelled
+      - schedule.failed
+      type: string
+      description: |-
+        * `run.completed` - 完了
+        * `run.failed` - 失敗
+        * `run.cancelled` - 停止
+        * `schedule.failed` - スケジュールで始められなかった
     NotifyContentEnum:
       enum:
       - status
@@ -14886,6 +14944,14 @@ components:
       type: object
       description: 入口の更新
       properties:
+        extension:
+          allOf:
+          - $ref: '#/components/schemas/TriggerExtensionEnum'
+          description: |-
+            種類（Webhookか、スケジュール）。作成のときだけ決め、変えない。個人のタスクはスケジュールだけ
+
+            * `yoriki.trigger.webhook` - Webhook
+            * `yoriki.trigger.schedule` - スケジュール
         name:
           type: string
           minLength: 1
@@ -14909,6 +14975,18 @@ components:
           maximum: 10485760
           minimum: 1024
           description: payloadの大きさの上限（バイト。既定1MiB、最大10MiB）
+        schedule:
+          type: string
+          description: スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する）
+          maxLength: 100
+        input_values:
+          type: object
+          additionalProperties:
+            nullable: true
+          description: スケジュール：タスクの入力の項目ごとの固定の値（ファイルの項目には渡せない）
+        unattended_connectors:
+          type: boolean
+          description: 個人のタスクのスケジュール：本人の個人Connectorを無人で使う（authorization.md §6）
         change_reason:
           type: string
           writeOnly: true
@@ -15503,12 +15581,14 @@ components:
       - 2
       - 3
       - 4
+      - 5
       type: integer
       description: |-
         * `1` - タスクの画面からの手動実行
         * `2` - Webhook
         * `3` - チャットからの起動
         * `4` - 修正チャット
+        * `5` - スケジュール
     RunMessageEvent:
       type: object
       description: 確定したメッセージとTool実行（利用者の発言、エージェントの応答、Toolの結果）
@@ -16420,6 +16500,34 @@ components:
       required:
       - allowed_email_domains
       - client_id
+    SchedulePreview:
+      type: object
+      description: cron式から、これから動く時刻を出す（保存しない。入口の画面で入力しながら確かめる）
+      properties:
+        upcoming:
+          type: array
+          items:
+            type: string
+            format: date-time
+          readOnly: true
+        error:
+          type: string
+          readOnly: true
+          description: 読めない・実行される日がない式の理由（読めたら空）
+      required:
+      - error
+      - upcoming
+    SchedulePreviewRequest:
+      type: object
+      description: cron式から、これから動く時刻を出す（保存しない。入口の画面で入力しながら確かめる）
+      properties:
+        schedule:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 200
+      required:
+      - schedule
     ScriptCall:
       type: object
       description: |-
@@ -18775,6 +18883,12 @@ components:
           readOnly: true
           title: 重複のキー
           maxLength: 220
+        scheduled_for:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: 予定時刻
         created:
           type: string
           format: date-time
@@ -18787,6 +18901,7 @@ components:
       - created
       - dedup_key
       - id
+      - scheduled_for
     TaskSkill:
       type: object
       properties:
@@ -18895,6 +19010,12 @@ components:
           type: boolean
           readOnly: true
           description: 鍵を作った人がタスクを管理できない（手元に鍵が残っているおそれがあるので、鍵の作り直しを確かめる）。鍵を作り直すと消える
+        next_fire_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: 次の予定時刻
         created:
           type: string
           format: date-time
@@ -18907,6 +19028,7 @@ components:
       - key_needs_rotation
       - key_prefix
       - name
+      - next_fire_at
       - suspended
     TextDiff:
       type: object
@@ -19059,9 +19181,14 @@ components:
           type: string
           readOnly: true
         extension:
-          type: string
-          readOnly: true
-          description: 種類（PluginのAdapterのID）。今はWebhookだけ
+          allOf:
+          - $ref: '#/components/schemas/TriggerExtensionEnum'
+          default: yoriki.trigger.webhook
+          description: |-
+            種類（Webhookか、スケジュール）。作成のときだけ決め、変えない。個人のタスクはスケジュールだけ
+
+            * `yoriki.trigger.webhook` - Webhook
+            * `yoriki.trigger.schedule` - スケジュール
         extension_name:
           type: string
           readOnly: true
@@ -19100,10 +19227,37 @@ components:
           minimum: 1024
           default: 1048576
           description: payloadの大きさの上限（バイト。既定1MiB、最大10MiB）
+        schedule:
+          type: string
+          default: ''
+          description: スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する）
+          maxLength: 100
+        input_values:
+          type: object
+          additionalProperties:
+            nullable: true
+          description: スケジュール：タスクの入力の項目ごとの固定の値（ファイルの項目には渡せない）
+        unattended_connectors:
+          type: boolean
+          default: false
+          description: 個人のタスクのスケジュール：本人の個人Connectorを無人で使う（authorization.md §6）
+        next_fire_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: スケジュール：次の予定時刻（停止中・実行される日がなければ空）
+        upcoming:
+          type: array
+          items:
+            type: string
+            format: date-time
+          readOnly: true
+          description: スケジュール：これから動く時刻（5回分）
         url:
           type: string
           readOnly: true
-          description: 送り元に設定するURL（/api/ からのパス）
+          description: 送り元に設定するURL（/api/ からのパス）。スケジュールでは空
         key_prefix:
           type: string
           readOnly: true
@@ -19138,7 +19292,6 @@ components:
       required:
       - created
       - created_by
-      - extension
       - extension_name
       - id
       - key_created_by
@@ -19146,9 +19299,11 @@ components:
       - key_prefix
       - key_rotated
       - name
+      - next_fire_at
       - suspended
       - task
       - task_info
+      - upcoming
       - updated
       - url
     TriggerBindingKey:
@@ -19159,9 +19314,14 @@ components:
           type: string
           readOnly: true
         extension:
-          type: string
-          readOnly: true
-          description: 種類（PluginのAdapterのID）。今はWebhookだけ
+          allOf:
+          - $ref: '#/components/schemas/TriggerExtensionEnum'
+          default: yoriki.trigger.webhook
+          description: |-
+            種類（Webhookか、スケジュール）。作成のときだけ決め、変えない。個人のタスクはスケジュールだけ
+
+            * `yoriki.trigger.webhook` - Webhook
+            * `yoriki.trigger.schedule` - スケジュール
         extension_name:
           type: string
           readOnly: true
@@ -19200,10 +19360,37 @@ components:
           minimum: 1024
           default: 1048576
           description: payloadの大きさの上限（バイト。既定1MiB、最大10MiB）
+        schedule:
+          type: string
+          default: ''
+          description: スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する）
+          maxLength: 100
+        input_values:
+          type: object
+          additionalProperties:
+            nullable: true
+          description: スケジュール：タスクの入力の項目ごとの固定の値（ファイルの項目には渡せない）
+        unattended_connectors:
+          type: boolean
+          default: false
+          description: 個人のタスクのスケジュール：本人の個人Connectorを無人で使う（authorization.md §6）
+        next_fire_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: スケジュール：次の予定時刻（停止中・実行される日がなければ空）
+        upcoming:
+          type: array
+          items:
+            type: string
+            format: date-time
+          readOnly: true
+          description: スケジュール：これから動く時刻（5回分）
         url:
           type: string
           readOnly: true
-          description: 送り元に設定するURL（/api/ からのパス）
+          description: 送り元に設定するURL（/api/ からのパス）。スケジュールでは空
         key_prefix:
           type: string
           readOnly: true
@@ -19238,11 +19425,11 @@ components:
         key:
           type: string
           readOnly: true
-          description: 入口の鍵。いま一度だけ表示する
+          nullable: true
+          description: 入口の鍵。いま一度だけ表示する（鍵のないスケジュールの入口では空）
       required:
       - created
       - created_by
-      - extension
       - extension_name
       - id
       - key
@@ -19251,9 +19438,11 @@ components:
       - key_prefix
       - key_rotated
       - name
+      - next_fire_at
       - suspended
       - task
       - task_info
+      - upcoming
       - updated
       - url
     TriggerBindingList:
@@ -19265,6 +19454,14 @@ components:
         id:
           type: string
           readOnly: true
+        extension:
+          type: string
+          readOnly: true
+          title: 種類
+          maxLength: 200
+        extension_name:
+          type: string
+          readOnly: true
         name:
           type: string
           readOnly: true
@@ -19274,6 +19471,12 @@ components:
           allOf:
           - $ref: '#/components/schemas/TriggerBindingListTask'
           readOnly: true
+        next_fire_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: 次の予定時刻
         key_prefix:
           type: string
           readOnly: true
@@ -19308,12 +19511,15 @@ components:
       required:
       - created
       - created_by
+      - extension
+      - extension_name
       - id
       - key_created_by
       - key_needs_rotation
       - key_prefix
       - key_rotated
       - name
+      - next_fire_at
       - suspended
       - task_info
     TriggerBindingListTask:
@@ -19354,6 +19560,15 @@ components:
         鍵は作成時と作り直したときに一度だけ返す。更新では、編集を始めた時点の `version` を送り、その間に他の人が版を
         作っていたら409になる
       properties:
+        extension:
+          allOf:
+          - $ref: '#/components/schemas/TriggerExtensionEnum'
+          default: yoriki.trigger.webhook
+          description: |-
+            種類（Webhookか、スケジュール）。作成のときだけ決め、変えない。個人のタスクはスケジュールだけ
+
+            * `yoriki.trigger.webhook` - Webhook
+            * `yoriki.trigger.schedule` - スケジュール
         name:
           type: string
           minLength: 1
@@ -19379,6 +19594,20 @@ components:
           minimum: 1024
           default: 1048576
           description: payloadの大きさの上限（バイト。既定1MiB、最大10MiB）
+        schedule:
+          type: string
+          default: ''
+          description: スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する）
+          maxLength: 100
+        input_values:
+          type: object
+          additionalProperties:
+            nullable: true
+          description: スケジュール：タスクの入力の項目ごとの固定の値（ファイルの項目には渡せない）
+        unattended_connectors:
+          type: boolean
+          default: false
+          description: 個人のタスクのスケジュール：本人の個人Connectorを無人で使う（authorization.md §6）
         change_reason:
           type: string
           writeOnly: true
@@ -19414,6 +19643,18 @@ components:
           minimum: 0
           readOnly: true
           title: Payloadの大きさの上限
+        schedule:
+          type: string
+          readOnly: true
+          title: Cron式
+          maxLength: 100
+        input_values:
+          readOnly: true
+          title: 入力の値
+        unattended_connectors:
+          type: boolean
+          readOnly: true
+          title: 個人Connectorを無人で使う
         change_reason:
           type: string
           readOnly: true
@@ -19433,13 +19674,24 @@ components:
       - created_by
       - event_id_path
       - id
+      - input_values
       - inputs
       - max_payload_bytes
       - number
+      - schedule
+      - unattended_connectors
     TriggerBindingUpdateRequest:
       type: object
       description: 入口の更新
       properties:
+        extension:
+          allOf:
+          - $ref: '#/components/schemas/TriggerExtensionEnum'
+          description: |-
+            種類（Webhookか、スケジュール）。作成のときだけ決め、変えない。個人のタスクはスケジュールだけ
+
+            * `yoriki.trigger.webhook` - Webhook
+            * `yoriki.trigger.schedule` - スケジュール
         name:
           type: string
           minLength: 1
@@ -19463,10 +19715,30 @@ components:
           maximum: 10485760
           minimum: 1024
           description: payloadの大きさの上限（バイト。既定1MiB、最大10MiB）
+        schedule:
+          type: string
+          description: スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する）
+          maxLength: 100
+        input_values:
+          type: object
+          additionalProperties:
+            nullable: true
+          description: スケジュール：タスクの入力の項目ごとの固定の値（ファイルの項目には渡せない）
+        unattended_connectors:
+          type: boolean
+          description: 個人のタスクのスケジュール：本人の個人Connectorを無人で使う（authorization.md §6）
         change_reason:
           type: string
           writeOnly: true
           maxLength: 500
+    TriggerExtensionEnum:
+      enum:
+      - yoriki.trigger.webhook
+      - yoriki.trigger.schedule
+      type: string
+      description: |-
+        * `yoriki.trigger.webhook` - Webhook
+        * `yoriki.trigger.schedule` - スケジュール
     TriggerInput:
       type: object
       properties:
@@ -19711,6 +19983,22 @@ components:
           type: string
           readOnly: true
           nullable: true
+        scheduled_for:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: 予定時刻
+        skipped:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          readOnly: true
+          title: 飛ばした予定の数
+        failure:
+          type: string
+          readOnly: true
+          title: 始められなかった理由
         created:
           type: string
           format: date-time
@@ -19721,11 +20009,14 @@ components:
       - content_type
       - created
       - dedup_key
+      - failure
       - id
       - payload_size
       - run
       - run_status
       - run_status_display
+      - scheduled_for
+      - skipped
     TriggerTask:
       type: object
       description: 入口の画面に出すタスク（名前と範囲と入力の項目。項目の取り出しの設定に使う）
@@ -19772,7 +20063,9 @@ components:
       - suspended
     TriggerTaskInput:
       type: object
-      description: 入口の画面に出すタスクの入力の項目（取り出しの設定に要る名前・表示名・型・必須）
+      description: |-
+        入口の画面に出すタスクの入力の項目（取り出しの設定に要る名前・表示名・型・必須と、スケジュールの値の入力に要る
+        説明・選択肢・文字数の上限）
       properties:
         name:
           type: string
@@ -19788,8 +20081,24 @@ components:
           type: boolean
           readOnly: true
           default: false
+        description:
+          type: string
+          readOnly: true
+          default: ''
+        choices:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        max_length:
+          type: integer
+          readOnly: true
+          nullable: true
       required:
+      - choices
+      - description
       - label
+      - max_length
       - name
       - required
       - type

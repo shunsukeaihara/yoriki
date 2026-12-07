@@ -1445,6 +1445,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/app/v1/tasks/{task}/triggers/schedule_preview/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description cron式から、これから動く時刻を出す（保存しない。スケジュールの入口の画面で使う） */
+        post: operations["app_v1_tasks_triggers_schedule_preview_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/app/v1/tasks/{uid}/": {
         parameters: {
             query?: never;
@@ -4916,14 +4933,17 @@ export interface components {
         /** @description 画面の通知（本人の通知欄）。タスクの名前とRunの状態と、通知の書き方に従って決めた通知の文章（なければ空文字）を返す */
         Notification: {
             readonly id: string;
-            readonly event_type: components["schemas"]["NotifyEventEnum"];
+            readonly event_type: components["schemas"]["NotificationEventTypeEnum"];
             readonly event_display: string;
             readonly task: string;
             /** タスクの名前 */
             readonly task_name: string;
             /** 通知の文章 */
             readonly message: string;
-            readonly run: string;
+            /** @description Runを始められなかった知らせでは空 */
+            readonly run: string | null;
+            /** @description スケジュールで始められなかった知らせの入口（ほかの通知では空） */
+            readonly trigger: string | null;
             /**
              * 既読にした日時
              * Format: date-time
@@ -4935,6 +4955,14 @@ export interface components {
         NotificationCount: {
             readonly unread: number;
         };
+        /**
+         * @description * `run.completed` - 完了
+         *     * `run.failed` - 失敗
+         *     * `run.cancelled` - 停止
+         *     * `schedule.failed` - スケジュールで始められなかった
+         * @enum {string}
+         */
+        NotificationEventTypeEnum: "run.completed" | "run.failed" | "run.cancelled" | "schedule.failed";
         /**
          * @description * `status` - 状態だけ
          *     * `result` - 業務結果
@@ -6045,6 +6073,13 @@ export interface components {
         };
         /** @description 入口の更新 */
         PatchedTriggerBindingUpdateRequest: {
+            /**
+             * @description 種類（Webhookか、スケジュール）。作成のときだけ決め、変えない。個人のタスクはスケジュールだけ
+             *
+             *     * `yoriki.trigger.webhook` - Webhook
+             *     * `yoriki.trigger.schedule` - スケジュール
+             */
+            extension?: components["schemas"]["TriggerExtensionEnum"];
             name?: string;
             /** @description 今の版。更新では、編集を始めた時点の値を送る（作成では送らない） */
             version?: number;
@@ -6054,6 +6089,14 @@ export interface components {
             inputs?: components["schemas"]["TriggerInputRequest"][];
             /** @description payloadの大きさの上限（バイト。既定1MiB、最大10MiB） */
             max_payload_bytes?: number;
+            /** @description スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する） */
+            schedule?: string;
+            /** @description スケジュール：タスクの入力の項目ごとの固定の値（ファイルの項目には渡せない） */
+            input_values?: {
+                [key: string]: unknown;
+            };
+            /** @description 個人のタスクのスケジュール：本人の個人Connectorを無人で使う（authorization.md §6） */
+            unattended_connectors?: boolean;
             change_reason?: string;
         };
         PersonalConnectorInfo: {
@@ -6309,9 +6352,10 @@ export interface components {
          *     * `2` - Webhook
          *     * `3` - チャットからの起動
          *     * `4` - 修正チャット
+         *     * `5` - スケジュール
          * @enum {integer}
          */
-        RunLaunchEnum: 1 | 2 | 3 | 4;
+        RunLaunchEnum: 1 | 2 | 3 | 4 | 5;
         /** @description 確定したメッセージとTool実行（利用者の発言、エージェントの応答、Toolの結果） */
         RunMessageEvent: {
             /**
@@ -6666,6 +6710,16 @@ export interface components {
             allowed_email_domains: string[];
             /** 有効 */
             is_active?: boolean;
+        };
+        /** @description cron式から、これから動く時刻を出す（保存しない。入口の画面で入力しながら確かめる） */
+        SchedulePreview: {
+            readonly upcoming: string[];
+            /** @description 読めない・実行される日がない式の理由（読めたら空） */
+            readonly error: string;
+        };
+        /** @description cron式から、これから動く時刻を出す（保存しない。入口の画面で入力しながら確かめる） */
+        SchedulePreviewRequest: {
+            schedule: string;
         };
         /**
          * @description Skillのスクリプトからの呼出し（design.md §4.9.6）。作業の記録で、そのときに実行していたToolの呼出し（`during`）の
@@ -7608,6 +7662,11 @@ export interface components {
             /** 重複のキー */
             readonly dedup_key: string;
             /**
+             * 予定時刻
+             * Format: date-time
+             */
+            readonly scheduled_for: string | null;
+            /**
              * 受付日時
              * Format: date-time
              */
@@ -7653,6 +7712,11 @@ export interface components {
             readonly key_prefix: string;
             /** @description 鍵を作った人がタスクを管理できない（手元に鍵が残っているおそれがあるので、鍵の作り直しを確かめる）。鍵を作り直すと消える */
             readonly key_needs_rotation: boolean;
+            /**
+             * 次の予定時刻
+             * Format: date-time
+             */
+            readonly next_fire_at: string | null;
             /** Format: date-time */
             readonly created: string;
         };
@@ -7732,8 +7796,14 @@ export interface components {
          */
         TriggerBinding: {
             readonly id: string;
-            /** @description 種類（PluginのAdapterのID）。今はWebhookだけ */
-            readonly extension: string;
+            /**
+             * @description 種類（Webhookか、スケジュール）。作成のときだけ決め、変えない。個人のタスクはスケジュールだけ
+             *
+             *     * `yoriki.trigger.webhook` - Webhook
+             *     * `yoriki.trigger.schedule` - スケジュール
+             * @default yoriki.trigger.webhook
+             */
+            extension: components["schemas"]["TriggerExtensionEnum"];
             readonly extension_name: string;
             readonly task: string;
             readonly task_info: components["schemas"]["TriggerTask"];
@@ -7754,7 +7824,28 @@ export interface components {
              * @default 1048576
              */
             max_payload_bytes: number;
-            /** @description 送り元に設定するURL（/api/ からのパス） */
+            /**
+             * @description スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する）
+             * @default
+             */
+            schedule: string;
+            /** @description スケジュール：タスクの入力の項目ごとの固定の値（ファイルの項目には渡せない） */
+            input_values?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description 個人のタスクのスケジュール：本人の個人Connectorを無人で使う（authorization.md §6）
+             * @default false
+             */
+            unattended_connectors: boolean;
+            /**
+             * Format: date-time
+             * @description スケジュール：次の予定時刻（停止中・実行される日がなければ空）
+             */
+            readonly next_fire_at: string | null;
+            /** @description スケジュール：これから動く時刻（5回分） */
+            readonly upcoming: string[];
+            /** @description 送り元に設定するURL（/api/ からのパス）。スケジュールでは空 */
             readonly url: string;
             /** 鍵の先頭 */
             readonly key_prefix: string;
@@ -7775,8 +7866,14 @@ export interface components {
         /** @description 作成・鍵の作り直しの応答。鍵はこのときだけ返す（再表示はできない） */
         TriggerBindingKey: {
             readonly id: string;
-            /** @description 種類（PluginのAdapterのID）。今はWebhookだけ */
-            readonly extension: string;
+            /**
+             * @description 種類（Webhookか、スケジュール）。作成のときだけ決め、変えない。個人のタスクはスケジュールだけ
+             *
+             *     * `yoriki.trigger.webhook` - Webhook
+             *     * `yoriki.trigger.schedule` - スケジュール
+             * @default yoriki.trigger.webhook
+             */
+            extension: components["schemas"]["TriggerExtensionEnum"];
             readonly extension_name: string;
             readonly task: string;
             readonly task_info: components["schemas"]["TriggerTask"];
@@ -7797,7 +7894,28 @@ export interface components {
              * @default 1048576
              */
             max_payload_bytes: number;
-            /** @description 送り元に設定するURL（/api/ からのパス） */
+            /**
+             * @description スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する）
+             * @default
+             */
+            schedule: string;
+            /** @description スケジュール：タスクの入力の項目ごとの固定の値（ファイルの項目には渡せない） */
+            input_values?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description 個人のタスクのスケジュール：本人の個人Connectorを無人で使う（authorization.md §6）
+             * @default false
+             */
+            unattended_connectors: boolean;
+            /**
+             * Format: date-time
+             * @description スケジュール：次の予定時刻（停止中・実行される日がなければ空）
+             */
+            readonly next_fire_at: string | null;
+            /** @description スケジュール：これから動く時刻（5回分） */
+            readonly upcoming: string[];
+            /** @description 送り元に設定するURL（/api/ からのパス）。スケジュールでは空 */
             readonly url: string;
             /** 鍵の先頭 */
             readonly key_prefix: string;
@@ -7814,8 +7932,8 @@ export interface components {
             readonly created: string;
             /** Format: date-time */
             readonly updated: string;
-            /** @description 入口の鍵。いま一度だけ表示する */
-            readonly key: string;
+            /** @description 入口の鍵。いま一度だけ表示する（鍵のないスケジュールの入口では空） */
+            readonly key: string | null;
         };
         /**
          * @description 発行済みの入口の一覧（`task.view_triggerbinding` を持つ人。authorization.md §5.5）。取り出しの設定、受付の履歴、
@@ -7823,9 +7941,17 @@ export interface components {
          */
         TriggerBindingList: {
             readonly id: string;
+            /** 種類 */
+            readonly extension: string;
+            readonly extension_name: string;
             /** 名前 */
             readonly name: string;
             readonly task_info: components["schemas"]["TriggerBindingListTask"];
+            /**
+             * 次の予定時刻
+             * Format: date-time
+             */
+            readonly next_fire_at: string | null;
             /** 鍵の先頭 */
             readonly key_prefix: string;
             /** 停止中 */
@@ -7859,6 +7985,14 @@ export interface components {
          *     作っていたら409になる
          */
         TriggerBindingRequest: {
+            /**
+             * @description 種類（Webhookか、スケジュール）。作成のときだけ決め、変えない。個人のタスクはスケジュールだけ
+             *
+             *     * `yoriki.trigger.webhook` - Webhook
+             *     * `yoriki.trigger.schedule` - スケジュール
+             * @default yoriki.trigger.webhook
+             */
+            extension: components["schemas"]["TriggerExtensionEnum"];
             name: string;
             /** @description 今の版。更新では、編集を始めた時点の値を送る（作成では送らない） */
             version?: number;
@@ -7874,6 +8008,20 @@ export interface components {
              * @default 1048576
              */
             max_payload_bytes: number;
+            /**
+             * @description スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する）
+             * @default
+             */
+            schedule: string;
+            /** @description スケジュール：タスクの入力の項目ごとの固定の値（ファイルの項目には渡せない） */
+            input_values?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description 個人のタスクのスケジュール：本人の個人Connectorを無人で使う（authorization.md §6）
+             * @default false
+             */
+            unattended_connectors: boolean;
             change_reason?: string;
         };
         /** @description 表示専用のModelSerializer。すべての項目を読み取り専用にする */
@@ -7886,6 +8034,12 @@ export interface components {
             readonly inputs: components["schemas"]["TriggerInput"][];
             /** Payloadの大きさの上限 */
             readonly max_payload_bytes: number;
+            /** Cron式 */
+            readonly schedule: string;
+            /** 入力の値 */
+            readonly input_values: unknown;
+            /** 個人Connectorを無人で使う */
+            readonly unattended_connectors: boolean;
             /** 変更理由 */
             readonly change_reason: string;
             readonly created_by: components["schemas"]["MinimumUser"];
@@ -7894,6 +8048,13 @@ export interface components {
         };
         /** @description 入口の更新 */
         TriggerBindingUpdateRequest: {
+            /**
+             * @description 種類（Webhookか、スケジュール）。作成のときだけ決め、変えない。個人のタスクはスケジュールだけ
+             *
+             *     * `yoriki.trigger.webhook` - Webhook
+             *     * `yoriki.trigger.schedule` - スケジュール
+             */
+            extension?: components["schemas"]["TriggerExtensionEnum"];
             name?: string;
             /** @description 今の版。更新では、編集を始めた時点の値を送る（作成では送らない） */
             version?: number;
@@ -7903,8 +8064,22 @@ export interface components {
             inputs?: components["schemas"]["TriggerInputRequest"][];
             /** @description payloadの大きさの上限（バイト。既定1MiB、最大10MiB） */
             max_payload_bytes?: number;
+            /** @description スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する） */
+            schedule?: string;
+            /** @description スケジュール：タスクの入力の項目ごとの固定の値（ファイルの項目には渡せない） */
+            input_values?: {
+                [key: string]: unknown;
+            };
+            /** @description 個人のタスクのスケジュール：本人の個人Connectorを無人で使う（authorization.md §6） */
+            unattended_connectors?: boolean;
             change_reason?: string;
         };
+        /**
+         * @description * `yoriki.trigger.webhook` - Webhook
+         *     * `yoriki.trigger.schedule` - スケジュール
+         * @enum {string}
+         */
+        TriggerExtensionEnum: "yoriki.trigger.webhook" | "yoriki.trigger.schedule";
         TriggerInput: {
             /** @description タスクの入力の項目の名前 */
             name: string;
@@ -8014,6 +8189,15 @@ export interface components {
             readonly run_status: (components["schemas"]["RunStatusEnum"] | components["schemas"]["NullEnum"]) | null;
             readonly run_status_display: string | null;
             /**
+             * 予定時刻
+             * Format: date-time
+             */
+            readonly scheduled_for: string | null;
+            /** 飛ばした予定の数 */
+            readonly skipped: number;
+            /** 始められなかった理由 */
+            readonly failure: string;
+            /**
              * 受付日時
              * Format: date-time
              */
@@ -8032,13 +8216,20 @@ export interface components {
             readonly suspended: boolean;
             readonly inputs: components["schemas"]["TriggerTaskInput"][];
         };
-        /** @description 入口の画面に出すタスクの入力の項目（取り出しの設定に要る名前・表示名・型・必須） */
+        /**
+         * @description 入口の画面に出すタスクの入力の項目（取り出しの設定に要る名前・表示名・型・必須と、スケジュールの値の入力に要る
+         *     説明・選択肢・文字数の上限）
+         */
         TriggerTaskInput: {
             readonly name: string;
             readonly label: string;
             readonly type: components["schemas"]["TaskInputTypeEnum"];
             /** @default false */
             readonly required: boolean;
+            /** @default  */
+            readonly description: string;
+            readonly choices: string[];
+            readonly max_length: number | null;
         };
         /** @description 自分のRunの状態の変更 */
         UserRunStatusEvent: {
@@ -10440,8 +10631,9 @@ export interface operations {
                  *     * `2` - Webhook
                  *     * `3` - チャットからの起動
                  *     * `4` - 修正チャット
+                 *     * `5` - スケジュール
                  */
-                launch?: 1 | 2 | 3 | 4 | null;
+                launch?: 1 | 2 | 3 | 4 | 5 | null;
                 /** @description Which field to use when ordering the results. */
                 ordering?: string;
                 /** @description Number of results to return per page. */
@@ -10710,8 +10902,9 @@ export interface operations {
                  *     * `2` - Webhook
                  *     * `3` - チャットからの起動
                  *     * `4` - 修正チャット
+                 *     * `5` - スケジュール
                  */
-                launch?: 1 | 2 | 3 | 4 | null;
+                launch?: 1 | 2 | 3 | 4 | 5 | null;
                 /** @description Which field to use when ordering the results. */
                 ordering?: string;
                 /** @description Number of results to return per page. */
@@ -11203,6 +11396,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TriggerBinding"];
+                };
+            };
+        };
+    };
+    app_v1_tasks_triggers_schedule_preview_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SchedulePreviewRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["SchedulePreviewRequest"];
+                "multipart/form-data": components["schemas"]["SchedulePreviewRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchedulePreview"];
                 };
             };
         };

@@ -103,6 +103,8 @@ class RunLaunch(models.IntegerChoices):
     CHAT = 3, _("チャットからの起動")
     # タスクの修正チャット（design.md §11.11）。タスクを管理できる人が、会話の中で動かす。出口へは送らない
     FIX = 4, _("修正チャット")
+    # スケジュールの入口（design.md §4.2）
+    SCHEDULE = 5, _("スケジュール")
 
 
 class RunKind(models.IntegerChoices):

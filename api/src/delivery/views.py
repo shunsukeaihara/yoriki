@@ -18,7 +18,7 @@ from plugin import builtin, registry
 from plugin.errors import PluginError, PluginTemporaryError, PluginUnavailable
 from plugin.spec import ExtensionType
 from run.models import Run
-from task.models import SCOPE_PERMISSIONS
+from task.models import SCOPE_PERMISSIONS, TaskDefinition
 from task.views import TaskMixin
 from user.models import Department
 from user.serializers import MinimumDepartmentSerializer
@@ -381,20 +381,24 @@ class FileAPIView(APIView):
 def visible_notifications(user):
     """本人の通知のうち、今もそのRunの結果を見られるもの（Runを実行したときのタスクの範囲と部門で判定する。
     チャットから起動した人は、自分が起動したRunの結果を見られる。authorization.md §7.1）。送った後に権限を失ったら
-    見せない"""
-    return Notification.objects.filter(user=user, run__in=Run.objects.results_visible_to(user).values("pk"))
+    見せない。Runのない通知（スケジュールで始められなかった。design.md §4.2）は、今もタスクを管理できる人だけに見せる"""
+    return Notification.objects.filter(
+        Q(run__in=Run.objects.results_visible_to(user).values("pk"))
+        | Q(run__isnull=True, task__in=TaskDefinition.objects.manageable_by(user).values("pk")),
+        user=user,
+    )
 
 
 @extend_schema(description="本人の画面の通知（通知欄）の一覧と既読", tags=["app/notification"])
 class AppNotificationViewSet(mixins.ListModelMixin, GenericViewSet):
     permission_classes = [AppUser]
     lookup_field = "uid"
-    queryset = Notification.objects.select_related("task", "run")
+    queryset = Notification.objects.select_related("task", "run", "receipt__binding")
     serializer_class = NotificationSerializer
     ordering = ("-created", "-pk")
 
     def get_queryset(self):
-        qs = visible_notifications(self.request.user).select_related("task", "run")
+        qs = visible_notifications(self.request.user).select_related("task", "run", "receipt__binding")
         if self.request.query_params.get("unread") in ("1", "true"):
             qs = qs.filter(read__isnull=True)
         return qs

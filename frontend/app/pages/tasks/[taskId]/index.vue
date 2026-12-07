@@ -3,7 +3,8 @@
  * タスクの詳細（design.md §11.9）。中身の編集（保存のたびに版ができる）、手動実行、実行の履歴、版の履歴、停止・再開・
  * 削除、修正チャット（design.md §11.11）。タスクの定義は管理できる人だけが見られ（authorization.md §5.3）、見られる人は
  * すべての操作ができる。
- * 入口（Webhook）はここで作る（authorization.md §5.5）。通知先の登録は連携の管理者が管理画面で行い、ここでは選ぶだけ
+ * 入口（Webhook・スケジュール）はここで作る（authorization.md §5.5）。個人のタスクの入口はスケジュールだけ。通知先の
+ * 登録は連携の管理者が管理画面で行い、ここでは選ぶだけ
  */
 import { AxiosError } from 'axios'
 import TaskForm from '~/components/task/TaskForm.vue'
@@ -21,12 +22,10 @@ if (error.value) throw createError(error.value) // 404 / 403 はエラー画面�
 // システムのタスクは管理画面の一覧から開く
 const listPath = computed(() => (task.value?.scope === TaskScope.SYSTEM ? '/manage/system_tasks' : '/tasks'))
 
-// 個人のタスクにはWebhookの入口を付けない（authorization.md §5.4）
+// 個人のタスクの入口はスケジュールだけ（authorization.md §5.4。入口の追加の画面で選ぶ）
 const tabs = computed(() => [
   { label: t('設定'), value: 'settings', slot: 'settings' as const },
-  ...(task.value?.scope === TaskScope.PERSONAL
-    ? []
-    : [{ label: t('入口'), value: 'triggers', slot: 'triggers' as const }]),
+  { label: t('入口'), value: 'triggers', slot: 'triggers' as const },
   { label: t('実行の履歴'), value: 'runs', slot: 'runs' as const },
   { label: t('版の履歴'), value: 'revisions', slot: 'revisions' as const },
 ])
@@ -112,7 +111,7 @@ const onSuspend = async () => {
     const ok = await confirm({
       title: t('タスクを停止しますか？'),
       description: t(
-        '新しい実行を受け付けず、順番待ち・実行中のRunも次の区切りで止めます。Webhookの入口からの要求も断ります',
+        '新しい実行を受け付けず、順番待ち・実行中のRunも次の区切りで止めます。Webhookの入口からの要求も断り、スケジュールでも動きません',
       ),
       confirmLabel: t('停止'),
       color: 'error',
@@ -163,7 +162,7 @@ const onChatLaunch = async (value: boolean) => {
 const onDelete = async () => {
   const ok = await confirm({
     title: t('タスクを削除しますか？'),
-    description: t('順番待ち・実行中のRunも次の区切りで止まり、Webhookの入口も使えなくなります'),
+    description: t('順番待ち・実行中のRunも次の区切りで止まり、入口（Webhook・スケジュール）も使えなくなります'),
     confirmLabel: t('削除'),
     color: 'error',
   })
@@ -247,7 +246,7 @@ const onDelete = async () => {
           color="error"
           variant="subtle"
           icon="i-lucide-octagon-pause"
-          :title="$t('停止中です。手動実行もWebhookの入口からの要求も受け付けません')"
+          :title="$t('停止中です。手動実行も入口（Webhook・スケジュール）からの起動も受け付けません')"
         />
         <UAlert
           v-if="task.problems.length"

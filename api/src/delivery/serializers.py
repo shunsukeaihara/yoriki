@@ -28,6 +28,7 @@ from .models import (
     DestinationScope,
     FileFetch,
     Notification,
+    NotificationEvent,
     NotifyEvent,
 )
 from .network import BlockedAddress, resolve
@@ -438,14 +439,33 @@ class NotificationSerializer(ReadOnlyModelSerializer):
     """画面の通知（本人の通知欄）。タスクの名前とRunの状態と、通知の書き方に従って決めた通知の文章（なければ空文字）を返す"""
 
     id = serializers.CharField(source="uid", read_only=True)
-    event_type = serializers.ChoiceField(choices=NotifyEvent.choices, read_only=True)
+    event_type = serializers.ChoiceField(choices=NotificationEvent.choices, read_only=True)
     event_display = serializers.CharField(source="get_event_type_display", read_only=True)
     task = serializers.CharField(source="task.uid", read_only=True)
-    run = serializers.CharField(source="run.uid", read_only=True)
+    run = serializers.CharField(
+        source="run.uid", read_only=True, allow_null=True, help_text=_("Runを始められなかった知らせでは空")
+    )
+    trigger = serializers.CharField(
+        source="receipt.binding.uid",
+        read_only=True,
+        allow_null=True,
+        help_text=_("スケジュールで始められなかった知らせの入口（ほかの通知では空）"),
+    )
 
     class Meta:
         model = Notification
-        fields = ["id", "event_type", "event_display", "task", "task_name", "message", "run", "read", "created"]
+        fields = [
+            "id",
+            "event_type",
+            "event_display",
+            "task",
+            "task_name",
+            "message",
+            "run",
+            "trigger",
+            "read",
+            "created",
+        ]
 
 
 class NotificationCountSerializer(serializers.Serializer):

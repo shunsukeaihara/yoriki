@@ -217,6 +217,7 @@ export type UserStreamEvent = Api<'UserStreamEvent'>
 // 画面の通知（通知欄）
 // ブラウザの Notification と名前が重なるので App を付ける
 export type AppNotification = Api<'Notification'>
+export type NotificationEventTypeEnum = Schemas['NotificationEventTypeEnum']
 export type NotificationCount = Api<'NotificationCount'>
 export type NotifyEventEnum = Schemas['NotifyEventEnum']
 // 配信のイベント（結果の通知に加えて、対話の出口への質問と回答の受付。design.md §4.7）
@@ -305,6 +306,10 @@ export type TriggerPreview = Api<'TriggerPreview'>
 export type TriggerPreviewOutcomeEnum = Schemas['TriggerPreviewOutcomeEnum']
 export type TriggerPreviewRequest = Api<'TriggerPreviewRequest'>
 export type TriggerBindingListParams = ListParams & { search?: string; suspended?: boolean }
+export type TriggerTaskInput = Api<'TriggerTaskInput'>
+export type TriggerExtensionEnum = Schemas['TriggerExtensionEnum']
+// スケジュールの入口のcron式から、これから動く時刻を出す（保存しない）
+export type SchedulePreview = Api<'SchedulePreview'>
 // 監査ログ（見るだけ。auditlog.view_logentry を持つ人。design.md §8）
 export type AuditLog = Api<'AuditLog'>
 export type AuditLogChange = Api<'AuditLogChange'>

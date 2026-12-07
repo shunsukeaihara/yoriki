@@ -43,6 +43,8 @@ const RAW_VALUE_KEYS = new Set([
   'platform_digests',
   // 配信で出口へ送った内容（送ったそのままを見せる）
   'payload',
+  // スケジュールの入口の入力の値と、その誤り（キーはタスクの入力の項目の名前）
+  'input_values',
 ])
 
 const convertKeys = (value: unknown, fn: KeyConverter): unknown => {

@@ -9,7 +9,7 @@ import json
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from auditlog.context import set_actor
@@ -88,6 +88,10 @@ WEBHOOK_NOTE = (
 )
 
 
+# スケジュールで起動したRunの最初の発言に添える（design.md §4.2）。予定時刻は基盤のタイムゾーンで示す
+SCHEDULE_NOTE = "[This run was started by a schedule. Scheduled time: {scheduled}.]"
+
+
 class InvalidInputs(CannotRun):
     def __init__(self, errors: dict[str, str]):
         super().__init__(_("入力に誤りがあります"))
@@ -106,6 +110,8 @@ def start_task_run(
     client_request_id: str = "",
     source: Run | None = None,
     extensions: Sequence[str] = (),
+    scheduled_for: datetime | None = None,
+    personal_connectors: bool = True,
 ) -> Run:
     """タスクの今の版でRunを始める。始められなければ CannotRun（入力の誤りは InvalidInputs）。
     `expected_version` を渡すと、今の版がそれと違えば VersionConflict（画面で確かめた版と違う定義で動かさない）。
@@ -125,7 +131,11 @@ def start_task_run(
     再送で二重に動かさない。タスクの行のロックの中で確かめる）。`source` は修正チャットの元の実行（実行記録から
     始める・もう一度動かす。呼び出し側が、ログを見られるこのタスクのRunかを確かめる）で、型がファイルの項目の値に
     元の実行でのパスを送ると、その添付と同じ中身を参照して渡す。項目でないファイル（入口の本文等）も引き継ぐ。元の
-    実行が機密なら、修正チャットも機密にする（design.md §11.11）"""
+    実行が機密なら、修正チャットも機密にする（design.md §11.11）。
+
+    スケジュール（`RunLaunch.SCHEDULE`）では `scheduled_for` に予定時刻を渡し、最初の発言に添える。`personal_connectors`
+    が偽なら、個人のタスクでも本人の個人Connectorを使わせない（無人で使う設定がない。定義で選んでいれば CannotRun。
+    authorization.md §6）"""
     # 保存先への書き込みは、タスクの行をロックする前に行う（保存先が遅くても、同じタスクの受付や更新を待たせない）
     sent = inputs.values() if isinstance(inputs, dict) else ()
     written = store_files([*files, *(v for v in sent if isinstance(v, InputFile))])
@@ -173,7 +183,17 @@ def start_task_run(
                     sensitive=fix_chat.handles_sensitive_data,
                     source=source,
                 )
-            run = _start(task, revision, cleaned, actor=actor, launch=launch, files=files, extensions=extensions)
+            run = _start(
+                task,
+                revision,
+                cleaned,
+                actor=actor,
+                launch=launch,
+                files=files,
+                extensions=extensions,
+                scheduled_for=scheduled_for,
+                personal_connectors=personal_connectors,
+            )
             if conversation is not None:
                 _add_launch_card(conversation, run, actor=actor, client_request_id=client_request_id)
             return run
@@ -192,6 +212,8 @@ def _check_launch(task: TaskDefinition, actor, launch: RunLaunch) -> None:
         raise CannotRun(_("このタスクを管理する権限がないか、タスクに版がありません"))
     # 入口からの起動は、タスクに固定したものの範囲で動く（authorization.md §6。個人のタスクはスケジュールだけ）
     if launch == RunLaunch.WEBHOOK and (not task.in_service() or task.scope == TaskScope.PERSONAL):
+        raise CannotRun(_("タスクが停止中か、削除されています"))
+    if launch == RunLaunch.SCHEDULE and not task.in_service():
         raise CannotRun(_("タスクが停止中か、削除されています"))
     if reason := checks.task_problem(task, allow_suspended=launch == RunLaunch.FIX):
         raise CannotRun(reason)
@@ -223,6 +245,7 @@ def plan_run(
     deliver: bool = True,
     launcher=None,
     sensitive: bool = False,
+    personal: bool = True,
 ) -> RunPlan:
     """タスクの今の版でRunを始められるかを確かめ、Runに固定するものを決める。始められなければ CannotRun。
 
@@ -231,7 +254,8 @@ def plan_run(
     なら通知先を固定せず、使えるかも確かめない（出口へ送らない）。タスク単位の上限（design.md §9.3）も本番の実行だけで
     確かめる。Connectorは停止中のタスクでも使えるとする。
     `launcher` はチャットから起動した人で、一覧はその人の権限との共通部分にする（authorization.md §6）。`sensitive` は
-    タスクの版のほかに機密として扱う理由があるとき（機密の修正チャット。design.md §11.11）"""
+    タスクの版のほかに機密として扱う理由があるとき（機密の修正チャット。design.md §11.11）。`personal` が偽なら
+    本人の個人Connectorを使わせない（無人で使う設定のないスケジュール。authorization.md §6）"""
     profile = revision.model_profile
     version = profile.current_version
     if version is None or not profile.is_active or profile.deleted:
@@ -261,10 +285,20 @@ def plan_run(
     instructed = []
     for uid in revision.connectors:
         connector = connectors.get(uid)
+        if connector is not None and connector.is_personal and not personal and task.scope == TaskScope.PERSONAL:
+            raise CannotRun(
+                _(
+                    "個人のConnector「%(name)s」を使うには、スケジュールの入口で「個人Connectorを無人で使う」を"
+                    "有効にしてください"
+                )
+                % {"name": connector.name}
+            )
         # 修正チャット（出口へ送らないRun）は、停止中のタスクでも動かす
         if connector is not None and checks.needs_reconnect(task, connector):
             raise CannotRun(checks.reconnect_message(connector))
-        if connector is None or not checks.connector_permitted(task, connector, allow_suspended=not deliver):
+        if connector is None or not checks.connector_permitted(
+            task, connector, allow_suspended=not deliver, personal=personal
+        ):
             name = connector.name if connector else uid
             raise CannotRun(_("Connector「%(name)s」を使えません。タスクの定義を確かめてください。") % {"name": name})
         assert connector.current_version is not None  # connector_permitted() が確かめた
@@ -275,7 +309,12 @@ def plan_run(
         instructed.append({"connector": connector.uid, "name": connector.name, "version": connector.current_version.pk})
     # Runが使えるのはタスクの範囲でアクセスできるものすべて。定義で指示したものは先に並べる（authorization.md §5.4）
     skill_catalog, connector_catalog = build_task_catalogs(
-        task, version, sensitive=sensitive, explicit=[*instructed, *declared_connectors(entries)], launcher=launcher
+        task,
+        version,
+        sensitive=sensitive,
+        explicit=[*instructed, *declared_connectors(entries)],
+        launcher=launcher,
+        personal=personal,
     )
     if output_schema and not version.supports_tools:
         # 業務結果は submit_result で確定するので、モデル設定の今の版がToolを使えなければ受け付けない
@@ -340,12 +379,19 @@ def _start(
     sensitive: bool = False,
     source: Run | None = None,
     extensions: Sequence[str] = (),
+    scheduled_for: datetime | None = None,
+    personal_connectors: bool = True,
 ) -> Run:
     """Runを作る。`conversation` は修正チャット（なければRunごとの会話を作る）。`client_request_id` は修正チャットの
     最初の依頼の `client_message_id`。`sensitive` は機密の修正チャット、`source` は修正チャットの元の実行"""
     fixing = launch == RunLaunch.FIX
     plan = plan_run(
-        task, revision, deliver=not fixing, launcher=actor if launch == RunLaunch.CHAT else None, sensitive=sensitive
+        task,
+        revision,
+        deliver=not fixing,
+        launcher=actor if launch == RunLaunch.CHAT else None,
+        sensitive=sensitive,
+        personal=personal_connectors,
     )
     sensitive = revision.handles_sensitive_data or sensitive
     # Webhookで起動した実行は、修正チャットで動かし直しても、payloadのファイルをデータとして読ませる
@@ -403,6 +449,9 @@ def _start(
             "notification_instructions": plan.notification,
             "webhook": webhook,
             "source_run": source.uid if source else "",
+            # 本人の個人Connectorを使えるか（無人で使う設定のないスケジュールのRunは偽。harness/tasks.py）
+            "personal_connectors": personal_connectors,
+            "scheduled_for": scheduled_for.isoformat() if scheduled_for else None,
         },
     }
     run = Run.objects.create(
@@ -443,6 +492,7 @@ def _start(
                 notification=plan.notification,
                 webhook=webhook,
                 channel=plan.interaction_revision is not None,
+                scheduled_for=scheduled_for,
             ),
             skills=plan.entries,
             connectors=plan.connectors,
@@ -636,6 +686,7 @@ def _first_message(
     notification: str = "",
     webhook: bool = False,
     channel: bool = False,
+    scheduled_for: datetime | None = None,
 ) -> str:
     """モデルに渡す最初の発言。テンプレートを埋めた依頼文に、入力の値と、通知の書き方と、答える人がいないこと
     （修正チャットでは、答える人がいること）を添える"""
@@ -647,6 +698,9 @@ def _first_message(
         parts.append(NOTIFICATION_NOTE.format(instructions=notification))
     if webhook:
         parts.append(WEBHOOK_NOTE)
+    if scheduled_for is not None:
+        local = timezone.localtime(scheduled_for)
+        parts.append(SCHEDULE_NOTE.format(scheduled=local.strftime("%Y-%m-%d %H:%M %Z (%a)")))
     if launch == RunLaunch.FIX:
         parts.append(FIX_NOTE)
     else:

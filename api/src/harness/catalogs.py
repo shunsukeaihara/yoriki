@@ -46,9 +46,10 @@ def build_catalogs(
     return catalog, connector_catalog
 
 
-def _task_scope(task, launcher):
-    """タスクのRunがアクセスできる（Skill、Connector）。`launcher` はチャットから起動した人で、共通部分を取る"""
-    skills, connectors = checks.allowed_skills(task), checks.allowed_connectors(task)
+def _task_scope(task, launcher, personal: bool = True):
+    """タスクのRunがアクセスできる（Skill、Connector）。`launcher` はチャットから起動した人で、共通部分を取る。
+    `personal` が偽なら本人の個人Connectorを含めない（無人で使う設定のないスケジュールのRun）"""
+    skills, connectors = checks.allowed_skills(task), checks.allowed_connectors(task, personal=personal)
     if launcher is not None:
         skills = skills.filter(pk__in=Skill.objects.usable_by(launcher).values("pk"))
         connectors = connectors.filter(pk__in=Connector.objects.usable_by(launcher, personal=True).values("pk"))
@@ -56,7 +57,13 @@ def _task_scope(task, launcher):
 
 
 def build_task_catalogs(
-    task, model_version, *, sensitive: bool, explicit: list[dict[str, Any]], launcher=None
+    task,
+    model_version,
+    *,
+    sensitive: bool,
+    explicit: list[dict[str, Any]],
+    launcher=None,
+    personal: bool = True,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """タスクのRunの（Skillの一覧、Connectorの一覧）：タスクの範囲でアクセスできるもの（authorization.md §5.4）。
     機密のものは機密のRunだけ。`explicit` は定義で使うよう指示したものとSkillが宣言したもの。`launcher` はチャットから
@@ -64,7 +71,7 @@ def build_task_catalogs(
     authorization.md §6）"""
     if not model_version.supports_tools:
         return None, None
-    skills, allowed_connectors = _task_scope(task, launcher)
+    skills, allowed_connectors = _task_scope(task, launcher, personal)
     catalog = catalog_of(skills, model_version, sensitive=sensitive)
     connectors = [
         c
@@ -108,6 +115,7 @@ def rebuild_catalogs(
             sensitive=run.handles_sensitive_data,
             explicit=explicit,
             launcher=tasks.launcher(run),
+            personal=tasks.uses_personal_connectors(run),
         )
     return build_catalogs(
         run.owner,
@@ -126,7 +134,7 @@ def _run_scope(run: Run):
         task = tasks.load_task(run)
         if task is None:
             return Skill.objects.none(), Connector.objects.none()
-        return _task_scope(task, tasks.launcher(run))
+        return _task_scope(task, tasks.launcher(run), tasks.uses_personal_connectors(run))
     return Skill.objects.usable_by(run.owner), Connector.objects.usable_by(
         run.owner, personal=uses_personal_connectors(run)
     )

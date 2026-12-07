@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
 
-// 発行済みの入口（Webhook）を見渡す（見るだけ。所属は問わない。入口はタスクの画面で作る。authorization.md §5.5）
+// 発行済みの入口（Webhook・スケジュール）を見渡す（見るだけ。所属は問わない。入口はタスクの画面で作る。個人のタスクの
+// スケジュールは出ない。authorization.md §5.5）
 definePageMeta({ permission: ManagePagePermissions.TRIGGER_BINDING })
 
 const api = useAPI()
@@ -20,6 +21,7 @@ const userName = (user: MinimumUser | null) => (user ? user.displayName || user.
 
 const columns: TableColumn<TriggerBindingListItem>[] = [
   { accessorKey: 'name', header: t('名前') },
+  { accessorKey: 'extensionName', header: t('種類') },
   { accessorKey: 'taskInfo', header: t('起動するタスク') },
   { accessorKey: 'keyPrefix', header: t('鍵') },
   { accessorKey: 'suspended', header: t('状態') },
@@ -59,7 +61,8 @@ const columns: TableColumn<TriggerBindingListItem>[] = [
           </div>
         </template>
         <template #keyPrefix-cell="{ row }">
-          <code class="text-xs text-muted">{{ row.original.keyPrefix }}…</code>
+          <span v-if="!row.original.keyPrefix" class="text-muted">—</span>
+          <code v-else class="text-xs text-muted">{{ row.original.keyPrefix }}…</code>
           <UBadge v-if="row.original.keyNeedsRotation" color="warning" variant="subtle" size="sm" class="ml-2">
             {{ $t('鍵の確認') }}
           </UBadge>

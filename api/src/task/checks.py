@@ -69,12 +69,13 @@ def skill_allowed(task: TaskLike, skill: Skill) -> bool:
     return True
 
 
-def connector_allowed(task: TaskLike, connector: Connector) -> bool:
-    """このタスクの範囲の中にあるConnectorで、今も有効か"""
+def connector_allowed(task: TaskLike, connector: Connector, *, personal: bool = True) -> bool:
+    """このタスクの範囲の中にあるConnectorで、今も有効か。`personal` が偽なら、個人のタスクでも本人の個人Connectorを
+    含めない（無人で使う設定のないスケジュールのRun。authorization.md §6）"""
     if not connector.in_service():
         return False
     if task.scope == TaskScope.PERSONAL:  # 本人が使えるもの。本人の個人のConnectorも含む（design.md §4.9.7）
-        return task.owner is not None and connector.can(task.owner, ConnectorAction.USE, personal=True)
+        return task.owner is not None and connector.can(task.owner, ConnectorAction.USE, personal=personal)
     if connector.scope not in SCOPE_CONNECTORS.get(task.scope, ()):
         return False
     if connector.scope == ConnectorScope.DEPARTMENT and (connector.department is None or connector.department.deleted):
@@ -117,12 +118,12 @@ def allowed_skills(task: TaskLike) -> QuerySet[Skill]:
     return Skill.objects.filter(condition, deleted=False, suspended=False, current_version__isnull=False)
 
 
-def allowed_connectors(task: TaskLike) -> QuerySet[Connector]:
+def allowed_connectors(task: TaskLike, *, personal: bool = True) -> QuerySet[Connector]:
     """範囲の中にあるConnector（`connector_allowed()` と同じ規則のSQL）。編集画面の候補とRunの一覧に使う"""
     if task.scope == TaskScope.PERSONAL:
         if task.owner is None:
             return Connector.objects.none()
-        return Connector.objects.usable_by(task.owner, personal=True)
+        return Connector.objects.usable_by(task.owner, personal=personal)
     scopes = SCOPE_CONNECTORS.get(task.scope, ())
     condition = Q(scope__in=[s for s in scopes if s != ConnectorScope.DEPARTMENT])
     if ConnectorScope.DEPARTMENT in scopes:
@@ -353,10 +354,12 @@ def skill_problem(task, skill: Skill | None, version: Any, *, sensitive: bool) -
     return ""
 
 
-def connector_permitted(task, connector: Connector, *, allow_suspended: bool = False) -> bool:
+def connector_permitted(task, connector: Connector, *, allow_suspended: bool = False, personal: bool = True) -> bool:
     """タスクのRunがこのConnectorを今使えるか：今も有効で、タスクの範囲の中にある。修正チャットのRunは停止中かを
-    見ない（`allow_suspended`。task_problem() と同じ）"""
-    return task_problem(task, allow_suspended=allow_suspended) == "" and connector_allowed(task, connector)
+    見ない（`allow_suspended`。task_problem() と同じ）。`personal` は connector_allowed() と同じ"""
+    return task_problem(task, allow_suspended=allow_suspended) == "" and connector_allowed(
+        task, connector, personal=personal
+    )
 
 
 # --- チャットから起動したRun（authorization.md §6） ---

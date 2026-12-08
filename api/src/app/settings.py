@@ -337,6 +337,8 @@ YORIKI_SANDBOX_RUNTIME = os.getenv("YORIKI_SANDBOX_RUNTIME", "runsc")
 YORIKI_PYTHON_PACKAGE_INDEX_URL = os.getenv("YORIKI_PYTHON_PACKAGE_INDEX_URL", "https://pypi.org/simple")
 # 手元でビルドしたSandboxイメージ（`yoriki-sandbox-docs:dev`）に差し替える。開発時（DEBUG）だけ使い、本番では無視する
 YORIKI_SANDBOX_IMAGE_OVERRIDE = os.getenv("YORIKI_SANDBOX_IMAGE_OVERRIDE", "") if DEBUG else ""
+# 個人Connectorの連携先（Google）を偽のものにする（devtools/fake_oauth.py。E2E）。開発時（DEBUG）だけ使う
+YORIKI_DEV_FAKE_OAUTH = _env_bool("YORIKI_DEV_FAKE_OAUTH") if DEBUG else False
 
 # --- ファイルの保存先（artifact/storage.py、design.md §7.8） ---
 # 添付・成果物・Workspaceのsnapshotを置く。`local`（サーバーのディスク）か `s3`。Workerを別のサーバーに置くときは

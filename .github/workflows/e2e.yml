@@ -58,6 +58,7 @@ jobs:
           YORIKI_STORAGE_ACCEL_REDIRECT=/_protected/
           YORIKI_SANDBOX_INSECURE_REGISTRIES=registry:5000
           YORIKI_SANDBOX_IMAGE_OVERRIDE=yoriki-sandbox-docs:ci
+          YORIKI_DEV_FAKE_OAUTH=true
           ENV
           printf 'POSTGRES_DB=yoriki\nPOSTGRES_USER=yoriki\nPOSTGRES_PASSWORD=yoriki\n' > ci/postgres.env
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \

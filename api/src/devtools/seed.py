@@ -16,7 +16,16 @@ from django.db import connection, models, transaction
 from psycopg import sql
 
 from connector.models import VERSION_FIELDS as CONNECTOR_FIELDS
-from connector.models import Connector, ConnectorScope, DatabaseConnection, TLSMode
+from connector.models import (
+    Connector,
+    ConnectorScope,
+    DatabaseConnection,
+    OAuthApp,
+    OAuthService,
+    TLSMode,
+    UserOAuthToken,
+)
+from connector.oauth import DEFAULT_DESCRIPTIONS, DEFAULT_NAMES, personal_version
 from llm.models import VERSION_FIELDS as MODEL_FIELDS
 from llm.models import LLMConnection, ModelProfile, ModelProfileVersion, ProviderKind
 from plugin import builtin
@@ -189,6 +198,13 @@ TABLES = [
 ]
 
 
+# 偽の連携先（Google。devtools/fake_oauth.py）。YORIKI_DEV_FAKE_OAUTH=true のときだけ登録する
+OAUTH_CLIENT_ID = "seed-dev-fake-google"
+OAUTH_CLIENT_SECRET = "seed-dev-fake-secret"
+OAUTH_DOMAIN = "example.co.jp"
+OAUTH_USER = "check-member"
+
+
 class SeedError(Exception):
     """同じ名前で、seed_dev が作ったものでないデータがある"""
 
@@ -199,6 +215,7 @@ class Seeder:
     llm_url: str = DEFAULT_LLM_URL
     sandbox_image: str = ""
     database: bool = True
+    fake_oauth: bool = False
     db_role: str = DB_ROLE
     lines: list[str] = field(default_factory=list)
 
@@ -225,6 +242,10 @@ class Seeder:
             self._connector(actor)
         self._task(users[TASK_OWNER], profiles[TASK_MODEL])
         self._skill(department, actor)
+        if self.fake_oauth:
+            self._oauth_app(actor, users[OAUTH_USER])
+        else:
+            self._log("個人Connectorの連携先", "飛ばしました（YORIKI_DEV_FAKE_OAUTH=true で偽のGoogleを登録します）")
         return self.lines
 
     def _log(self, kind: str, message: str) -> None:
@@ -434,6 +455,42 @@ class Seeder:
             task.set_suspended(False, actor=owner)
             state += "。再開しました"
         self._log("タスク", f"{TASK}（{owner.username} の個人のタスク。{state}）")
+
+    def _oauth_app(self, actor: User, member: User) -> None:
+        """偽の連携先（Google）。確認用の社員の接続は切り、個人Connectorの名前と説明を戻す（E2Eは未接続から始める）"""
+        app = OAuthApp.objects.filter(service=OAuthService.GOOGLE, deleted=False).first()
+        if app is not None and (app.created_by_id != actor.pk or app.client_id != OAUTH_CLIENT_ID):
+            raise SeedError("個人Connectorの連携先（Google）は seed_dev が作ったものではありません")
+        values = {
+            "client_secret": OAUTH_CLIENT_SECRET,
+            "hosted_domain": OAUTH_DOMAIN,
+            "allowed_email_domains": [OAUTH_DOMAIN],
+            "is_active": True,
+        }
+        if app is None:
+            OAuthApp.objects.create(service=OAuthService.GOOGLE, client_id=OAUTH_CLIENT_ID, created_by=actor, **values)
+            state = "作成"
+        else:
+            for key, value in values.items():
+                setattr(app, key, value)
+            app.save()
+            state = "そのまま"
+        disconnected, _ = UserOAuthToken.objects.filter(user=member, service=OAuthService.GOOGLE).delete()
+        connector = Connector.objects.filter(
+            scope=ConnectorScope.PERSONAL, owner=member, service=OAuthService.GOOGLE, deleted=False
+        ).first()
+        if connector is not None:
+            connector.revise(
+                actor=member,
+                expected_version=connector.version_number,
+                **personal_version(description=DEFAULT_DESCRIPTIONS[OAuthService.GOOGLE]),
+            )
+            if connector.name != DEFAULT_NAMES[OAuthService.GOOGLE]:
+                connector.name = DEFAULT_NAMES[OAuthService.GOOGLE]
+                connector.save(update_fields=["name", "updated"])
+        if disconnected:
+            state += f"。{member.username} の接続を切りました"
+        self._log("個人Connectorの連携先", f"偽のGoogle（{state}）")
 
     def _skill(self, department: Department, actor: User) -> None:
         """確認用の部門のSkill。公開中の版の中身・資料が違えば（停止していれば）、新しい版を公開して元に戻す。

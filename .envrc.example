@@ -78,3 +78,7 @@ export YORIKI_STORAGE_LOCAL_ROOT="$PWD/.objects"
 # export YORIKI_DELIVERY_ALLOWED_NETWORKS=127.0.0.0/8,::1/128
 # 出口へ渡す成果物の取得用のURLの元（外から見たYorikiのURL）。開発時（DEBUG）は http も使える
 # export YORIKI_PUBLIC_URL=http://localhost:8000
+
+# --- 確認用の道具（development.md §6） ---
+# 個人Connectorの連携先（Google）を偽のものにする（E2E。§6.3）。開発時（DEBUG）だけ効く
+# export YORIKI_DEV_FAKE_OAUTH=true

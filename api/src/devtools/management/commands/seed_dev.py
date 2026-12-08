@@ -2,7 +2,7 @@
 
 入れるもの（docs/development.md §6.1）：確認用の部門2つとユーザー4人、偽のLLMの接続とモデル設定、
 つながらない接続とモデル設定、確認用のスキーマ・読むだけのロールとConnector、Runtime Profile（指定したとき）、
-確認用の社員の個人のタスク、確認用の部門のSkill
+確認用の社員の個人のタスク、確認用の部門のSkill、偽の個人Connectorの連携先（YORIKI_DEV_FAKE_OAUTH=true のとき）
 
 Usage:
     # 何を作るか・揃えるかだけを表示する（最後に取り消す）
@@ -15,6 +15,7 @@ Usage:
     python manage.py seed_dev --sandbox-image localhost:5001/yoriki-sandbox-docs@sha256:<digest>
 """
 
+from django.conf import settings
 from django.core.management.base import CommandError
 from django.db import DatabaseError, transaction
 
@@ -47,6 +48,7 @@ class Command(DevCommand):
             llm_url=options["llm_url"],
             sandbox_image=options["sandbox_image"],
             database=not options["skip_database"],
+            fake_oauth=settings.YORIKI_DEV_FAKE_OAUTH,
         )
         try:
             with transaction.atomic():

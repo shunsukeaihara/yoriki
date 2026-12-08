@@ -286,3 +286,31 @@ def test_server_answers_errors_without_dropping(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_default_scenario_reads_a_file_from_a_files_connector():
+    """既定の台本の [files]：指定した個人Connectorで探し、CSVを取得して読む（E2Eの個人Connector）"""
+    responder = Responder(DEFAULT_SCENARIO)
+    tools = ("files_search", "files_download", "read")
+    context = '<runtime_context>\n  <connectors>\n    <connector name="Google Drive" kind="files">説明</connector>'
+    messages = [{"role": "user", "content": f"{context}\n</runtime_context>\n[files] 取引先の一覧を読んで"}]
+    name, _turn, reply = responder.choose(body(messages, tools=tools))
+    assert name == "個人Connectorのファイルを探す"
+    assert reply["tool_calls"][0]["arguments"] == {"connector": "Google Drive", "query": "取引先"}
+
+    listing = "- 取引先の一覧.csv (id: file-1, type: text/csv, modified: 2026-12-01T09:00:00.000Z, size: 70 B)"
+    messages += [call("files_search"), {"role": "tool", "content": listing}]
+    name, _turn, reply = responder.choose(body(messages, tools=tools))
+    assert name == "見つけたCSVを取得する"
+    assert reply["tool_calls"][0]["arguments"] == {"connector": "Google Drive", "file_id": "file-1"}
+
+    placed = '<downloaded connector="Google Drive">\nfile: /workspace/input/connectors/c1/取引先の一覧.csv\nname: x'
+    messages += [call("files_download"), {"role": "tool", "content": placed}]
+    name, _turn, reply = responder.choose(body(messages, tools=tools))
+    assert name == "取得したファイルを読む"
+    assert reply["tool_calls"][0]["arguments"] == {"path": "/workspace/input/connectors/c1/取引先の一覧.csv"}
+
+    messages += [call("read"), {"role": "tool", "content": "1\tコード,取引先名"}]
+    name, _turn, reply = responder.choose(body(messages, tools=tools))
+    assert name == "ファイルの中身で答える"
+    assert "コード,取引先名" in reply["text"]

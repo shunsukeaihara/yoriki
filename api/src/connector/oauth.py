@@ -173,6 +173,8 @@ class OAuthClient:
     """プロバイダへのHTTPの要求。テストでは `transport` を差し替える"""
 
     transport: ClassVar[httpx.BaseTransport | None] = None
+    # 同意の画面のURLをサービスごとに差し替える（確認用の偽の連携先。devtools/fake_oauth.py）
+    authorize_endpoints: ClassVar[dict[str, str]] = {}
 
     @classmethod
     def post(cls, url: str, data: dict[str, str]) -> httpx.Response:
@@ -213,7 +215,8 @@ def authorization_url(request: HttpRequest, app: OAuthApp) -> str:
         "code_challenge_method": "S256",
         **provider.extra_params(app),
     }
-    return f"{provider.authorize_endpoint(app)}?{urlencode(params)}"
+    endpoint = OAuthClient.authorize_endpoints.get(app.service) or provider.authorize_endpoint(app)
+    return f"{endpoint}?{urlencode(params)}"
 
 
 def _pop_pending(request: HttpRequest, state: str) -> dict[str, Any]:

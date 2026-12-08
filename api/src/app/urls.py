@@ -35,6 +35,10 @@ urlpatterns: list[URLPattern | URLResolver] = [
     ),
 ]
 
+# 確認用の偽の連携先（devtools/fake_oauth.py）。設定は DEBUG のときだけ真になる
+if settings.YORIKI_DEV_FAKE_OAUTH:
+    urlpatterns += [path("api/", include("devtools.urls"))]
+
 # 開発時（DEBUG）だけ、Uvicornから静的ファイルを配る。本番はnginxが配る
 if settings.DEBUG:
     urlpatterns += staticfiles_urlpatterns()

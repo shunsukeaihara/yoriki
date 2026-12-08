@@ -10,7 +10,8 @@ from django.core.management.base import CommandError
 from django.db import connection, transaction
 
 from connector.factories import ConnectorFactory, DatabaseConnectionFactory
-from connector.models import Connector
+from connector.models import Connector, OAuthApp, OAuthService, UserOAuthToken
+from connector.oauth import personal_version, save_connection
 from devtools import seed
 from devtools.seed import Seeder, SeedError
 from llm.factories import LLMConnectionFactory, ModelProfileFactory
@@ -329,3 +330,47 @@ def test_seed_stops_on_a_connection_it_did_not_make(seeder):
     Connector.objects.filter(name=seed.CONNECTOR).update(connection=other)
     with pytest.raises(SeedError, match="接続先"):
         Seeder(db_role=seeder.db_role).run()
+
+
+def test_seed_fake_oauth_app_resets_the_member_connection():
+    """偽の連携先（Google）を登録し、確認用の社員の接続を切って、個人Connectorの名前と説明を戻す"""
+    Seeder(database=False).run()
+    assert not OAuthApp.objects.exists()
+    Seeder(database=False, fake_oauth=True).run()
+    app = OAuthApp.objects.get(service=OAuthService.GOOGLE)
+    assert app.client_id == seed.OAUTH_CLIENT_ID
+    assert app.allows_email("check-member@example.co.jp")
+    member = User.objects.get(username=seed.OAUTH_USER)
+    # 接続して、個人Connectorの名前と説明を変え、連携先を無効にする（E2Eの途中で止まったとき等）
+    save_connection(member, app, account_email=member.email, access_token="a", refresh_token="r", scopes=[])
+    connector = Connector.objects.get(owner=member)
+    connector.name = "変えた名前"
+    connector.save(update_fields=["name"])
+    connector.revise(
+        actor=member, expected_version=connector.version_number, **personal_version(description="変えた説明")
+    )
+    OAuthApp.objects.update(is_active=False)
+    seeder = Seeder(database=False, fake_oauth=True)
+    seeder.run()
+    assert any("接続を切りました" in line for line in seeder.lines)
+    assert not UserOAuthToken.objects.filter(user=member).exists()
+    connector.refresh_from_db()
+    assert connector.name == "Google Drive"
+    assert connector.current_version is not None
+    assert connector.current_version.description.startswith("自分のGoogle Drive")
+    assert OAuthApp.objects.get().is_active
+    # もう一度流しても同じ
+    number = connector.version_number
+    Seeder(database=False, fake_oauth=True).run()
+    connector.refresh_from_db()
+    assert connector.version_number == number
+    assert OAuthApp.objects.count() == 1
+
+
+def test_seed_stops_on_an_oauth_app_it_did_not_make():
+    Seeder(database=False).run()
+    OAuthApp.objects.create(
+        service=OAuthService.GOOGLE, client_id="real", client_secret="s", created_by=UserFactory.create()
+    )
+    with pytest.raises(SeedError, match="連携先"):
+        Seeder(database=False, fake_oauth=True).run()

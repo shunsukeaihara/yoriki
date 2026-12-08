@@ -24,6 +24,8 @@ export const SEED = {
   otherDepartment: '確認用の別の部門（seed_dev）',
   skill: '確認用のSkill（seed_dev）',
   connector: '確認用DB（seed_dev）',
+  // 偽の連携先（Google）で接続すると作られる、確認用の社員の個人Connector
+  personalConnector: 'Google Drive',
   dbConnection: '確認用DBの接続（seed_dev）',
   llmConnection: '偽LLM（seed_dev）',
   modelProfile: '偽モデル（seed_dev）',

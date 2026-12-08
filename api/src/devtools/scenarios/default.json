@@ -222,6 +222,32 @@
       "reply": {"text": "照会の結果です。\n\n${result}"}
     },
     {
+      "name": "個人Connectorのファイルを探す",
+      "when": {"prompt": "[files]", "tools": "files_search", "step": 0},
+      "reply": {
+        "text": "ファイルを探します。",
+        "tool_calls": [{"name": "files_search", "arguments": {"connector": "${connector}", "query": "取引先"}}]
+      }
+    },
+    {
+      "name": "見つけたCSVを取得する",
+      "when": {"prompt": "[files]", "called": "files_search", "match": "id: (?P<file>[^,]+), type: text/csv"},
+      "reply": {
+        "text": "ファイルを取得します。",
+        "tool_calls": [{"name": "files_download", "arguments": {"connector": "${connector}", "file_id": "${file}"}}]
+      }
+    },
+    {
+      "name": "取得したファイルを読む",
+      "when": {"prompt": "[files]", "called": "files_download", "match": "file: (?P<path>/workspace/input/\\S+)"},
+      "reply": {"text": "ファイルを読みます。", "tool_calls": [{"name": "read", "arguments": {"path": "${path}"}}]}
+    },
+    {
+      "name": "ファイルの中身で答える",
+      "when": {"prompt": "[files]", "called": ["files_search", "files_download", "read"]},
+      "reply": {"text": "ファイルの中身です。\n\n${result}"}
+    },
+    {
       "name": "スクリプトから照会する",
       "when": {"prompt": "[script]", "tools": "shell", "step": 0},
       "reply": {
@@ -289,6 +315,6 @@
     }
   ],
   "default": {
-    "text": "（偽のLLM）「${prompt}」を受け取りました。発言に [skill]・[skill-edit]・[shell]・[file]・[ask]・[todo]・[query]・[script]・[notify]・[slow]・[long]・[error]・[429] を入れると、その動きをします。"
+    "text": "（偽のLLM）「${prompt}」を受け取りました。発言に [skill]・[skill-edit]・[shell]・[file]・[ask]・[todo]・[query]・[script]・[files]・[notify]・[slow]・[long]・[error]・[429] を入れると、その動きをします。"
   }
 }

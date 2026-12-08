@@ -2,7 +2,7 @@
 
 作業を引き継ぐための文書。何ができていて、何が決まっていて、次に何をするかをまとめる。作業の区切りごとに更新する。
 
-- 最終更新：2026-12-08（Dependabotの #171〜#178 を #183 にまとめた。次の作業は利用者と選ぶ。§4）
+- 最終更新：2026-12-08（個人ConnectorのE2Eを #184 で足した。次の作業は利用者と選ぶ。§4）
 - 何を作るかは [design.md](design.md)（実装の順番は §12）、どう書くかは各規約（[backend-conventions.md](backend-conventions.md)、[frontend-conventions.md](frontend-conventions.md)、[development.md](development.md)、[deployment.md](deployment.md)）を正とする。本書と食い違う場合は、それらを優先する。
 
 ---
@@ -92,6 +92,7 @@
 | #181 | 個人Connectorの④（design.md 0.81 §4.9.7、authorization.md §5.1・§6）：個人のタスクで持ち主の個人Connectorを使う（定義で選べる。手動実行・チャットからの起動・修正チャット）。定義で選んだもののtokenが使えなければ保存・受付で再接続を案内する（`task.checks.needs_reconnect()`）。個人のSkillだけが個人Connectorを宣言できる（操作はファイルのTool、表は持たない）。Skillの「使うTool」にファイルのToolを足した。Draftの評価とスクリプトからは使わない |
 | #182 | スケジュールの入口（design.md 0.82 §4.2、authorization.md §5.5・§6）：入口の種類 `yoriki.trigger.schedule`（Pluginではない）。cron式（`task/cron.py`。画面ではよく使う形かcron式）、入口の版の入力の固定値・個人Connectorを無人で使う設定、1分ごとのQ2のSchedule `fire_schedules`（`task/schedule.py`。止まっていた間は最新の1回だけ）、始められなかったときの受付の記録（`TriggerReceipt.failure`）とRunのない画面の通知（`schedule.failed`）、個人のタスクの入口、`RunLaunch.SCHEDULE` |
 | #183 | 依存の更新（Dependabotの #171〜#178 をまとめた）：anthropic 2.12.0、openai 3.57.0、google-genai 3.6.1、boto3 1.44.9、sqlglot 30.33.0、ruff 0.17.6（apiとsandbox）、types-boto3 1.44.19、types-pymysql、`@nuxt/ui` 4.13.0、type-fest 6.0.3（メジャー。型の確認は通った）、vitest 5.1.1、`@vue/test-utils` 2.6.0、cloudflared 2026.11.1、mise-action 5.3.0。コードの変更はない |
+| #184 | 個人ConnectorのE2E（development.md §6.3）：偽の連携先（`devtools/fake_oauth.py`。`YORIKI_DEV_FAKE_OAUTH=true` で、同意の画面をYorikiの中のページに、tokenとDrive APIを偽のtransportに差し替える。Googleだけ）、`seed_dev` の偽のGoogleの連携先（`check-member` の接続を切って戻す）、台本の `[files]`、E2E `personal-connector.spec.ts`（拒否・接続・会話でファイルを読む・切断） |
 | #87 | 発言の渡し方（design.md 0.51 §5.5・§11.4、harness.md §7.5・§10.1・§10.2・§10.4）：発言の種類の選択をなくし、`/`・`@` を指定した発言も親へ渡す。Skill・Connectorの一覧を発言ごとに作り直し、`skill`・`connector` の引数を文字列にする。Runがアクセスできるものを権限モデルだけで決め、`/`・`@`、タスクの定義、Skillの宣言と `tools` は使用の指示にする（タスク・評価のRunも絞らない） |
 
 各PRの中身は、Pull Requestの説明と設計書を見る。
@@ -120,7 +121,7 @@
 
 - CSPの `style-src 'unsafe-inline'` はそのまま（Nuxt UIとVueがスタイルをインラインで入れるため。deployment.md §4.1）。Djangoの画面（`/api/admin/`、Swagger UI）にはCSPを付けていない。
 - フロントエンド：`app.config.ts`（テーマの色。primary / neutralを決める）。
-- E2Eで後回しにしたもの：Skillの修正チャット（`[skill-edit]` は公開まで進み、流すたびに `seed_dev` のSkillの版が増えるので入れなかった）、Skillの画面での作成・公開・評価、タスク・Connector・出口等の作成と変更の画面（作ると流すたびに増える）、個人のConnector（同意の画面を偽のプロバイダで置き換える方法が要る）。
+- E2Eで後回しにしたもの：Skillの修正チャット（`[skill-edit]` は公開まで進み、流すたびに `seed_dev` のSkillの版が増えるので入れなかった）、Skillの画面での作成・公開・評価、タスク・Connector・出口等の作成と変更の画面（作ると流すたびに増える）、個人Connectorの Microsoft と、個人のタスク・スケジュールでの利用（#184 はGoogleで接続・会話・切断だけ）。
 - 応答の途中の停止で後回しにしたもの：プロバイダへつなぐ途中（TCPの接続・TLSの確立）の打ち切り、Draftの評価の判定の呼出しの打ち切り、打ち切った応答の届かない推論・Tool呼出しの分の利用量、プロバイダのエラーで切れた応答の利用量の見積もり（今も数えない）、途中までの文をサブエージェントから親へ返すこと。
 - CI：本体のイメージのレジストリへのpush（使うレジストリが未決。design.md §13）、Sandboxのイメージのmulti-arch（arm64）のビルドとDocker Hubへのpush・脆弱性スキャン（公開先のorgが未決）。
 - Compose：channel-listener（DiscordのGateway。DiscordのPRで作る）。
@@ -166,9 +167,13 @@
 
 **今の状態（2026-11-03。2026-11-11 に⑦まで進んだ）**：design.md §12の第1段階のうち、Skill（①〜⑤）と、Connector・タスク・配信（①〜⑦、Connectorの④a・④b）は終わった（#72・#73まで）。今は、業務（下の「第1段階の順番」の3）を作る前の整理を、利用者と決めた次の順で進めている。文書の整理は #74 と、その残り（design.md・harness.md の突き合わせ。#75）で、テストの高速化は #76 で行った（バックエンドのテスト全体は、手元（8コア）で約5分から約35秒に、4並列でも約45秒になった）。#74 では、status.md の終わった段階の「決めたこと・判断した点」を設計書と突き合わせ、設計書になかった今の動きに関わるものを design.md・authorization.md・harness.md・frontend-conventions.md・sandbox/CONTRACT.md へ移してから消した（経過・レビュー・確かめたことは消した。各PRの説明に残っている）。§1 はPRごとの短い一覧にした。確認用の道具は #77 で入れた（偽のLLM `fake_llm`、確認用のデータ `seed_dev`、ログイン済みのセッション `dev_session`。development.md §6）。 2026-11-06 に、agentセッションとSandboxのイメージの案を設計書へ反映した。実装は下の⑦（Sandboxのイメージ）まで済んだ。後回しにしていた画面・コマンドは、タスクの実行の論理削除（#151）、物理削除の管理コマンド（#152）、監査ログの画面#164で終わった。
 
-**次の作業**（#183 のマージを確かめてから）：利用者と選ぶ。スケジュールの入口は #182 で、Dependabotのまとめは #183 で終わった。
-- 候補：対話の連携の残り（下の「これまでの経過（#122）」）、§3 のほかの課題（frontendのコンテナをなくす、テーマの色、個人ConnectorのE2E、スケジュールの入口の後回し等）。
+**次の作業**（#184 のマージを確かめてから）：利用者と選ぶ。個人ConnectorのE2Eは #184 で終わった。
+- 候補：対話の連携の残り（下の「これまでの経過（#122）」）、§3 のほかの課題（frontendのコンテナをなくす、テーマの色、スケジュールの入口の後回し等）。
 - 個人Connectorで決めたこと（会話にしかない判断）：ファイルのToolは社内DBのToolと同じくいつも出す（接続していない人にも定義が載る）。サービスの処理はPluginにしない。取得は1つのファイルで100MBまで（`connector/files/base.py` の `MAX_DOWNLOAD_BYTES`）。
+
+これまでの経過（#184）：2026-12-08 に利用者が §3 の課題から「個人ConnectorのE2E」を選び、次を決めた。偽の連携先は別のサーバーにせず、apiの中で差し替える（同意の画面はYorikiの中の確認用のページ、tokenとDrive APIは `OAuthClient.transport`・`FilesHTTP.transport`。プロセス・ポートを増やさない）。範囲はGoogleで、接続（拒否も）・会話でのファイルの取得・切断（Microsoft、個人のタスク・スケジュールでの利用は入れない）。文書の文面（development.md §3.2・§6.1〜§6.3、本書）は利用者に確かめた。実装で決めたこと：設定 `YORIKI_DEV_FAKE_OAUTH` はDEBUGのときだけ効き、`DevtoolsConfig.ready()` で差し替え、URLも設定のあるときだけ入れる。偽の同意の画面は、戻る先をコールバックに限り、codeに本人のメールアドレスを署名して入れる（tokenの要求でIDトークンを作る）。偽のDriveは `Bearer fake-access-` で始まるtokenだけを受け付ける。`seed_dev` は設定のあるときだけ連携先を登録し、ほかのGoogleの連携先（作成者か client ID が違う）があれば止まる。E2Eは最後に切断するので、`seed_dev` を流し直さなくても続けて流せる。
+
+#184 で確かめたこと：手元で、バックエンドのテスト全体（1779件成功、31件は飛ばした）・ruff・mypy、フロントエンドのlint・整形・型。使い捨てのDB `yoriki_e2e`・`seed_dev`（`--sandbox-image` 付き）・偽のLLM・uvicorn・qcluster・`pnpm dev` で、E2E全体（23件成功、1件は飛ばす）。試していないこと：CIのE2E（ラベル `e2e` を付けた）。Codexのレビューは受けていない。
 
 これまでの経過（#182）：2026-12-07 に利用者が「スケジュールの入口」を選び、次を決めた（design.md 0.82 §4.2、authorization.md §5.5・§6 に書いた。文面は利用者に確かめた）。時刻の指定は、画面ではよく使う形（毎時・毎日・平日・毎週・毎月と時刻）とcron式で、保存はcron式。Workerが止まっていて過ぎた予定は最新の1回だけ動かす。始められなかったときは受付の記録に理由を残し、画面の通知を送る（個人のタスクは本人、ほかは入口の今の版を保存した人。同じ理由が続くときは最初の1回だけ。タスクの停止中は記録だけ）。個人Connectorを無人で使う許可は、スケジュールの入口ごと（作る・変えるときに本人が有効にする。利用者に「入口ごと」の意味を聞かれ、スケジュールを作るとき＝タスクとつなぐときに許可する、と答えた）。私が決めて利用者が確かめた細部：基盤のタイムゾーンで解釈し祝日は考えない、入力の値は入口に固定（必須のファイルの項目があるタスクには付けられない）、1分ごとのSchedule 1つで動かす（入口ごとにQ2のScheduleを作らない）、重複のキーは予定時刻、失敗を知らせる先を必須にする（Webhookと同じ）、実行主体は部門等がシステム用のユーザー・個人のタスクは持ち主。
 - 実装で決めたこと：スケジュールはPluginにしない（`TriggerBinding.extension` に `SCHEDULE_TRIGGER`。`in_service()` はPluginの登録を見ない）。鍵を持たない（`key_hash` を空にできるようにした）。版の項目に `schedule`・`input_values`・`unattended_connectors` を足し、Webhookの版では既定のまま（`TRIGGER_REVISION_FIELDS` は両方の項目）。次の予定時刻は `TriggerBinding.next_fire_at` に持ち、版の保存と停止を解いたときに今から計算し直す（停止の間の予定は飛ばし、記録しない）。cron式は自前で読む（依存を足さない。`*`・数・範囲・間隔・並び・月と曜日の英語名、曜日の7は日曜日、日と曜日の両方の指定はどちらか、夏時間で存在しない時刻は飛ばす。実行される日がない式は保存で断る）。無人で使う設定のないスケジュールのRunは、Manifestの `fixed.task.personal_connectors` を偽にし、一覧に個人Connectorを載せず、操作でも断る（`harness.tasks.uses_personal_connectors()`、`task.checks` の `personal` の引数）。定義で個人Connectorを選んでいれば受付で断る。入力の誤りで始められなかった理由は、項目を表示名で示す。画面の通知はRunを持たない知らせを足した（`Notification.receipt`、`NotificationEvent.SCHEDULE_FAILED`。今もタスクを管理できる人にだけ見せる）。管理画面の入口の一覧（`/manage/trigger_bindings`）には個人のタスクのスケジュールを出さない。APIクライアントは `input_values` のキーを変換しない（項目の名前のため）。部品の名前は `components/trigger-binding/` の前置きにそろえる（`TriggerBindingSchedule*`。そろえないと自動の読み込みで解決されず、警告だけで表示されない）。

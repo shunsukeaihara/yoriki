@@ -2,7 +2,7 @@
 
 作業を引き継ぐための文書。何ができていて、何が決まっていて、次に何をするかをまとめる。作業の区切りごとに更新する。
 
-- 最終更新：2026-12-08（個人ConnectorのE2Eを #184 で足した。次の作業は利用者と選ぶ。§4）
+- 最終更新：2026-12-10（テーマの色を #185 でLPに合わせた。次の作業は利用者と選ぶ。§4）
 - 何を作るかは [design.md](design.md)（実装の順番は §12）、どう書くかは各規約（[backend-conventions.md](backend-conventions.md)、[frontend-conventions.md](frontend-conventions.md)、[development.md](development.md)、[deployment.md](deployment.md)）を正とする。本書と食い違う場合は、それらを優先する。
 
 ---
@@ -93,6 +93,7 @@
 | #182 | スケジュールの入口（design.md 0.82 §4.2、authorization.md §5.5・§6）：入口の種類 `yoriki.trigger.schedule`（Pluginではない）。cron式（`task/cron.py`。画面ではよく使う形かcron式）、入口の版の入力の固定値・個人Connectorを無人で使う設定、1分ごとのQ2のSchedule `fire_schedules`（`task/schedule.py`。止まっていた間は最新の1回だけ）、始められなかったときの受付の記録（`TriggerReceipt.failure`）とRunのない画面の通知（`schedule.failed`）、個人のタスクの入口、`RunLaunch.SCHEDULE` |
 | #183 | 依存の更新（Dependabotの #171〜#178 をまとめた）：anthropic 2.12.0、openai 3.57.0、google-genai 3.6.1、boto3 1.44.9、sqlglot 30.33.0、ruff 0.17.6（apiとsandbox）、types-boto3 1.44.19、types-pymysql、`@nuxt/ui` 4.13.0、type-fest 6.0.3（メジャー。型の確認は通った）、vitest 5.1.1、`@vue/test-utils` 2.6.0、cloudflared 2026.11.1、mise-action 5.3.0。コードの変更はない |
 | #184 | 個人ConnectorのE2E（development.md §6.3）：偽の連携先（`devtools/fake_oauth.py`。`YORIKI_DEV_FAKE_OAUTH=true` で、同意の画面をYorikiの中のページに、tokenとDrive APIを偽のtransportに差し替える。Googleだけ）、`seed_dev` の偽のGoogleの連携先（`check-member` の接続を切って戻す）、台本の `[files]`、E2E `personal-connector.spec.ts`（拒否・接続・会話でファイルを読む・切断） |
+| #185 | テーマの色（frontend-conventions.md §2・§7）：意味の色をLP（`site/assets/style.css`）に合わせた独自のパレットにした（`app.config.ts`、`main.css` の `@theme`）。無効のボタンを薄くし、会話の画面の送信欄の下に余白を取った |
 | #87 | 発言の渡し方（design.md 0.51 §5.5・§11.4、harness.md §7.5・§10.1・§10.2・§10.4）：発言の種類の選択をなくし、`/`・`@` を指定した発言も親へ渡す。Skill・Connectorの一覧を発言ごとに作り直し、`skill`・`connector` の引数を文字列にする。Runがアクセスできるものを権限モデルだけで決め、`/`・`@`、タスクの定義、Skillの宣言と `tools` は使用の指示にする（タスク・評価のRunも絞らない） |
 
 各PRの中身は、Pull Requestの説明と設計書を見る。
@@ -120,7 +121,6 @@
 ## 3 まだないもの・課題
 
 - CSPの `style-src 'unsafe-inline'` はそのまま（Nuxt UIとVueがスタイルをインラインで入れるため。deployment.md §4.1）。Djangoの画面（`/api/admin/`、Swagger UI）にはCSPを付けていない。
-- フロントエンド：`app.config.ts`（テーマの色。primary / neutralを決める）。
 - E2Eで後回しにしたもの：Skillの修正チャット（`[skill-edit]` は公開まで進み、流すたびに `seed_dev` のSkillの版が増えるので入れなかった）、Skillの画面での作成・公開・評価、タスク・Connector・出口等の作成と変更の画面（作ると流すたびに増える）、個人Connectorの Microsoft と、個人のタスク・スケジュールでの利用（#184 はGoogleで接続・会話・切断だけ）。
 - 応答の途中の停止で後回しにしたもの：プロバイダへつなぐ途中（TCPの接続・TLSの確立）の打ち切り、Draftの評価の判定の呼出しの打ち切り、打ち切った応答の届かない推論・Tool呼出しの分の利用量、プロバイダのエラーで切れた応答の利用量の見積もり（今も数えない）、途中までの文をサブエージェントから親へ返すこと。
 - CI：本体のイメージのレジストリへのpush（使うレジストリが未決。design.md §13）、Sandboxのイメージのmulti-arch（arm64）のビルドとDocker Hubへのpush・脆弱性スキャン（公開先のorgが未決）。
@@ -167,9 +167,13 @@
 
 **今の状態（2026-11-03。2026-11-11 に⑦まで進んだ）**：design.md §12の第1段階のうち、Skill（①〜⑤）と、Connector・タスク・配信（①〜⑦、Connectorの④a・④b）は終わった（#72・#73まで）。今は、業務（下の「第1段階の順番」の3）を作る前の整理を、利用者と決めた次の順で進めている。文書の整理は #74 と、その残り（design.md・harness.md の突き合わせ。#75）で、テストの高速化は #76 で行った（バックエンドのテスト全体は、手元（8コア）で約5分から約35秒に、4並列でも約45秒になった）。#74 では、status.md の終わった段階の「決めたこと・判断した点」を設計書と突き合わせ、設計書になかった今の動きに関わるものを design.md・authorization.md・harness.md・frontend-conventions.md・sandbox/CONTRACT.md へ移してから消した（経過・レビュー・確かめたことは消した。各PRの説明に残っている）。§1 はPRごとの短い一覧にした。確認用の道具は #77 で入れた（偽のLLM `fake_llm`、確認用のデータ `seed_dev`、ログイン済みのセッション `dev_session`。development.md §6）。 2026-11-06 に、agentセッションとSandboxのイメージの案を設計書へ反映した。実装は下の⑦（Sandboxのイメージ）まで済んだ。後回しにしていた画面・コマンドは、タスクの実行の論理削除（#151）、物理削除の管理コマンド（#152）、監査ログの画面#164で終わった。
 
-**次の作業**（#184 のマージを確かめてから）：利用者と選ぶ。個人ConnectorのE2Eは #184 で終わった。
-- 候補：対話の連携の残り（下の「これまでの経過（#122）」）、§3 のほかの課題（frontendのコンテナをなくす、テーマの色、スケジュールの入口の後回し等）。
+**次の作業**（#185 のマージを確かめてから）：利用者と選ぶ。テーマの色は #185 で終わった。
+- 候補：対話の連携の残り（下の「これまでの経過（#122）」）、§3 のほかの課題（frontendのコンテナをなくす、スケジュールの入口の後回し等）。
 - 個人Connectorで決めたこと（会話にしかない判断）：ファイルのToolは社内DBのToolと同じくいつも出す（接続していない人にも定義が載る）。サービスの処理はPluginにしない。取得は1つのファイルで100MBまで（`connector/files/base.py` の `MAX_DOWNLOAD_BYTES`）。
+
+これまでの経過（#185）：2026-12-09 に利用者が §3 の課題から「テーマの色」を選び、LPのテーマの色を参考にするよう指示した。決めたこと：primary はLPの朱色（`#c8402b`、暗い表示は `#e0573f`）、neutral はLPの生成り色から墨色までの暖かい灰色、success はLPの完了の緑（`#2f8a5b`）。info・warning・error は Nuxt UI の既定の鮮やかな色を落ち着かせた藍・黄茶・紅にした（error は朱色と見分けられるよう青みに寄せた。並べれば見分けられるが、どちらも赤の仲間）。明るい表示の地はLPの面の色（`#fffdf8`）、暗い表示は Nuxt UI の既定。主なボタンはLPの「黒の地で触れると朱色」にせず朱色のまま、字体（Inter・Noto Sans JP・明朝体の見出し）はLPに合わせない（どちらも利用者に確かめた）。無効のボタンは既定の75%から40%の濃さにした（`app.config.ts` の `ui.button`。全部のボタン）。完了の緑が浮いて見えるという指摘には、LPの緑に替えた後に利用者が「この落ち着いた色でよい」とした。会話の画面の送信欄は、#25 から画面の下の端に付けて下の角を丸めない形で、枠の線が見えて下が切れて見えたので、余白付きの包み（`sticky bottom-0 bg-default pb-4`）に入れた。
+
+#185 で確かめたこと：手元で、フロントエンドのlint・整形・型・単体テスト（196件）。画面は開発用のDB（作り直して `seed_dev`）・偽のLLM・qclusterで、会話・Skill・タスク・Connector・実行履歴・利用量・管理画面・`/dev/inputs`（エラーの表示）と6つの意味の色の見本を、明るい表示と暗い表示でPlaywrightで見た（コンソールのエラーなし）。E2E・Codexのレビューは行っていない。
 
 これまでの経過（#184）：2026-12-08 に利用者が §3 の課題から「個人ConnectorのE2E」を選び、次を決めた。偽の連携先は別のサーバーにせず、apiの中で差し替える（同意の画面はYorikiの中の確認用のページ、tokenとDrive APIは `OAuthClient.transport`・`FilesHTTP.transport`。プロセス・ポートを増やさない）。範囲はGoogleで、接続（拒否も）・会話でのファイルの取得・切断（Microsoft、個人のタスク・スケジュールでの利用は入れない）。文書の文面（development.md §3.2・§6.1〜§6.3、本書）は利用者に確かめた。実装で決めたこと：設定 `YORIKI_DEV_FAKE_OAUTH` はDEBUGのときだけ効き、`DevtoolsConfig.ready()` で差し替え、URLも設定のあるときだけ入れる。偽の同意の画面は、戻る先をコールバックに限り、codeに本人のメールアドレスを署名して入れる（tokenの要求でIDトークンを作る）。偽のDriveは `Bearer fake-access-` で始まるtokenだけを受け付ける。`seed_dev` は設定のあるときだけ連携先を登録し、ほかのGoogleの連携先（作成者か client ID が違う）があれば止まる。E2Eは最後に切断するので、`seed_dev` を流し直さなくても続けて流せる。
 

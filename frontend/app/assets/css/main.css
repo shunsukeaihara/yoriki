@@ -1,2 +1,100 @@
 @import 'tailwindcss';
 @import '@nuxt/ui';
+
+/*
+ * テーマの色。LP（site/assets/style.css）の色に合わせる。
+ * primary は朱色（LPの --accent）、neutral は生成り色から墨色までの暖かい灰色（LPの --bg・--line・--ink）、
+ * success は落ち着いた緑（LPの --ok）。info・warning・error は Nuxt UI の既定（鮮やかな青・黄・赤）を、
+ * 地の色に合わせて落ち着かせた藍・黄茶・紅にする。error は朱色の primary と見分けられるよう青みに寄せる。
+ * Nuxt UI は明るい表示で 500、暗い表示で 400 を使うので、そこにLPの色を置く。
+ */
+@theme static {
+  --color-vermilion-50: #fdf3f1;
+  --color-vermilion-100: #fbe4df;
+  --color-vermilion-200: #f6c8bf;
+  --color-vermilion-300: #eea392;
+  --color-vermilion-400: #e0573f;
+  --color-vermilion-500: #c8402b;
+  --color-vermilion-600: #a93422;
+  --color-vermilion-700: #8b2b1d;
+  --color-vermilion-800: #72261b;
+  --color-vermilion-900: #5f241b;
+  --color-vermilion-950: #33100a;
+
+  --color-moss-50: #eff7f2;
+  --color-moss-100: #dbede2;
+  --color-moss-200: #b9dbc7;
+  --color-moss-300: #8cc6a6;
+  --color-moss-400: #4fb57e;
+  --color-moss-500: #2f8a5b;
+  --color-moss-600: #26714a;
+  --color-moss-700: #215b3e;
+  --color-moss-800: #1d4933;
+  --color-moss-900: #193c2b;
+  --color-moss-950: #0c2117;
+
+  --color-ai-50: #eff4f9;
+  --color-ai-100: #dbe5f0;
+  --color-ai-200: #bccfe3;
+  --color-ai-300: #93b1d1;
+  --color-ai-400: #6b93c0;
+  --color-ai-500: #3a6491;
+  --color-ai-600: #2f5278;
+  --color-ai-700: #284463;
+  --color-ai-800: #243a53;
+  --color-ai-900: #213246;
+  --color-ai-950: #15202e;
+
+  --color-kincha-50: #fbf6ea;
+  --color-kincha-100: #f5e9c9;
+  --color-kincha-200: #ebd296;
+  --color-kincha-300: #dfb75f;
+  --color-kincha-400: #d69e2e;
+  --color-kincha-500: #b7791f;
+  --color-kincha-600: #96611a;
+  --color-kincha-700: #774c18;
+  --color-kincha-800: #5f3e17;
+  --color-kincha-900: #4e3416;
+  --color-kincha-950: #2c1b09;
+
+  --color-beni-50: #fcf1f2;
+  --color-beni-100: #f9e0e3;
+  --color-beni-200: #f2c3c9;
+  --color-beni-300: #e898a3;
+  --color-beni-400: #dc5f72;
+  --color-beni-500: #b42335;
+  --color-beni-600: #9a1d2d;
+  --color-beni-700: #811a28;
+  --color-beni-800: #6c1925;
+  --color-beni-900: #5c1923;
+  --color-beni-950: #330a10;
+
+  --color-sumi-50: #f6f3ec;
+  --color-sumi-100: #efeae0;
+  --color-sumi-200: #e2dccf;
+  --color-sumi-300: #cfc7b6;
+  --color-sumi-400: #a8a196;
+  --color-moss-50: #eff7f2;
+  --color-moss-100: #dbede2;
+  --color-moss-200: #b9dbc7;
+  --color-moss-300: #8cc6a6;
+  --color-moss-400: #4fb57e;
+  --color-moss-500: #2f8a5b;
+  --color-moss-600: #26714a;
+  --color-moss-700: #215b3e;
+  --color-moss-800: #1d4933;
+  --color-moss-900: #193c2b;
+  --color-moss-950: #0c2117;
+
+  --color-sumi-500: #807a70;
+  --color-sumi-600: #5f5a52;
+  --color-sumi-700: #4b463f;
+  --color-sumi-800: #2d2a25;
+  --color-sumi-900: #1c1a17;
+  --color-sumi-950: #121110;
+}
+
+:root:not(.dark) {
+  /* 明るい表示の地はLPの面の色（--surface）。白より少し暖かい。暗い表示は Nuxt UI の既定（neutral-900） */
+  --ui-bg: #fffdf8;
+}

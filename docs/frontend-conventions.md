@@ -85,9 +85,9 @@ frontend/
 ├── server/                 # 画面のHTMLに付けるCSP（deployment.md §4.1）
 └── app/                      # （未）が付いたものは、これから作る
     ├── app.vue                 # <UApp :locale="useUiLocale()"><NuxtLayout><NuxtPage /></NuxtLayout></UApp>
-    ├── app.config.ts           # （未）Nuxt UIのテーマ（primary / neutralの色）
+    ├── app.config.ts           # Nuxt UIのテーマ（意味の色に当てるパレット、無効のボタンの濃さ）
     ├── error.vue               # エラー画面（403・404・その他。APIのエラーはサーバーの detail を表示）
-    ├── assets/css/main.css     # @import "tailwindcss"; @import "@nuxt/ui";
+    ├── assets/css/main.css     # @import "tailwindcss"; @import "@nuxt/ui"; テーマの色のパレット（@theme）
     ├── api/
     │   ├── schema.d.ts         # openapi-typescriptが生成（手で編集しない）
     │   ├── types.ts            # 生成した型をcamelCaseにした画面用の型
@@ -439,6 +439,7 @@ export const usePermission = defineStore('permission', () => {
 | トースト通知 | Nuxt UIの `useToast()`（`color`、`title`、`description`） |
 | 確認ダイアログ | `useConfirmDialog()`（`useOverlay()` で作る） |
 | 見た目の一括調整 | `app.config.ts` の `ui` でテーマを調整する |
+| 色 | 意味の色（primary・neutral・success・info・warning・error）だけを使い、Tailwindの色（`red-500` 等）を直接書かない。secondary は使わない。パレットはLP（`site/assets/style.css`）に合わせる（primary は朱色、neutral は暖かい灰色、success はLPの完了の緑）。変えるときは両方を揃える |
 | 日付の入力 | `UInputDate` / `UCalendar`（`@internationalized/date`）。DRFの文字列との変換は `composables/date.ts` |
 | メニュー・サイドバー | `UDashboardGroup`、`UDashboardSidebar`、`UNavigationMenu` |
 | 処理中の表示 | 原則として各ボタン・表の `loading` で表すようにし、全画面スピナーは使わない |

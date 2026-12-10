@@ -76,7 +76,7 @@ VS Codeを標準のエディタとし、リポジトリの `.vscode/settings.jso
 - `any` は使わない。どうしても必要な場合は、理由をコメントに書いて `// eslint-disable-next-line` で1行だけ外す。
 - 単体テスト（Vitest）は導入済み（書き方は frontend-conventions.md §13）。E2E（Playwright）は `frontend/e2e/` に置く（設定は `frontend/playwright.config.ts`）。
 - 単体テストは、`composables/`（`createSubmit`、`getValidationError`、日付の変換等）と `D*` ラッパーの値の受け渡しを対象にする。
-- E2Eは、ログイン、会話の送信、Runの停止・回答、タスクの手動実行、会話でのConnector・Skill・サブエージェント、個人Connector（偽の連携先で接続・会話でのファイル・切断）、管理画面（permissionでの出し分け、一覧と詳細、部門の所属、監査ログ）など、主要な流れだけに絞る。使うもの（タスク・Skill・Connector・管理画面のユーザー等）は画面から作らず、`seed_dev`（§6.1）で用意する（E2Eのデータは消さないので、作ると流すたびに増える）。APIはテスト用のバックエンドを起動して使い、モックで置き換えない。モデルだけは偽のLLM（§6.2）を使う。
+- E2Eは、ログイン、会話の送信、Runの停止・回答、タスクの手動実行、会話でのConnector・Skill・サブエージェント、個人Connector（偽の連携先で接続・会話でのファイル・切断）、スケジュールの入口（今動かして、受付の履歴とRunの結果。§6.4）、管理画面（permissionでの出し分け、一覧と詳細、部門の所属、監査ログ）など、主要な流れだけに絞る。使うもの（タスク・Skill・Connector・管理画面のユーザー等）は画面から作らず、`seed_dev`（§6.1）で用意する（E2Eのデータは消さないので、作ると流すたびに増える）。APIはテスト用のバックエンドを起動して使い、モックで置き換えない。モデルだけは偽のLLM（§6.2）を使う。
 - E2Eは、起動済みのYoriki（`YORIKI_E2E_BASE_URL`。既定は `http://localhost:3000`）に対して動かす。手元では、§6の手順でデータ（`seed_dev --sandbox-image ...`）を入れ、`fake_llm`・api・qcluster・`pnpm dev` を起動してから `pnpm test:e2e` を流す（ブラウザは初回に `pnpm exec playwright install --only-shell chromium`）。CIと同じ構成は `deploy/compose.e2e.yaml` と `.github/workflows/e2e.yml` を見る。
 - E2Eのデータは消さずに残る（会話等）。ほかのデータと重なっても結果が変わらないよう、依頼ごとに違う語を付けて確かめる。失敗を隠さないよう、やり直し（retries）はしない。
 - E2Eの要素は、役割・ラベル・文言で探す。それで決められないときだけ `data-testid` を付ける。
@@ -191,6 +191,7 @@ docker push localhost:5001/yoriki-sandbox-docs:dev
 | Connector | 確認用DB（seed_dev） | 全社。上のスキーマの2つの表を公開する。接続先は「確認用DBの接続（seed_dev）」。`--skip-database` でスキーマと一緒に飛ばす |
 | タスク | 確認用のタスク（seed_dev） | `check-member` の個人のタスク。入力は「依頼」（文字・必須）と「資料」（ファイル・任意）で、依頼をそのままプロンプトに埋め込む。依頼に台本の語（§6.2）を書くと、その動きをする（E2Eの手動実行）。中身を変えた・停止したときは元に戻す |
 | 個人Connectorの連携先 | 偽のGoogle | `YORIKI_DEV_FAKE_OAUTH=true`（§6.3）のときだけ。client ID `seed-dev-fake-google`、自社のドメイン `example.co.jp`。ほかのGoogleの連携先があれば止まる。`check-member` の接続を切り、個人Connector「Google Drive」の名前と説明を戻す（E2Eは未接続から始める） |
+| スケジュールの入口 | 確認用のスケジュール（seed_dev） | 確認用のタスクの入口。年1回（1月1日 0:00）で、依頼の値は台本の語。E2Eは §6.4 で今動かす。停止・版を変えたときは元に戻す。確認用のタスクの失敗の通知先は画面の通知にする |
 | Skill | 確認用のSkill（seed_dev） | 確認用の部門のSkill（公開済み。評価ケースなし）。Tool `read` と、資料 `vendors`（取引先の確認の手順.md）を1つ持つ。会話で指定して `[skill]`（§6.2）と送ると資料を読む（E2E）。公開中の版の中身・資料が違うとき・停止したときは新しい版を公開して元に戻し、開いたDraftは消す |
 
 - パスワード（`--password`。既定 `yoriki-check`）は、SSOの設定がない手元では、パスワードでのログインにそのまま使える。違うときだけ設定し直す（作ったセッションが切れないように）。
@@ -255,3 +256,7 @@ OpenAI互換の `POST /v1/chat/completions`（ストリーミングだけ）と 
 - Driveには決まったファイルだけがある（フォルダ「確認用のフォルダ（seed_dev）」と、その中の「取引先の一覧（seed_dev）.csv」）。
 
 連携先は `seed_dev` が登録する（§6.1）。CI（`.github/workflows/e2e.yml`）でも設定している。
+
+### 6.4 スケジュールを今動かす
+
+スケジュールの入口（design.md §4.2）を、予定時刻を待たずに動かす（E2E）。`YORIKI_DEBUG=true` のとき、`POST /api/dev/schedules/<入口のuid>/fire/` で、入口の次の予定時刻を今にして、実際の発火の処理（`task.schedule.fire_schedule`）を通す（`api/src/devtools/schedule.py`）。ログインしている本人が管理できるタスクのスケジュールの入口だけを動かせる。

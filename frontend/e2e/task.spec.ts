@@ -55,3 +55,32 @@ test('ファイルを渡して実行すると、Sandbox で読める', async ({ 
   await expect(page.getByText(`確認用の資料 ${word}`).first()).toBeVisible()
   await expect(runStatus(page)).toHaveText('完了')
 })
+
+// 確認用のタスクのスケジュールの入口（seed_dev。年1回）。開発用の口で今動かす（docs/development.md §6.4）
+const SCHEDULE = '確認用のスケジュール（seed_dev）'
+
+test('スケジュールの入口を今動かすと、受付の履歴から実行の結果を見られる', async ({ page }) => {
+  await page.goto('/tasks')
+  await page.getByRole('link', { name: TASK }).click()
+  await page.getByRole('tab', { name: '入口' }).click()
+  await page.getByRole('link', { name: SCHEDULE }).click()
+  await expect(page).toHaveURL(/\/tasks\/[^/]+\/triggers\/[^/]+$/)
+  const [, taskId, triggerId] = new URL(page.url()).pathname.match(/^\/tasks\/([^/]+)\/triggers\/([^/]+)$/) ?? []
+
+  // 画面のJavaScriptと同じく、CSRFのCookieをヘッダーに付けて送る
+  const fired = await page.evaluate(async (path) => {
+    const token = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/)?.[1] ?? ''
+    const response = await fetch(path, { method: 'POST', headers: { 'X-CSRFToken': token } })
+    return { status: response.status, body: await response.json() }
+  }, `/api/dev/schedules/${triggerId}/fire/`)
+  expect(fired.status).toBe(200)
+  expect(fired.body.failure).toBe('')
+  const runId: string = fired.body.run
+
+  await page.getByRole('tab', { name: '受付の履歴' }).click()
+  await page.getByRole('button', { name: '読み直す' }).click()
+  await page.locator(`a[href="/tasks/${taskId}/runs/${runId}"]`).click()
+  await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}/runs/${runId}$`))
+  await expect(page.getByText(/を受け取りました。/)).toBeVisible()
+  await expect(runStatus(page)).toHaveText('完了')
+})

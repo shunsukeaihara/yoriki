@@ -17,4 +17,23 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
   return renderLinkOpen(tokens, idx, options, env, self)
 }
 
+// 表の列の寄せ。markdown-it は style 属性（text-align）で書くが、CSP（style-src）で止まるのでクラスにする
+const ALIGN_CLASSES: Record<string, string> = {
+  'text-align:left': 'text-left',
+  'text-align:center': 'text-center',
+  'text-align:right': 'text-right',
+}
+for (const rule of ['th_open', 'td_open'] as const) {
+  md.renderer.rules[rule] = (tokens, idx, options, _env, self) => {
+    const token = tokens[idx]!
+    const style = token.attrGet('style')
+    if (style !== null) {
+      token.attrs = token.attrs?.filter(([name]) => name !== 'style') ?? null
+      const align = ALIGN_CLASSES[style]
+      if (align) token.attrJoin('class', align)
+    }
+    return self.renderToken(tokens, idx, options)
+  }
+}
+
 export const renderMarkdown = (text: string): string => md.render(text)

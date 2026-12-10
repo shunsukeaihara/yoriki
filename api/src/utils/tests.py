@@ -4,6 +4,9 @@ import pytest
 from django.apps import apps
 from django.contrib.auth.models import AnonymousUser, Group, Permission
 from django.core.exceptions import ImproperlyConfigured
+from django.http import HttpResponse
+from django.middleware.csp import ContentSecurityPolicyMiddleware, get_nonce
+from django.template import engines
 from django.test import RequestFactory
 from django.urls import URLResolver, get_resolver
 from rest_framework import serializers
@@ -129,6 +132,46 @@ class TestAdminSite:
         for user, status in ((app_user, 302), (platform_admin, 200)):
             api_client.force_login(user)
             assert api_client.get("/api/admin/").status_code == status
+
+
+class TestContentSecurityPolicy:
+    """Djangoが返す応答のCSP（settings.SECURE_CSP。deployment.md §4.1）"""
+
+    @staticmethod
+    def _directives(response) -> dict[str, str]:
+        policy = response["Content-Security-Policy"]
+        return dict(part.strip().split(" ", 1) for part in policy.split(";"))
+
+    @pytest.mark.django_db
+    def test_api_and_admin_get_strict_policy(self, api_client, platform_admin):
+        api_client.force_login(platform_admin)
+        for url in ("/api/ping/", "/api/admin/", "/api/admin/llm/llmconnection/"):
+            res = api_client.get(url)
+            assert res.status_code == 200, url
+            directives = self._directives(res)
+            assert directives["default-src"] == "'none'"
+            assert directives["script-src"] == "'self'"
+            assert directives["frame-ancestors"] == "'none'"
+            assert "unsafe-inline" not in res["Content-Security-Policy"]
+
+    def test_inline_style_in_template_is_allowed_by_nonce(self):
+        """管理画面のテンプレートの <style {% csp_nonce_attr %}> と、ヘッダーのnonceが一致する"""
+        request = RequestFactory().get("/")
+        template = engines["django"].from_string("{% load static %}<style {% csp_nonce_attr %}>a{}</style>")
+
+        middleware = ContentSecurityPolicyMiddleware(lambda request: HttpResponse())
+        middleware.process_request(request)
+        response = middleware.process_response(request, HttpResponse(template.render(request=request)))
+        nonce = get_nonce(request)
+        assert f'nonce="{nonce}"' in response.content.decode()
+        assert self._directives(response)["style-src"] == f"'self' 'nonce-{nonce}'"
+
+    @pytest.mark.django_db
+    def test_swagger_ui_only_when_debug(self, api_client, app_user):
+        """Swagger UIは開発時だけ（テストはDEBUG=False）。スキーマはログインした利用者に返す"""
+        api_client.force_login(app_user)
+        assert api_client.get("/api/schema/swagger-ui/").status_code == 404
+        assert api_client.get("/api/schema/").status_code == 200
 
 
 @pytest.mark.django_db

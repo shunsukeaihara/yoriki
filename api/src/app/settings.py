@@ -12,6 +12,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
+from django.utils.csp import CSP
 from django.utils.translation import gettext_lazy as _
 
 
@@ -76,6 +77,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.locale.LocaleMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -101,6 +103,8 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                # Django管理画面がインラインの <style> に付けるnonce（SECURE_CSP）
+                "django.template.context_processors.csp",
             ],
         },
     },
@@ -175,6 +179,21 @@ CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
 SESSION_COOKIE_AGE = int(os.getenv("YORIKI_SESSION_COOKIE_AGE", str(60 * 60 * 24 * 14)))
 # nginx（やCloudflare Tunnel）の後ろでHTTPSを判定する（deployment.md §4）
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+# Djangoが返す応答（API、Django管理画面、allauthの画面）のCSP（deployment.md §4.1）。画面（frontend）のCSPは別に付ける。
+# 管理画面のスクリプトとスタイルは静的ファイル（/api/static/）で、インラインの <style> だけnonceで許可する。
+# form-action の https: は、allauthの画面のフォームからSSOの認証基盤へ移るため。
+# 自分でCSPを付けた応答（成果物のダウンロードの sandbox）は上書きしない
+SECURE_CSP = {
+    "default-src": [CSP.NONE],
+    "script-src": [CSP.SELF],
+    "style-src": [CSP.SELF, CSP.NONCE],
+    "img-src": [CSP.SELF, "data:"],
+    "font-src": [CSP.SELF],
+    "connect-src": [CSP.SELF],
+    "form-action": [CSP.SELF, "https:"],
+    "frame-ancestors": [CSP.NONE],
+    "base-uri": [CSP.NONE],
+}
 
 # --- 国際化 ---
 # 翻訳元の言語は日本語（§10）

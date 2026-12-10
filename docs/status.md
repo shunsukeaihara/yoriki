@@ -2,7 +2,7 @@
 
 作業を引き継ぐための文書。何ができていて、何が決まっていて、次に何をするかをまとめる。作業の区切りごとに更新する。
 
-- 最終更新：2026-12-10（スケジュールの受付の記録の清掃とE2Eを #186 で入れた。次の作業は利用者と選ぶ。§4）
+- 最終更新：2026-12-11（CSPの改善（画面の `style-src` の `'unsafe-inline'` をなくし、Djangoの応答にもCSPを付けた）を #187 で入れた。次の作業は利用者と選ぶ。§4）
 - 何を作るかは [design.md](design.md)（実装の順番は §12）、どう書くかは各規約（[backend-conventions.md](backend-conventions.md)、[frontend-conventions.md](frontend-conventions.md)、[development.md](development.md)、[deployment.md](deployment.md)）を正とする。本書と食い違う場合は、それらを優先する。
 
 ---
@@ -95,6 +95,7 @@
 | #184 | 個人ConnectorのE2E（development.md §6.3）：偽の連携先（`devtools/fake_oauth.py`。`YORIKI_DEV_FAKE_OAUTH=true` で、同意の画面をYorikiの中のページに、tokenとDrive APIを偽のtransportに差し替える。Googleだけ）、`seed_dev` の偽のGoogleの連携先（`check-member` の接続を切って戻す）、台本の `[files]`、E2E `personal-connector.spec.ts`（拒否・接続・会話でファイルを読む・切断） |
 | #185 | テーマの色（frontend-conventions.md §2・§7）：意味の色をLP（`site/assets/style.css`）に合わせた独自のパレットにした（`app.config.ts`、`main.css` の `@theme`）。無効のボタンを薄くし、会話の画面の送信欄の下に余白を取った |
 | #186 | スケジュールの入口の残り（design.md 0.83 §4.2・§8、development.md §6.1・§6.4、deployment.md §7）：Runを持たない受付の記録を受けてから30日で消す（`task/cleanup.py`、1日1回のQ2のSchedule・管理コマンド `cleanup_trigger_receipts`。入口ごとの最新の1件は残す）、開発用の「今動かす」口（`POST /api/dev/schedules/<uid>/fire/`。`devtools/schedule.py`。devtoolsのURLはDEBUGのときに入れる）、`seed_dev` の確認用のスケジュールの入口（確認用のタスクの失敗は本人の画面の通知へ）、スケジュールのE2E |
+| #187 | CSPの改善（design.md 0.84 §10.0、deployment.md §4.1）：画面の `style-src` から `'unsafe-inline'` をなくし、ライブラリが入れる決まった `<style>`（Nuxt UIの色、vaul-vue）だけをハッシュで許可（`frontend/server/utils/csp.ts` の `STYLE_HASHES`。単体テストで実際の中身と比べる）、アイコンをSVGのモードに、Markdownの表の寄せをクラスに。Djangoの応答に `SECURE_CSP`（管理画面のインラインの `<style>` はnonce）、Swagger UIは開発時だけ |
 | #87 | 発言の渡し方（design.md 0.51 §5.5・§11.4、harness.md §7.5・§10.1・§10.2・§10.4）：発言の種類の選択をなくし、`/`・`@` を指定した発言も親へ渡す。Skill・Connectorの一覧を発言ごとに作り直し、`skill`・`connector` の引数を文字列にする。Runがアクセスできるものを権限モデルだけで決め、`/`・`@`、タスクの定義、Skillの宣言と `tools` は使用の指示にする（タスク・評価のRunも絞らない） |
 
 各PRの中身は、Pull Requestの説明と設計書を見る。
@@ -114,14 +115,13 @@
 - **SSOのアカウント確認**：許可したメールドメイン、Microsoftはテナントを固定、Googleは `hd` の一致が必須（未設定なら起動しない）。
 - **テスト**：ローカルでもCIでもPostgreSQLで実行する（SQLiteは使わない）。PostgreSQLが起動していなければ、pytestは起動のコマンドを案内して止まる。NOTIFY/LISTENも実際のPostgreSQLで確かめる。
 - **静的ファイル**：本番はnginxが `/api/static/` で返す（`static` サービスが共有ボリュームへコピー）。開発時はUvicornが返す。WhiteNoiseは使わない。
-- **CSP**：画面のHTMLのCSPはfrontendが付け、インラインのスクリプトは返すHTMLから計算したハッシュで許可する（deployment.md §4.1）。
+- **CSP**：画面のHTMLのCSPはfrontendが付け、インラインのスクリプトは返すHTMLから計算したハッシュで許可する。スタイルも `'unsafe-inline'` を使わず、ライブラリが入れる決まった `<style>` をハッシュの定数で許可する（色・ライブラリの版を変えると単体テストが新しいハッシュを示す）。Djangoの応答は `SECURE_CSP` で付ける（deployment.md §4.1）。
 - **CI**：変更したディレクトリに関係するworkflowだけを動かす。Actionはコミットのsha、公式イメージはdigestで固定し、公開から2週間以内の版は使わない。
 - **資料のアプリ名**：Pythonの標準ライブラリの `resource` と重なるので `resources` にした。
 - **マージ**：squash mergeを基本にし、コミットを残す価値があるときだけ通常のmerge。`main` に入るコミットには、条件を満たせば `[skip ci]` を付ける（development.md §1、§4.1）。
 
 ## 3 まだないもの・課題
 
-- CSPの `style-src 'unsafe-inline'` はそのまま（Nuxt UIとVueがスタイルをインラインで入れるため。deployment.md §4.1）。Djangoの画面（`/api/admin/`、Swagger UI）にはCSPを付けていない。
 - E2Eで後回しにしたもの：Skillの修正チャット（`[skill-edit]` は公開まで進み、流すたびに `seed_dev` のSkillの版が増えるので入れなかった）、Skillの画面での作成・公開・評価、タスク・Connector・出口等の作成と変更の画面（作ると流すたびに増える）、個人Connectorの Microsoft と、個人のタスク・スケジュールでの利用（#184 はGoogleで接続・会話・切断だけ）。
 - 応答の途中の停止で後回しにしたもの：プロバイダへつなぐ途中（TCPの接続・TLSの確立）の打ち切り、Draftの評価の判定の呼出しの打ち切り、打ち切った応答の届かない推論・Tool呼出しの分の利用量、プロバイダのエラーで切れた応答の利用量の見積もり（今も数えない）、途中までの文をサブエージェントから親へ返すこと。
 - CI：本体のイメージのレジストリへのpush（使うレジストリが未決。design.md §13）、Sandboxのイメージのmulti-arch（arm64）のビルドとDocker Hubへのpush・脆弱性スキャン（公開先のorgが未決）。
@@ -168,9 +168,13 @@
 
 **今の状態（2026-11-03。2026-11-11 に⑦まで進んだ）**：design.md §12の第1段階のうち、Skill（①〜⑤）と、Connector・タスク・配信（①〜⑦、Connectorの④a・④b）は終わった（#72・#73まで）。今は、業務（下の「第1段階の順番」の3）を作る前の整理を、利用者と決めた次の順で進めている。文書の整理は #74 と、その残り（design.md・harness.md の突き合わせ。#75）で、テストの高速化は #76 で行った（バックエンドのテスト全体は、手元（8コア）で約5分から約35秒に、4並列でも約45秒になった）。#74 では、status.md の終わった段階の「決めたこと・判断した点」を設計書と突き合わせ、設計書になかった今の動きに関わるものを design.md・authorization.md・harness.md・frontend-conventions.md・sandbox/CONTRACT.md へ移してから消した（経過・レビュー・確かめたことは消した。各PRの説明に残っている）。§1 はPRごとの短い一覧にした。確認用の道具は #77 で入れた（偽のLLM `fake_llm`、確認用のデータ `seed_dev`、ログイン済みのセッション `dev_session`。development.md §6）。 2026-11-06 に、agentセッションとSandboxのイメージの案を設計書へ反映した。実装は下の⑦（Sandboxのイメージ）まで済んだ。後回しにしていた画面・コマンドは、タスクの実行の論理削除（#151）、物理削除の管理コマンド（#152）、監査ログの画面#164で終わった。
 
-**次の作業**（#186 のマージを確かめてから）：利用者と選ぶ。スケジュールの受付の記録の清掃とE2Eは #186 で終わった。
+**次の作業**（#187 のマージを確かめてから）：利用者と選ぶ。CSPの改善は #187 で終わった。
 - 候補：対話の連携の残り（下の「これまでの経過（#122）」）、§3 のほかの課題（frontendのコンテナをなくす、後回しにしたE2E等）。
 - 個人Connectorで決めたこと（会話にしかない判断）：ファイルのToolは社内DBのToolと同じくいつも出す（接続していない人にも定義が載る）。サービスの処理はPluginにしない。取得は1つのファイルで100MBまで（`connector/files/base.py` の `MAX_DOWNLOAD_BYTES`）。
+
+これまでの経過（#187）：2026-12-11 に利用者が「CSPの改善」を選んだ。会話で決めたこと：Nuxt UIの色の `<style>` はnonceでなくハッシュで許可する（スクリプトの #146 と同じ形）。Swagger UIは本番では出さない（CDNの `@latest` とインラインのスクリプトを使うので、自分のサーバーから返す案（drf-spectacular-sidecar）より、開発時だけにする方を選んだ）。文書の文面は利用者に確かめた。実装で決めたこと：`'unsafe-inline'` を外して手元で巡ると、止まるのは① Nuxt UIの色のCSS変数の `<style>`（app.configの色で決まる固定の文字列。プラグインが一時的に入れるものも同じ中身）、② vaul-vue（Nuxt UIの `UDrawer`。`UDashboardSidebar` が狭い画面のドロワーのために読む。今の画面ではslideoverで、読まれていない）が読み込み時に入れるCSS、③ Nuxt Icon（CSSのモード）がアイコンごとに入れる `<style>`、④ Markdownの表の列の寄せ（markdown-itの `style="text-align:…"`）だった。①②はハッシュの定数（Nuxt UIの生成の処理を写して起動時に計算する案は、Nuxt UIの版で壊れやすいのでやめた）、③はSVGのモード（見た目は変わらないことを画面の写しで確かめた）、④はクラス（`text-left` 等）にした。Djangoは標準の `ContentSecurityPolicyMiddleware` で、JSONのAPIを含むすべての応答に同じCSPを付ける（`default-src 'none'`）。管理画面のテンプレートは `csp_nonce_attr` でnonceを付けるので、context processor `csp` を足した。Swagger UIは `csp_override({})` でCSPを外す（開発時だけ）。
+
+#187 で確かめたこと：手元で、バックエンドのテスト全体（1744件成功、76件は飛ばした）・ruff・mypy、フロントエンドのlint・整形・型・単体テスト（199件）・ビルド。本番と同じ構成を手元で立てた（Homebrewのnginxに `sites/http.conf` と snippets を当て、upstreamを127.0.0.1に、`/_protected/` を一時のディレクトリに、`/api/static/` だけuvicornへ転送（DEBUGでは静的ファイルを集められないため）。ビルドしたfrontend・uvicorn・qcluster・偽のLLM・Sandbox（runc）・使い捨てのDB `yoriki_csp`）。Playwrightで `securitypolicyviolation` とコンソールのエラーを集め、5人（基盤管理者・`check-admin`・`check-lead`・`check-member`・`check-platform`）で同じオリジンのリンクを辿って全画面を巡った（それぞれ45・16・8・11・33画面。幅1400pxと420pxの両方）。違反は0件。会話（`[todo]`・`[shell]`・`[file]`・`[ask]`、成果物）、狭い画面のサイドバー、タスクの作成のダイアログ、Skillの詳細、Django管理画面（一覧・追加・変更）でも0件。E2E全体（25件。CSPの1件は、`'unsafe-inline'` がないこと、差し込んだ `<style>` が止まることを足した）が上の構成で成功した。試していないこと：Markdownの表を含む応答の画面での表示（偽のLLMの応答に表がない。単体テストとCSSにクラスがあることだけ）、vaul-vueのドロワーを実際に開くこと（画面で使っていない）、Chromium以外のブラウザ、GitHub ActionsのE2E（ラベル `e2e`）、Cloudflareの裏。Codexのレビューは受けていない。
 
 これまでの経過（#186）：2026-12-10 に利用者が §3 の課題から「スケジュールの入口の後回し」を選び、範囲を受付の記録の清掃とE2Eにした（祝日・入口ごとのタイムゾーン・管理できる人全員への知らせは要らないとした）。決めたこと（design.md 0.83 §4.2・§8、development.md §6.1・§6.4 に書いた。文面は利用者に確かめた）：Runを持たない受付（始められなかった・停止中で動かさなかった・Runを物理削除した）を受けてから30日で消す（日数は固定。入口ごとの最新の1件は残す。その受付を指す画面の通知も一緒に消える。Runを持つものとWebhookの受付は消さない）。E2Eは、`seed_dev` が確認用のタスクに年1回のスケジュールの入口を用意し、DEBUGのときだけの開発用の口で次の予定時刻を今にして、実際の発火の処理（`fire_schedule`）を通す。実装で決めたこと：清掃は1000行ずつ消す（毎分の式で停止したままの入口は1日1440行増える）。開発用の口はログインした本人が管理できるタスクのスケジュールの入口だけを動かし、入口の停止中等で動かさなければ409を返す。devtoolsのURLは、偽の同意の画面（`YORIKI_DEV_FAKE_OAUTH` のときだけ）も含めて `app/urls.py` がDEBUGのときに入れる。確認用のタスクの失敗の通知先は本人の画面の通知（入口に要るため。`notify_events` は失敗だけ）。E2Eは画面のJavaScriptと同じくCSRFのCookieをヘッダーに付けて口を呼び、受付の履歴からそのRunの画面を開いて完了を確かめる。
 
@@ -359,7 +363,7 @@
      - 確かめたこと：テスト（数えるRunと状態、部門の上書きと0、会話・次の依頼・評価の受付、APIの設定と表示）。apiと `pnpm dev` で、管理画面の既定と部門の上書き、2つ目の会話が同時実行数で断られて理由がトーストに出ること、「利用量」の表示をPlaywrightで確かめた（qclusterなし）。同時の受付で上限を超えないこと（行のロック）は、並行のテストでは確かめていない。タスク・評価が断られるところは画面では見ていない（テストだけ）。
      - 手元のDB：確認のために、開発用のDB `yoriki` に `seed_dev` のデータ（Runtime Profileを含む）を入れ、`check-admin` をGroup「予算の管理者」に入れた（`seed_dev` を流し直すと外れうる）。上限は空に戻した。`check-member` の会話に順番待ちのRunが1つ残っている。作り直してよい。
 
-マイグレーションは後でリセットするので、古い行の移行は考えなくてよい。業務は人間が作り、足りない機能をエージェントが直す。外部のSkillの取り込みは、いったん検討から外す。ほかの作業（クオータと予算の強制、CSP等）の順番は未決。
+マイグレーションは後でリセットするので、古い行の移行は考えなくてよい。業務は人間が作り、足りない機能をエージェントが直す。外部のSkillの取り込みは、いったん検討から外す。ほかの作業（クオータと予算の強制等）の順番は未決。
 
 **第1段階の順番**（design.md §12。1つの目的ごとに1つのPull Requestにして、上から進める）：
 
@@ -374,7 +378,7 @@
 3. **最初の2つの業務**（design.md §13。Skillとタスクとして作る）：請求書PDF → 社内DBと照合 → 取込用のCSV、契約書レビュー → Zapierへ結果。
 4. **Channel Plugin**（Teams・Slack・Discord。#115 の `plugin` のRegistryに、入口と出口のAdapterを1つのPluginとして足す）。
 
-並行してよいもの：実際のIdPでのログインの確認（client IDが用意でき次第）、CSPの改善。
+並行してよいもの：実際のIdPでのログインの確認（client IDが用意でき次第）。
 
 ## 5 作業を始めるときの手順
 

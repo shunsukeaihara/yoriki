@@ -26,6 +26,7 @@ from connector.models import (
     UserOAuthToken,
 )
 from connector.oauth import DEFAULT_DESCRIPTIONS, DEFAULT_NAMES, personal_version
+from delivery.models import Destination, NotifyEvent
 from llm.models import VERSION_FIELDS as MODEL_FIELDS
 from llm.models import LLMConnection, ModelProfile, ModelProfileVersion, ProviderKind
 from plugin import builtin
@@ -35,7 +36,16 @@ from runtime.registry import inspect_image
 from skill.models import CONTENT_FIELDS as SKILL_FIELDS
 from skill.models import Skill, SkillAssetRole, SkillDraft, SkillScope
 from task.models import REVISION_FIELDS as TASK_FIELDS
-from task.models import TaskDefinition, TaskDefinitionRevision, TaskInputType, TaskScope
+from task.models import (
+    SCHEDULE_TRIGGER,
+    TRIGGER_REVISION_FIELDS,
+    TaskDefinition,
+    TaskDefinitionRevision,
+    TaskInputType,
+    TaskScope,
+    TriggerBinding,
+    TriggerBindingRevision,
+)
 from user.models import Department, DepartmentMembership, User
 from utils.permissions import AppPermission, to_perm_str
 
@@ -153,6 +163,14 @@ TASK_CONTENT: dict[str, Any] = {
     ],
 }
 
+# 確認用のタスクのスケジュールの入口。年1回で、E2Eは開発用の口で今動かす（docs/development.md §6.4）
+SCHEDULE = "確認用のスケジュール（seed_dev）"
+SCHEDULE_CONTENT: dict[str, Any] = {
+    "schedule": "0 0 1 1 *",
+    "input_values": {"request": "スケジュールの確認"},
+    "unattended_connectors": False,
+}
+
 # 確認用の部門のSkill（公開済み）。会話で `/` で指定し、偽のLLMの [skill] で資料を読む（E2E）
 SKILL = "確認用のSkill（seed_dev）"
 SKILL_CONTENT: dict[str, Any] = {
@@ -240,7 +258,8 @@ class Seeder:
         if self.database:
             self._check_schema()
             self._connector(actor)
-        self._task(users[TASK_OWNER], profiles[TASK_MODEL])
+        task = self._task(users[TASK_OWNER], profiles[TASK_MODEL])
+        self._schedule(task, users[TASK_OWNER])
         self._skill(department, actor)
         if self.fake_oauth:
             self._oauth_app(actor, users[OAUTH_USER])
@@ -438,16 +457,22 @@ class Seeder:
                 connector.save(update_fields=["is_active", "updated"])
         self._log("Connector", f"{CONNECTOR}（全社。{state}）")
 
-    def _task(self, owner: User, model_profile: ModelProfile) -> None:
-        """確認用の社員の個人のタスク。個人のタスクは持ち主だけのものなので、持ち主と名前で探す"""
-        content = _version_fields(TaskDefinitionRevision, TASK_FIELDS, TASK_CONTENT | {"model_profile": model_profile})
+    def _task(self, owner: User, model_profile: ModelProfile) -> TaskDefinition:
+        """確認用の社員の個人のタスク。個人のタスクは持ち主だけのものなので、持ち主と名前で探す。
+        失敗は本人の画面の通知へ知らせる（スケジュールの入口に要る。design.md §4.2）"""
+        values = TASK_CONTENT | {
+            "model_profile": model_profile,
+            "destination": Destination.personal_in_app(),
+            "notify_events": [NotifyEvent.FAILED],
+        }
+        content = _version_fields(TaskDefinitionRevision, TASK_FIELDS, values)
         task = TaskDefinition.objects.filter(scope=TaskScope.PERSONAL, owner=owner, name=TASK, deleted=False).first()
         if task is None:
-            TaskDefinition.create_with_revision(
+            task = TaskDefinition.create_with_revision(
                 scope=TaskScope.PERSONAL, name=TASK, actor=owner, change_reason="確認用（seed_dev）", content=content
             )
             self._log("タスク", f"{TASK}（{owner.username} の個人のタスク。作成）")
-            return
+            return task
         before = task.current_revision_id
         task.revise(actor=owner, expected_version=task.version_number, change_reason="確認用（seed_dev）", **content)
         state = "そのまま" if task.current_revision_id == before else "新しい版"
@@ -455,6 +480,34 @@ class Seeder:
             task.set_suspended(False, actor=owner)
             state += "。再開しました"
         self._log("タスク", f"{TASK}（{owner.username} の個人のタスク。{state}）")
+        return task
+
+    def _schedule(self, task: TaskDefinition, owner: User) -> None:
+        """確認用のタスクのスケジュールの入口。停止・版を変えたときは元に戻す"""
+        content = _version_fields(TriggerBindingRevision, TRIGGER_REVISION_FIELDS, SCHEDULE_CONTENT)
+        binding = TriggerBinding.objects.alive().filter(task=task, name=SCHEDULE, extension=SCHEDULE_TRIGGER).first()
+        if binding is None:
+            TriggerBinding.create_with_revision(
+                task=task,
+                name=SCHEDULE,
+                actor=owner,
+                change_reason="確認用（seed_dev）",
+                content=content,
+                extension=SCHEDULE_TRIGGER,
+            )
+            self._log("スケジュールの入口", f"{SCHEDULE}（作成）")
+            return
+        before = binding.current_revision_id
+        binding.revise(
+            actor=owner, expected_version=binding.version_number, change_reason="確認用（seed_dev）", **content
+        )
+        state = "そのまま" if binding.current_revision_id == before else "新しい版"
+        if binding.suspended:
+            # 停止の間の予定は飛ばし、次の予定時刻を今から計算し直す（停止を解く画面と同じ）
+            binding.suspended, binding.next_fire_at = False, binding.schedule_next()
+            binding.save(update_fields=["suspended", "next_fire_at", "updated"])
+            state += "。再開しました"
+        self._log("スケジュールの入口", f"{SCHEDULE}（{state}）")
 
     def _oauth_app(self, actor: User, member: User) -> None:
         """偽の連携先（Google）。確認用の社員の接続は切り、個人Connectorの名前と説明を戻す（E2Eは未接続から始める）"""

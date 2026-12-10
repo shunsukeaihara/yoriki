@@ -20,7 +20,15 @@ from runtime.models import RuntimeProfile
 from runtime.registry import ImageReference, InspectedImage
 from skill.factories import SkillFactory
 from skill.models import Skill, SkillAction, SkillDraft, SkillScope, SkillVersion
-from task.models import TaskAction, TaskDefinition, TaskDefinitionRevision, TaskScope
+from task.checks import notifies_failure
+from task.models import (
+    TRIGGER_REVISION_FIELDS,
+    TaskAction,
+    TaskDefinition,
+    TaskDefinitionRevision,
+    TaskScope,
+    TriggerBinding,
+)
 from user.factories import DepartmentFactory, UserFactory
 from user.models import Department, DepartmentMembership, User
 from utils.permissions import AppPermission
@@ -65,6 +73,7 @@ def test_seed_is_idempotent(seeder):
     assert "モデル設定：偽モデル（seed_dev）（そのまま）" in second.lines
     assert "Connector：確認用DB（seed_dev）（全社。そのまま）" in second.lines
     assert "タスク：確認用のタスク（seed_dev）（check-member の個人のタスク。そのまま）" in second.lines
+    assert "スケジュールの入口：確認用のスケジュール（seed_dev）（そのまま）" in second.lines
     assert "Skill：確認用のSkill（seed_dev）（確認用の部門（seed_dev）。そのまま）" in second.lines
 
     member, lead, admin, platform = (User.objects.get(username=u) for u, _, _ in seed.USERS)
@@ -168,6 +177,27 @@ def test_seed_restores_the_task(seeder):
         3,
         seed.TASK_CONTENT["prompt_template"],
     )
+
+
+def test_seed_restores_the_schedule(seeder):
+    """確認用のタスクのスケジュールの入口（失敗は本人の画面の通知へ）。変えた・停止したものを元に戻す"""
+    seeder.database = False
+    seeder.run()
+    task = TaskDefinition.objects.get(name=seed.TASK)
+    assert task.current_revision is not None and notifies_failure(task.current_revision)
+    binding = TriggerBinding.objects.get(task=task, name=seed.SCHEDULE)
+    assert binding.is_schedule and binding.next_fire_at is not None
+    assert binding.current_revision is not None
+    fields = {name: getattr(binding.current_revision, name) for name in TRIGGER_REVISION_FIELDS}
+    binding.revise(actor=task.owner, expected_version=1, **(fields | {"schedule": "0 9 * * *"}))
+    TriggerBinding.objects.filter(pk=binding.pk).update(suspended=True, next_fire_at=None)
+
+    Seeder(database=False).run()
+    binding.refresh_from_db()
+    assert not binding.suspended and binding.next_fire_at is not None
+    assert binding.current_revision is not None
+    assert (binding.current_revision.number, binding.current_revision.schedule) == (3, "0 0 1 1 *")
+    assert binding.current_revision.input_values == {"request": "スケジュールの確認"}
 
 
 def test_seed_restores_changed_data(seeder):

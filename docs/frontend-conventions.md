@@ -49,7 +49,7 @@ API・認証・フォームの部品は、DRFの規約（snake_caseのJSON、カ
 | 項目 | 採用 |
 |---|---|
 | フレームワーク | Nuxt 4（`ssr: false` のSPA） |
-| UI | Nuxt UI 4（Tailwind CSS 4、Iconifyの `i-lucide-*` アイコン（外部へ取りに行かず、`@iconify-json/lucide` のデータをfrontendの `/_nuxt_icon` から返す。ほかの集まりのアイコンは使えない）、日付は `@internationalized/date`） |
+| UI | Nuxt UI 4（Tailwind CSS 4、Iconifyの `i-lucide-*` アイコン（外部へ取りに行かず、`@iconify-json/lucide` のデータをfrontendの `/_nuxt_icon` から返す。ほかの集まりのアイコンは使えない。CSPで止まらないよう、SVGのモードで描く。deployment.md §4.1）、日付は `@internationalized/date`） |
 | 多言語化 | @nuxtjs/i18n（§10） |
 | 状態 | Pinia（setup store） |
 | HTTP | axios＋qs、change-case（snake_case⇄camelCase） |

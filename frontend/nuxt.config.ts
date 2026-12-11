@@ -30,6 +30,9 @@ export default defineNuxtConfig({
     provider: 'server',
     localApiEndpoint: '/_nuxt_icon',
     fallbackToApi: false,
+    // <svg> で描く。既定の CSS のモードはアイコンごとに <style> を入れるので、CSP の style-src で止まる
+    // （docs/deployment.md §4.1）
+    mode: 'svg',
   },
   nitro: {
     // 開発時だけ、/api を Django（uvicorn）へ転送して画面と API を同じオリジンにする。

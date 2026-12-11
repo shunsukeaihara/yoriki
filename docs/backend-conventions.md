@@ -517,12 +517,17 @@ urlpatterns = [
         path("admin/", admin.site.urls),
         path("accounts/", include("allauth.urls")),
         path("schema/", SpectacularAPIView.as_view(), name="schema"),
-        path("schema/swagger-ui/", SpectacularSwaggerView.as_view(url_name="schema")),
         path("", include("user.urls")),
         path("", include("conversation.urls")),
         # ...各アプリ
     ])),
 ]
+
+# Swagger UIは開発時だけ。CDNとインラインのスクリプトを使うので、CSP（SECURE_CSP）を付けない
+if settings.DEBUG:
+    urlpatterns += [
+        path("api/schema/swagger-ui/", csp_override({})(SpectacularSwaggerView.as_view(url_name="schema"))),
+    ]
 ```
 
 - APIのURLはすべて `/api/` の下に置く。`app/urls.py` で `path("api/", include([...]))` とし、各アプリの `urls.py` はその中で `path("", include("<app>.urls"))` として取り込む。nginxと開発用のプロキシはパスを書き換えずに転送する（deployment.md §4.1）。
@@ -539,7 +544,7 @@ urlpatterns = [
 
 - リソース名は複数形のsnake_caseにする（例：`approval_requests`、`subscribed_boards`）。
 - 子リソースは `(?P<親名>[^/]+)/子` の形で入れ子にする。`basename` は `<prefix>_<リソース>_viewset` とする。
-- OpenAPIのスキーマとSwagger UIは、すべての環境で `/api/schema/` に置き、ログインした利用者だけが見られるようにする（`SPECTACULAR_SETTINGS` の `SERVE_PERMISSIONS` に `AppUser`）。Django管理画面（`/api/admin/`）は基盤管理者だけが使える。どちらも送信元のIPアドレスでは守らない（IPの制限は導入先が任意で追加する）。
+- OpenAPIのスキーマは、すべての環境で `/api/schema/` に置き、ログインした利用者だけが見られるようにする（`SPECTACULAR_SETTINGS` の `SERVE_PERMISSIONS` に `AppUser`）。Swagger UI（`/api/schema/swagger-ui/`）は開発時（DEBUG）だけ置く（本体をCDNから読み、インラインのスクリプトを使うので、本番のCSPと両立しない。deployment.md §4.1）。Django管理画面（`/api/admin/`）は基盤管理者だけが使える。どちらも送信元のIPアドレスでは守らない（IPの制限は導入先が任意で追加する）。
 - テストでも `/api/` から始まるURLで呼ぶ（例：`/api/app/v1/runs/{uid}/cancel/`）。
 
 ---

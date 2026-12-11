@@ -23,4 +23,12 @@ describe('renderMarkdown', () => {
     expect(html).toContain('target="_blank"')
     expect(html).toContain('rel="noopener noreferrer"')
   })
+
+  it('表の列の寄せは style 属性でなくクラスで書く（CSP の style-src で止まらないように）', () => {
+    const html = renderMarkdown('| a | b | c |\n|:--|:-:|--:|\n| 1 | 2 | 3 |')
+    expect(html).not.toContain('style=')
+    expect(html).toContain('<th class="text-left">a</th>')
+    expect(html).toContain('<td class="text-center">2</td>')
+    expect(html).toContain('<td class="text-right">3</td>')
+  })
 })

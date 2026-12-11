@@ -78,15 +78,19 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/)" = 301
           # フロントエンド（SPAのHTML）とセキュリティのヘッダー
           curl -fsSk -D headers.txt -o /dev/null $base/login
-          # CSPは1つだけで、インラインのスクリプトはハッシュで許可する
+          # CSPは1つだけで、インラインのスクリプトとスタイルはハッシュで許可する
           test "$(grep -ci '^content-security-policy:' headers.txt)" = 1
           grep -qi "^content-security-policy:.*script-src 'self' 'sha256-" headers.txt
-          if grep -i '^content-security-policy:' headers.txt | grep -q "script-src[^;]*'unsafe-inline'"; then exit 1; fi
+          grep -qi "^content-security-policy:.*style-src 'self' 'sha256-" headers.txt
+          if grep -i '^content-security-policy:' headers.txt | grep -q "'unsafe-inline'"; then exit 1; fi
           grep -qi '^strict-transport-security:' headers.txt
           # API（未ログイン）とCSRFのCookie
           curl -fsSk -c cookies.txt $base/api/app/v1/auth/session/ | grep -q '"is_authenticated":false'
           grep -q csrftoken cookies.txt
           test "$(curl -sk -o /dev/null -w '%{http_code}' $base/api/app/v1/my/)" = 401
+          # Djangoの応答のCSP（SECURE_CSP）
+          curl -fsSk -D api-headers.txt -o /dev/null $base/api/ping/
+          grep -qi "^content-security-policy: default-src 'none'" api-headers.txt
           # 管理画面の静的ファイルをnginxが返す
           css=$(curl -fsSk $base/api/admin/login/ | grep -o '/api/static/admin/css/base\.[0-9a-f]*\.css' | head -1)
           test -n "$css"

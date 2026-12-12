@@ -8,6 +8,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from conversation.evaluation import JUDGE_SYSTEM, JUDGE_TOOL
 from devtools.fake_llm import DEFAULT_SCENARIO, FakeLLMServer, Responder, Scenario, ScenarioError, Turn
 from harness.context import STOPPED_REPLY
 from llm.models import LLMConnection, ProviderKind
@@ -314,3 +315,17 @@ def test_default_scenario_reads_a_file_from_a_files_connector():
     name, _turn, reply = responder.choose(body(messages, tools=tools))
     assert name == "ファイルの中身で答える"
     assert "コード,取引先名" in reply["text"]
+
+
+def test_default_scenario_judges_a_draft_evaluation():
+    """既定の台本の判定：Draftの評価の判定（evaluation.py の system prompt と Tool）に、決まった判定を返す。
+    依頼の文に台本の語があっても、判定のルールを選ぶ（E2EのDraftの評価）"""
+    responder = Responder(DEFAULT_SCENARIO)
+    messages = [
+        {"role": "system", "content": JUDGE_SYSTEM},
+        {"role": "user", "content": "<request>\n[skill] 取引先を確かめて\n</request>"},
+    ]
+    name, _turn, reply = responder.choose(body(messages, tools=(JUDGE_TOOL,)))
+    assert name == "Draftの評価を判定する"
+    assert reply["tool_calls"][0]["name"] == JUDGE_TOOL
+    assert reply["tool_calls"][0]["arguments"]["verdict"] == "same"

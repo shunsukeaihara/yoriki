@@ -76,7 +76,7 @@ VS Codeを標準のエディタとし、リポジトリの `.vscode/settings.jso
 - `any` は使わない。どうしても必要な場合は、理由をコメントに書いて `// eslint-disable-next-line` で1行だけ外す。
 - 単体テスト（Vitest）は導入済み（書き方は frontend-conventions.md §13）。E2E（Playwright）は `frontend/e2e/` に置く（設定は `frontend/playwright.config.ts`）。
 - 単体テストは、`composables/`（`createSubmit`、`getValidationError`、日付の変換等）と `D*` ラッパーの値の受け渡しを対象にする。
-- E2Eは、ログイン、会話の送信、Runの停止・回答、タスクの手動実行、会話でのConnector・Skill・サブエージェント、個人Connector（偽の連携先で接続・会話でのファイル・切断）、スケジュールの入口（今動かして、受付の履歴とRunの結果。§6.4）、管理画面（permissionでの出し分け、一覧と詳細、部門の所属、監査ログ）など、主要な流れだけに絞る。使うもの（タスク・Skill・Connector・管理画面のユーザー等）は画面から作らず、`seed_dev`（§6.1）で用意する（E2Eのデータは消さないので、作ると流すたびに増える）。APIはテスト用のバックエンドを起動して使い、モックで置き換えない。モデルだけは偽のLLM（§6.2）を使う。
+- E2Eは、ログイン、会話の送信、Runの停止・回答、タスクの手動実行、会話でのConnector・Skill・サブエージェント、個人Connector（偽の連携先で接続・会話でのファイル・切断）、スケジュールの入口（今動かして、受付の履歴とRunの結果。§6.4）、Skillの作成・評価・公開と会話からの編集、タスク・入口（Webhook・スケジュール）・接続先・Connector・出口の作成と変更、個人Connectorの個人のタスク・スケジュールでの利用、管理画面（permissionでの出し分け、一覧と詳細、部門の所属、監査ログ）など、主要な流れだけに絞る。使うもの（タスク・Skill・Connector・管理画面のユーザー等）は画面から作らず、`seed_dev`（§6.1）で用意する（E2Eのデータは消さないので、作ると流すたびに増える）。作成・変更の流れを確かめるE2Eでは、名前に実行ごとに違う語を付けて画面から作り、同じテストの最後に画面から削除する（途中で失敗したときは残るが、名前が違うので次の実行には影響しない）。APIはテスト用のバックエンドを起動して使い、モックで置き換えない。モデルだけは偽のLLM（§6.2）を使う。
 - E2Eは、起動済みのYoriki（`YORIKI_E2E_BASE_URL`。既定は `http://localhost:3000`）に対して動かす。手元では、§6の手順でデータ（`seed_dev --sandbox-image ...`）を入れ、`fake_llm`・api・qcluster・`pnpm dev` を起動してから `pnpm test:e2e` を流す（ブラウザは初回に `pnpm exec playwright install --only-shell chromium`）。CIと同じ構成は `deploy/compose.e2e.yaml` と `.github/workflows/e2e.yml` を見る。
 - E2Eのデータは消さずに残る（会話等）。ほかのデータと重なっても結果が変わらないよう、依頼ごとに違う語を付けて確かめる。失敗を隠さないよう、やり直し（retries）はしない。
 - E2Eの要素は、役割・ラベル・文言で探す。それで決められないときだけ `data-testid` を付ける。
@@ -179,7 +179,7 @@ docker push localhost:5001/yoriki-sandbox-docs:dev
 | | 確認用の別の部門（seed_dev） | 誰も所属しない。所属の付け外しの確認（E2Eの管理画面）で、`check-member` を足して外す（足したままなら、次の `seed_dev` で外れる） |
 | ユーザー | `check-member` | 確認用の社員。permissionなし |
 | | `check-lead` | 確認用の部門の担当。部門のSkillの編集・公開、部門のタスクの管理 |
-| | `check-admin` | 確認用の全社の担当。すべての部門の管理、全社のSkill・タスク、Connector・接続先、出口の管理。確認用のデータの作成者 |
+| | `check-admin` | 確認用の全社の担当。すべての部門の管理、全社のSkill・タスク、Connector・接続先、出口の管理。確認用のデータの作成者。E2Eで接続先・Connector・出口・全社のタスクを作って消す |
 | | `check-platform` | 確認用の基盤の担当（E2Eの管理画面）。LLMの接続・モデル設定・Runtime Profile・Connector・接続先・ユーザーを見る、部門と所属を変える、監査ログを見る |
 | LLMの接続 | 偽LLM（seed_dev） | ローカルLLM。`--llm-url`（既定 `http://127.0.0.1:8765/v1`。`fake_llm` の既定）。接続先は作った後に変えないので、`--llm-url` を変えると前の接続を消して新しい接続を作る |
 | | つながらないLLM（seed_dev） | `http://127.0.0.1:9/v1`。再試行の後のモデルの切り替えの確認に使う |
@@ -187,7 +187,7 @@ docker push localhost:5001/yoriki-sandbox-docs:dev
 | | 偽モデル・推論（seed_dev） | `fake-reasoning`。effortは low・medium・high |
 | | つながらないモデル（seed_dev） | つながらない接続を使う |
 | Runtime Profile | 文書処理（seed_dev） | `--sandbox-image` を指定したときだけ。管理画面と同じくレジストリで確かめる（手元のレジストリは `YORIKI_SANDBOX_INSECURE_REGISTRIES=localhost:5001` が要る）。資源の上限は、管理画面で変えた値を残す。既定のRuntime Profileがなければ既定にする |
-| スキーマ | `devtools_check` | YorikiのDBの中に作る。表 `vendors`（取引先3件）・`invoices`（請求3件）は毎回作り直す。2つの表だけを読むロール `devtools_check_ro` を作る（PostgreSQLのクラスタで共有。DBの利用者にロールを作る権限が要る。`deploy/compose.dev.yaml` のものは持っている） |
+| スキーマ | `devtools_check` | YorikiのDBの中に作る。表 `vendors`（取引先3件）・`invoices`（請求3件）は毎回作り直す。2つの表だけを読むロール `devtools_check_ro` を作る（PostgreSQLのクラスタで共有。DBの利用者にロールを作る権限が要る。`deploy/compose.dev.yaml` のものは持っている）。E2Eは、このロール（パスワード `check-ro-pass`）で同じDBにつなぐ接続先を画面から作る |
 | Connector | 確認用DB（seed_dev） | 全社。上のスキーマの2つの表を公開する。接続先は「確認用DBの接続（seed_dev）」。`--skip-database` でスキーマと一緒に飛ばす |
 | タスク | 確認用のタスク（seed_dev） | `check-member` の個人のタスク。入力は「依頼」（文字・必須）と「資料」（ファイル・任意）で、依頼をそのままプロンプトに埋め込む。依頼に台本の語（§6.2）を書くと、その動きをする（E2Eの手動実行）。中身を変えた・停止したときは元に戻す |
 | 個人Connectorの連携先 | 偽のGoogle | `YORIKI_DEV_FAKE_OAUTH=true`（§6.3）のときだけ。client ID `seed-dev-fake-google`、自社のドメイン `example.co.jp`。ほかのGoogleの連携先があれば止まる。`check-member` の接続を切り、個人Connector「Google Drive」の名前と説明を戻す（E2Eは未接続から始める） |
@@ -245,6 +245,7 @@ OpenAI互換の `POST /v1/chat/completions`（ストリーミングだけ）と 
 - `reply`：`text`、`tool_calls`（`{"name", "arguments"}` の配列）、`finish`（`stop`・`length`・`tool_calls`。省くと、Toolを呼ぶなら `tool_calls`、ほかは `stop`）、`delay`（最初に待つ秒数）、`chunk_delay`（20文字ずつに分けて送るときの間の秒数）、`status`・`error`（HTTPのエラーの状態と文）。
 - ルールの `times`：同じ要求（モデルと発言の並びが同じ）に、最初の何回だけ合うか。Runnerの再試行の確認に使う。台本を読み直すと数え直す。
 - `${名前}` は文字列の中で置き換える。`prompt`（今の依頼の最初の利用者の発言の1行目。100文字まで）、`step`、`called`、`result`（最後のToolの結果。1000文字まで）、`model`、`skill`・`connector`（最後の `<runtime_context>` の一覧の最初の名前）と、`match` のグループ。知らない名前はそのまま残す（シェルの `${HOME}` 等を書ける）。
+- Draftの評価の判定（`report_verdict`。design.md §3.7.1）には、依頼の語によらず、いつも「同じ」と決まった理由を返す。
 - 推論の途中経過は返さない。`tool_choice` で指定されたToolも自動では呼ばないので、必要ならルールに書く（要求の `tool_choice` は `--dump` で確かめる）。
 
 ### 6.3 偽の連携先（`YORIKI_DEV_FAKE_OAUTH`）

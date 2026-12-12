@@ -14,9 +14,17 @@ export const PLATFORM = {
   name: '確認用の基盤の担当',
 }
 
+// seed_dev の確認用の全社の担当（Connector・接続先・出口の管理、全社のタスク）
+export const ADMIN = {
+  email: 'check-admin@example.co.jp',
+  password: MEMBER.password,
+  name: '確認用の全社の担当',
+}
+
 /** ログインした状態（Cookie）を置くファイル。auth.setup.ts が作る */
 export const AUTH_FILE = 'test-results/.auth/member.json'
 export const PLATFORM_AUTH_FILE = 'test-results/.auth/platform.json'
+export const ADMIN_AUTH_FILE = 'test-results/.auth/admin.json'
 
 // seed_dev が作るもの（docs/development.md §6.1）
 export const SEED = {
@@ -86,3 +94,14 @@ export const stopButton = (page: Page) => page.getByRole('button', { name: '停�
 
 /** Run が終わるまで待つ（動いている間だけ「停止」が出る） */
 export const expectFinished = (page: Page) => expect(stopButton(page)).toBeHidden()
+
+/**
+ * スケジュールの入口を、開発用の口で今動かす（docs/development.md §6.4）。画面の JavaScript と同じく、CSRF の Cookie を
+ * ヘッダーに付けて送る。応答は、始めた Run（`run`）か、始められなかった理由（`failure`）
+ */
+export const fireSchedule = (page: Page, triggerId: string) =>
+  page.evaluate(async (path) => {
+    const token = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/)?.[1] ?? ''
+    const response = await fetch(path, { method: 'POST', headers: { 'X-CSRFToken': token } })
+    return { status: response.status, body: await response.json() }
+  }, `/api/dev/schedules/${triggerId}/fire/`)

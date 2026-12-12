@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { AUTH_FILE, expectFinished, runStatus, uniqueWord } from './support'
+import { AUTH_FILE, expectFinished, fireSchedule, runStatus, uniqueWord } from './support'
 
 // 確認用の社員の個人のタスク（seed_dev。docs/development.md §6.1）。依頼に偽の LLM の台本の語を書いて動きを選ぶ
 test.use({ storageState: AUTH_FILE })
@@ -67,12 +67,7 @@ test('スケジュールの入口を今動かすと、受付の履歴から実�
   await expect(page).toHaveURL(/\/tasks\/[^/]+\/triggers\/[^/]+$/)
   const [, taskId, triggerId] = new URL(page.url()).pathname.match(/^\/tasks\/([^/]+)\/triggers\/([^/]+)$/) ?? []
 
-  // 画面のJavaScriptと同じく、CSRFのCookieをヘッダーに付けて送る
-  const fired = await page.evaluate(async (path) => {
-    const token = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/)?.[1] ?? ''
-    const response = await fetch(path, { method: 'POST', headers: { 'X-CSRFToken': token } })
-    return { status: response.status, body: await response.json() }
-  }, `/api/dev/schedules/${triggerId}/fire/`)
+  const fired = await fireSchedule(page, triggerId ?? '')
   expect(fired.status).toBe(200)
   expect(fired.body.failure).toBe('')
   const runId: string = fired.body.run
@@ -83,4 +78,80 @@ test('スケジュールの入口を今動かすと、受付の履歴から実�
   await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}/runs/${runId}$`))
   await expect(page.getByText(/を受け取りました。/)).toBeVisible()
   await expect(runStatus(page)).toHaveText('完了')
+})
+
+// 画面で個人のタスクを作り、入力の項目を足して実行し、スケジュールの入口を足して変え、最後に削除する。作ったものは
+// 削除するので、流すたびに一覧が長くならない（途中で失敗したときは残るが、名前が毎回違うので次の実行には影響しない）
+test('個人のタスクを作って実行し、スケジュールの入口を足して変え、削除できる', async ({ page }) => {
+  const name = `${uniqueWord()} のタスク`
+  await page.goto('/tasks')
+  await page.getByRole('button', { name: 'タスクを作る' }).click()
+  const create = page.getByRole('dialog', { name: 'タスクを作る' })
+  await create.getByLabel('名前').fill(name)
+  await create.getByLabel('依頼文').fill('確かめて答えてください。')
+  await create.getByRole('button', { name: '作る', exact: true }).click()
+  await expect(page).toHaveURL(/\/tasks\/[^/]+$/)
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
+  await expect(page.getByText('版 1', { exact: true })).toBeVisible()
+
+  // 入力の項目を足して依頼文に埋め込み、失敗を画面の通知で知らせる（スケジュールの入口に要る）
+  await page.getByRole('button', { name: '項目を足す' }).click()
+  await page.getByLabel('名前', { exact: true }).last().fill('request')
+  await page.getByLabel('画面に出す名前').fill('依頼')
+  await page.getByRole('checkbox', { name: '必須' }).check()
+  await page.getByLabel('依頼文').fill('{{ inputs.request }}')
+  await page.getByRole('button', { name: '通知先' }).click()
+  await page.getByRole('option', { name: '画面の通知（本人）' }).click()
+  await page.getByRole('checkbox', { name: '失敗' }).check()
+  await page.getByLabel('変更の理由').fill('入力の項目を足す')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('版 2', { exact: true })).toBeVisible()
+
+  // 足した項目に値を渡して実行する
+  const word = uniqueWord()
+  await page.getByRole('button', { name: '実行', exact: true }).click()
+  const run = page.getByRole('dialog')
+  await run.getByLabel('依頼').fill(`${word} を確かめて`)
+  await run.getByRole('button', { name: '実行', exact: true }).click()
+  await expect(page.getByText('実行を始めました', { exact: true })).toBeVisible()
+  await page.getByRole('table').getByRole('link').first().click()
+  // 入力の値は依頼文に埋め込まれる（データとして囲まれる）
+  await expect(page.getByText(/を受け取りました。/)).toContainText(`${word} を確かめて`)
+  await expect(page.getByText(`タスク「${name}」・版 2`)).toBeVisible()
+  await expect(runStatus(page)).toHaveText('完了')
+
+  // スケジュールの入口を足し、時刻を変える（版が増える）
+  await page.goBack()
+  await page.getByRole('tab', { name: '入口' }).click()
+  await page.getByRole('button', { name: '入口を追加' }).click()
+  const add = page.getByRole('dialog', { name: '入口を追加' })
+  const schedule = `${uniqueWord()} の朝の確認`
+  await add.getByLabel('名前').fill(schedule)
+  await add.getByRole('button', { name: '毎日', exact: true }).click()
+  await add.getByLabel('依頼').fill('スケジュールの依頼')
+  await add.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(add).toBeHidden()
+  await expect(page.getByRole('row', { name: new RegExp(schedule) })).toContainText('毎日 09:00')
+  await page.getByRole('link', { name: schedule }).click()
+  await expect(page).toHaveURL(/\/tasks\/[^/]+\/triggers\/[^/]+$/)
+  await page.getByRole('button', { name: '平日', exact: true }).click()
+  // 時刻は区切りごとの入力なので、キーで打つ
+  await page.getByRole('spinbutton', { name: '時' }).click()
+  await page.keyboard.type('10')
+  await expect(page.getByRole('spinbutton', { name: '時' })).toHaveText('10')
+  await page.getByLabel('変更理由').fill('平日の10時にする')
+  await page.getByRole('button', { name: '更新', exact: true }).click()
+  await expect(page.getByRole('definition').filter({ hasText: '平日 10:00' })).toBeVisible()
+  await page.getByRole('tab', { name: '版の履歴' }).click()
+  await expect(page.getByText('平日の10時にする')).toBeVisible()
+
+  // 入口を削除し、タスクも削除すると一覧から消える
+  await page.getByRole('button', { name: '削除', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
+  await expect(page).toHaveURL(/\/tasks\/[^/]+\?tab=triggers$/)
+  await expect(page.getByRole('link', { name: schedule })).toBeHidden()
+  await page.getByRole('button', { name: '削除', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
+  await expect(page).toHaveURL(/\/tasks$/)
+  await expect(page.getByRole('link', { name, exact: true })).toBeHidden()
 })

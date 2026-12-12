@@ -7,6 +7,16 @@
       "reply": {"text": "（偽のLLMの要約）ここまでの依頼と作業の要約です。"}
     },
     {
+      "name": "Draftの評価を判定する",
+      "when": {"system": "You compare two runs", "tools": "report_verdict"},
+      "reply": {
+        "text": "",
+        "tool_calls": [
+          {"name": "report_verdict", "arguments": {"verdict": "same", "reason": "偽のLLMの判定です。どちらも同じ答えでした。"}}
+        ]
+      }
+    },
+    {
       "name": "エラー（同じ要求に2回）",
       "when": {"prompt": "[error]"},
       "times": 2,

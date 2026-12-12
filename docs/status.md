@@ -2,7 +2,7 @@
 
 作業を引き継ぐための文書。何ができていて、何が決まっていて、次に何をするかをまとめる。作業の区切りごとに更新する。
 
-- 最終更新：2026-12-11（CSPの改善（画面の `style-src` の `'unsafe-inline'` をなくし、Djangoの応答にもCSPを付けた）を #187 で入れた。次の作業は利用者と選ぶ。§4）
+- 最終更新：2026-12-12（後回しにしたE2E（Skill・タスクと入口・接続先・Connector・出口の作成と変更、個人Connectorの個人のタスク・スケジュールでの利用）を #188 で入れた。次の作業は利用者と選ぶ。§4）
 - 何を作るかは [design.md](design.md)（実装の順番は §12）、どう書くかは各規約（[backend-conventions.md](backend-conventions.md)、[frontend-conventions.md](frontend-conventions.md)、[development.md](development.md)、[deployment.md](deployment.md)）を正とする。本書と食い違う場合は、それらを優先する。
 
 ---
@@ -96,6 +96,7 @@
 | #185 | テーマの色（frontend-conventions.md §2・§7）：意味の色をLP（`site/assets/style.css`）に合わせた独自のパレットにした（`app.config.ts`、`main.css` の `@theme`）。無効のボタンを薄くし、会話の画面の送信欄の下に余白を取った |
 | #186 | スケジュールの入口の残り（design.md 0.83 §4.2・§8、development.md §6.1・§6.4、deployment.md §7）：Runを持たない受付の記録を受けてから30日で消す（`task/cleanup.py`、1日1回のQ2のSchedule・管理コマンド `cleanup_trigger_receipts`。入口ごとの最新の1件は残す）、開発用の「今動かす」口（`POST /api/dev/schedules/<uid>/fire/`。`devtools/schedule.py`。devtoolsのURLはDEBUGのときに入れる）、`seed_dev` の確認用のスケジュールの入口（確認用のタスクの失敗は本人の画面の通知へ）、スケジュールのE2E |
 | #187 | CSPの改善（design.md 0.84 §10.0、deployment.md §4.1）：画面の `style-src` から `'unsafe-inline'` をなくし、ライブラリが入れる決まった `<style>`（Nuxt UIの色、vaul-vue）だけをハッシュで許可（`frontend/server/utils/csp.ts` の `STYLE_HASHES`。単体テストで実際の中身と比べる）、アイコンをSVGのモードに、Markdownの表の寄せをクラスに。Djangoの応答に `SECURE_CSP`（管理画面のインラインの `<style>` はnonce）、Swagger UIは開発時だけ |
+| #188 | 後回しにしたE2E（development.md §3.2・§6.1・§6.2）：作ったものは同じテストの最後に画面から削除する。Skillの作成・評価（偽のLLMの台本に評価の判定を足した）・公開と、入力欄の「編集」からのSkillの編集のRun、個人のタスクの作成・入力の項目・手動実行・スケジュールの入口の追加と変更、確認用の全社の担当 `check-admin` での接続先・Connector（公開する表・会話での照会）・出口（画面の通知）と全社のタスクのWebhookの入口、個人Connectorの個人のタスクの手動実行とスケジュール（無人の実行の許可の有無） |
 | #87 | 発言の渡し方（design.md 0.51 §5.5・§11.4、harness.md §7.5・§10.1・§10.2・§10.4）：発言の種類の選択をなくし、`/`・`@` を指定した発言も親へ渡す。Skill・Connectorの一覧を発言ごとに作り直し、`skill`・`connector` の引数を文字列にする。Runがアクセスできるものを権限モデルだけで決め、`/`・`@`、タスクの定義、Skillの宣言と `tools` は使用の指示にする（タスク・評価のRunも絞らない） |
 
 各PRの中身は、Pull Requestの説明と設計書を見る。
@@ -122,7 +123,7 @@
 
 ## 3 まだないもの・課題
 
-- E2Eで後回しにしたもの：Skillの修正チャット（`[skill-edit]` は公開まで進み、流すたびに `seed_dev` のSkillの版が増えるので入れなかった）、Skillの画面での作成・公開・評価、タスク・Connector・出口等の作成と変更の画面（作ると流すたびに増える）、個人Connectorの Microsoft と、個人のタスク・スケジュールでの利用（#184 はGoogleで接続・会話・切断だけ）。
+- E2Eで後回しにしたもの：個人Connectorの Microsoft（偽の連携先がGoogleだけ）、Skillの評価の必須のケースと公開の条件（個人のSkillには必須の印を付けられないので、部門のSkillで確かめる）、Webhookの入口の取り出しの設定。
 - 応答の途中の停止で後回しにしたもの：プロバイダへつなぐ途中（TCPの接続・TLSの確立）の打ち切り、Draftの評価の判定の呼出しの打ち切り、打ち切った応答の届かない推論・Tool呼出しの分の利用量、プロバイダのエラーで切れた応答の利用量の見積もり（今も数えない）、途中までの文をサブエージェントから親へ返すこと。
 - CI：本体のイメージのレジストリへのpush（使うレジストリが未決。design.md §13）、Sandboxのイメージのmulti-arch（arm64）のビルドとDocker Hubへのpush・脆弱性スキャン（公開先のorgが未決）。
 - Compose：channel-listener（DiscordのGateway。DiscordのPRで作る）。
@@ -168,9 +169,13 @@
 
 **今の状態（2026-11-03。2026-11-11 に⑦まで進んだ）**：design.md §12の第1段階のうち、Skill（①〜⑤）と、Connector・タスク・配信（①〜⑦、Connectorの④a・④b）は終わった（#72・#73まで）。今は、業務（下の「第1段階の順番」の3）を作る前の整理を、利用者と決めた次の順で進めている。文書の整理は #74 と、その残り（design.md・harness.md の突き合わせ。#75）で、テストの高速化は #76 で行った（バックエンドのテスト全体は、手元（8コア）で約5分から約35秒に、4並列でも約45秒になった）。#74 では、status.md の終わった段階の「決めたこと・判断した点」を設計書と突き合わせ、設計書になかった今の動きに関わるものを design.md・authorization.md・harness.md・frontend-conventions.md・sandbox/CONTRACT.md へ移してから消した（経過・レビュー・確かめたことは消した。各PRの説明に残っている）。§1 はPRごとの短い一覧にした。確認用の道具は #77 で入れた（偽のLLM `fake_llm`、確認用のデータ `seed_dev`、ログイン済みのセッション `dev_session`。development.md §6）。 2026-11-06 に、agentセッションとSandboxのイメージの案を設計書へ反映した。実装は下の⑦（Sandboxのイメージ）まで済んだ。後回しにしていた画面・コマンドは、タスクの実行の論理削除（#151）、物理削除の管理コマンド（#152）、監査ログの画面#164で終わった。
 
-**次の作業**（#187 のマージを確かめてから）：利用者と選ぶ。CSPの改善は #187 で終わった。
-- 候補：対話の連携の残り（下の「これまでの経過（#122）」）、§3 のほかの課題（frontendのコンテナをなくす、後回しにしたE2E等）。
+**次の作業**（#188 のマージを確かめてから）：利用者と選ぶ。後回しにしたE2Eは #188 で入れた（残りは §3）。
+- 候補：対話の連携の残り（下の「これまでの経過（#122）」）、§3 のほかの課題（frontendのコンテナをなくす、ハーネスの圧縮の2段等）。
 - 個人Connectorで決めたこと（会話にしかない判断）：ファイルのToolは社内DBのToolと同じくいつも出す（接続していない人にも定義が載る）。サービスの処理はPluginにしない。取得は1つのファイルで100MBまで（`connector/files/base.py` の `MAX_DOWNLOAD_BYTES`）。
+
+これまでの経過（#188）：2026-12-12 に利用者が §3 の課題から「後回しにしたE2E」を選び、範囲を4つすべて（Skillの作成・評価・公開・修正チャット、タスクと入口の作成・変更、Connector・接続先・出口の作成・変更、個人Connectorの残り（Googleを個人のタスク・スケジュールで使う。Microsoftは入れない））にした。作ったものの片付けは「E2Eの中で画面から削除する」を選んだ（seed_dev で消す案、残す案もあった）。文書の文面（development.md §3.2・§6.1・§6.2、本書）は利用者に確かめた。実装で決めたこと：Skillの編集は seed_dev のSkillではなくE2Eで作った個人のSkillに対して、入力欄の一覧の「編集」から頼む（`request_skill_edit` の承認を経ない画面の正規の入口）。評価の判定は公開中の版があるときだけ動くので、版1を公開してからDraftを評価する。偽のLLMの台本の判定のルールは system prompt の語と `report_verdict` で合わせ、台本の語より先に照らす。Webhookは部門・全社のタスクだけで、失敗の通知先が要るので、`check-admin` が出口（画面の通知・全社）を作り、全社のタスクの通知先にして、送った後に通知欄に載ることまで見る。接続先のホスト等は環境で違うので、seed_dev の接続先の詳細から読み、パスワードは seed の決まった値を使う。スケジュールを今動かす口の呼出しは `support.ts` の `fireSchedule` にまとめた。作業中に見つけたこと：確認ダイアログを「最後のダイアログ」で探すと、確認が出る前に詳細の「削除」を押し直し、削除の要求が送られないままテストが通っていた（モーダルが開いている間は裏の一覧のリンクが役割で探せないため）。確認ダイアログは名前で探し、閉じてから一覧を見るようにした。アプリの不具合ではない。
+
+#188 で確かめたこと：手元で、`devtools` のテスト（48件。判定のルールの1件を足した）・ruff、フロントエンドのlint・整形・型。使い捨てのDB `yoriki_e2e` を作り直して `seed_dev`（`--sandbox-image` 付き）・偽のLLM・uvicorn・qcluster・`pnpm dev`（Sandboxはrunc）で、E2E全体を seed_dev を流し直さずに2回続けて流し、どちらも31件成功（CSPの1件は開発サーバーでは飛ばす）。流した後に、E2Eで作ったSkill・タスク・Connector・接続先・出口が残っていない（削除済みでないものが0件）ことをDBで確かめた。GitHub Actionsの #188 のCIは、ラベル `e2e` のE2E（gVisor。32件。CSPを含む）を含めてすべて成功した（E2Eは最初、ランナーで443番ポートが使用中でnginxが起動できずに失敗し、流し直して成功した。変更とは関係ない）。Codexのレビューは受けていない。
 
 これまでの経過（#187）：2026-12-11 に利用者が「CSPの改善」を選んだ。会話で決めたこと：Nuxt UIの色の `<style>` はnonceでなくハッシュで許可する（スクリプトの #146 と同じ形）。Swagger UIは本番では出さない（CDNの `@latest` とインラインのスクリプトを使うので、自分のサーバーから返す案（drf-spectacular-sidecar）より、開発時だけにする方を選んだ）。文書の文面は利用者に確かめた。実装で決めたこと：`'unsafe-inline'` を外して手元で巡ると、止まるのは① Nuxt UIの色のCSS変数の `<style>`（app.configの色で決まる固定の文字列。プラグインが一時的に入れるものも同じ中身）、② vaul-vue（Nuxt UIの `UDrawer`。`UDashboardSidebar` が狭い画面のドロワーのために読む。今の画面ではslideoverで、読まれていない）が読み込み時に入れるCSS、③ Nuxt Icon（CSSのモード）がアイコンごとに入れる `<style>`、④ Markdownの表の列の寄せ（markdown-itの `style="text-align:…"`）だった。①②はハッシュの定数（Nuxt UIの生成の処理を写して起動時に計算する案は、Nuxt UIの版で壊れやすいのでやめた）、③はSVGのモード（見た目は変わらないことを画面の写しで確かめた）、④はクラス（`text-left` 等）にした。Djangoは標準の `ContentSecurityPolicyMiddleware` で、JSONのAPIを含むすべての応答に同じCSPを付ける（`default-src 'none'`）。管理画面のテンプレートは `csp_nonce_attr` でnonceを付けるので、context processor `csp` を足した。Swagger UIは `csp_override({})` でCSPを外す（開発時だけ）。
 

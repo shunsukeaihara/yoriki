@@ -155,6 +155,7 @@ def _purge(conversation_id: int, targets: QuerySet[Conversation]) -> bool:
     blob_ids = {pk for pk, _size in _session_blobs([conversation_id])}
     runs = Run.objects.filter(conversation=conversation)
     _keep_launch_cards(conversation)
+    _keep_evaluation_statuses(runs)
     # PROTECTで参照しているものを先に消す（配信 → Runのイベント、Tool呼出し → Attempt）
     Delivery.objects.filter(run__in=runs).delete()
     ChannelMessageReceipt.objects.filter(Q(run__in=runs) | Q(clarification__run__in=runs)).delete()
@@ -163,6 +164,18 @@ def _purge(conversation_id: int, targets: QuerySet[Conversation]) -> bool:
     conversation.delete()
     reserve_blobs(blob_ids)
     return True
+
+
+def _keep_evaluation_statuses(runs: QuerySet[Run]) -> None:
+    """Draftの評価の結果の行に、消すRunの状態を写す（Runへの参照は空になる）。検証の前に止めたケースは、状態をRunから
+    読んでいるため（design.md §3.7.1）"""
+    from skill.models import SkillEvaluationResult  # noqa: PLC0415  skillはrunのModelを参照するため
+
+    for side in ("base", "draft"):
+        for result in SkillEvaluationResult.objects.filter(**{f"{side}_run__in": runs}).select_related(f"{side}_run"):
+            run = getattr(result, f"{side}_run")
+            setattr(result, f"{side}_status", run.get_status_display())
+            result.save(update_fields=[f"{side}_status"])
 
 
 def _keep_launch_cards(conversation: Conversation) -> None:

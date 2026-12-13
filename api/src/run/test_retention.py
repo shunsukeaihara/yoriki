@@ -82,6 +82,8 @@ def test_evaluation_sessions_are_purged_ninety_days_after_the_evaluation():
     assert old.draft_run is None
     assert old.passed is True
     assert old.draft_check["reply"] == "確認しました"
+    # 検証の前に止めたケースのために、Runの状態も写す
+    assert old.draft_status == RunStatus.COMPLETED.label
     for kept in (recent, running):
         assert Conversation.objects.filter(pk=session(kept)).exists()
     assert Run.objects.filter(pk=chat.pk).exists()

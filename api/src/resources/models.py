@@ -24,6 +24,9 @@ class Resource(models.Model):
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", verbose_name=_("作成者")
     )
+    # 最後に付けた版の番号。参照のない版は清掃で消える（design.md §8）ので、残っている版から数えず、同じ番号を別の
+    # 原本に使わない
+    last_number = models.PositiveIntegerField(_("最後の版の番号"), default=0)
 
     created = models.DateTimeField(auto_now_add=True)
     updated = models.DateTimeField(auto_now=True)
@@ -47,17 +50,19 @@ class Resource(models.Model):
         """原本を保存し、次の版として記録する。bytesを先に書き、DBの参照はその後に確定する（design.md §3.10）"""
         name = clean_filename(name)
         blob = BlobObject.put(src)
-        Resource.objects.select_for_update().filter(pk=self.pk).first()
-        latest = self.versions.aggregate(n=Max("number"))["n"] or 0
+        locked = Resource.objects.select_for_update().get(pk=self.pk)
+        # 以前の行には最後の番号がないので、残っている版の番号とも比べる
+        number = max(locked.last_number, self.versions.aggregate(n=Max("number"))["n"] or 0) + 1
         version = ResourceVersion.objects.create(
             resource=self,
-            number=latest + 1,
+            number=number,
             name=name,
             content_type=guess_content_type(name),
             blob=blob,
             created_by=actor,
         )
-        self.save(update_fields=["updated"])
+        self.last_number = number
+        self.save(update_fields=["last_number", "updated"])
         return version
 
 

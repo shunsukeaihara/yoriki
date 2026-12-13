@@ -8,7 +8,6 @@ Workspaceのsnapshotも同じ保存先に置く。S3のように別のWorkerか�
 
 import base64
 import hashlib
-import logging
 import os
 import re
 import shutil
@@ -16,7 +15,7 @@ import tempfile
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any
 
@@ -32,8 +31,6 @@ LEGACY_SNAPSHOT_PREFIX = "local:"
 # 署名付きURLの期限（秒）。出口を止めたらすぐ取得できなくするため、ごく短くする（authorization.md §7.1）
 SIGNED_URL_SECONDS = 60
 KEY_PATTERN = re.compile(r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)*$")
-
-logger = logging.getLogger(__name__)
 
 
 class StorageError(Exception):
@@ -75,11 +72,15 @@ class StorageBackend(ABC):
         """`prefix`（`snapshots/runs/` 等。`/` で終える）の下にあるkey。順番は決めない。清掃で、記録のない実体を
         探すのに使う（design.md §8）。読めなければ StorageError"""
 
-    def remove_temporaries(self, before: datetime, *, dry_run: bool = False) -> tuple[int, int]:
-        """書き込みの途中で落ちて残った一時ファイルのうち、`before` より前のものを消す。（消した数（dry-runでは対象の
-        数）、消せなかった数）。一時ファイルを保存先に残さない保存先（S3等。途中で止まったマルチパートアップロードは
-        bucketのライフサイクルの設定で消す。deployment.md §7.2）では何もしない（design.md §8）"""
-        return 0, 0
+    def list_temporaries(self, prefix: str) -> Iterator[tuple[str, datetime]]:
+        """`prefix` の下に、書き込みの途中で落ちて残った一時ファイル（保存先のrootからのパス、最後に書いた日時）。
+        一時ファイルを保存先に残さない保存先（S3等。途中で止まったマルチパートアップロードはbucketのライフサイクルの
+        設定で消す。deployment.md §7.2）では何も返さない（design.md §8）"""
+        return iter(())
+
+    def delete_temporary(self, path: str) -> None:
+        """`list_temporaries()` が返したものを消す"""
+        raise StorageError(f"no temporary files: {path}")
 
     def exists(self, key: str) -> bool:
         """あるか（中身は読まない）。既定は stat() で確かめる"""
@@ -204,34 +205,30 @@ class LocalStorage(StorageBackend):
                     continue
                 yield key
 
-    def remove_temporaries(self, before: datetime, *, dry_run: bool = False) -> tuple[int, int]:
-        if self.root.is_symlink() or not self.root.is_dir():
-            return 0, 0
-        limit = before.timestamp()
-        targets: list[Path] = []
+    def list_temporaries(self, prefix: str) -> Iterator[tuple[str, datetime]]:
+        top = self.root / validate_key(prefix.rstrip("/"))
+        if top.is_symlink() or not top.is_dir():
+            return
         # symlinkは辿らない（os.walkの既定）。put_immutable() が作る `.tmp-` の通常のファイルだけ
-        for dirpath, _dirnames, filenames in os.walk(self.root):
+        for dirpath, _dirnames, filenames in os.walk(top):
             for name in filenames:
                 path = Path(dirpath) / name
                 if not name.startswith(".tmp-") or path.is_symlink():
                     continue
                 try:
-                    if path.stat().st_mtime < limit:
-                        targets.append(path)
+                    modified = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
                 except FileNotFoundError:
                     continue
-        if dry_run:
-            return len(targets), 0
-        removed = failed = 0
-        for path in targets:
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                logger.warning("cannot remove the temporary file %s", path, exc_info=True)
-                failed += 1
-            else:
-                removed += 1
-        return removed, failed
+                yield path.relative_to(self.root).as_posix(), modified
+
+    def delete_temporary(self, path: str) -> None:
+        target = self.root / path
+        if not target.name.startswith(".tmp-") or target.is_symlink() or ".." in Path(path).parts:
+            raise StorageError(f"not a temporary file: {path}")
+        try:
+            target.unlink(missing_ok=True)
+        except OSError as exc:
+            raise StorageError(f"cannot delete {path}: {exc}") from exc
 
     def accel_redirect(self, key: str) -> str | None:
         return f"{self.accel_prefix.rstrip('/')}/{validate_key(key)}" if self.accel_prefix else None

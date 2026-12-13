@@ -116,7 +116,7 @@ def cleanup_objects(
         files, size, failed_files = delete_reserved_blobs()
     storage = (storage_factory or get_storage)()
     objects, failed_objects = _cleanup_objects(lambda: storage, dry_run)
-    temporaries, failed_temporaries = storage.remove_temporaries(timezone.now() - TEMPORARY_GRACE, dry_run=dry_run)
+    temporaries, failed_temporaries = _cleanup_temporaries(storage, dry_run)
     result = ObjectCleanupResult(
         objects=objects,
         failed=failed_files + failed_objects + failed_temporaries,
@@ -314,6 +314,37 @@ def _key_date(key: str, prefix: str) -> date | None:
         return date(int(parts[0]), int(parts[1]), int(parts[2]))
     except ValueError:
         return None
+
+
+def _cleanup_temporaries(storage: StorageBackend, dry_run: bool) -> tuple[int, int]:
+    """書き込みの途中で落ちた一時ファイル（TEMPORARY_GRACEより前のもの）。このDBのもの（`blobs/<DBの識別子>/` の下と、
+    このDBにあるRunのsnapshot・サブエージェントへのコピーの下）だけを見る"""
+    cutoff = timezone.now() - TEMPORARY_GRACE
+    try:
+        targets = [path for path, at in storage.list_temporaries(BlobObject.key_prefix()) if at < cutoff]
+        by_run: dict[str, list[str]] = defaultdict(list)
+        for prefix in OBJECT_PREFIXES:
+            for path, at in storage.list_temporaries(prefix):
+                parts = path.removeprefix(prefix).split("/")
+                if at < cutoff and len(parts) > 1 and _is_uid(parts[0]):
+                    by_run[parts[0]].append(path)
+    except StorageError:
+        logger.warning("cannot list the temporary files of %s", storage.backend_id, exc_info=True)
+        return 0, 0
+    known = _known_runs(by_run)
+    targets += [path for uid in sorted(known) for path in by_run[uid]]
+    if dry_run:
+        return len(targets), 0
+    removed = failed = 0
+    for path in targets:
+        try:
+            storage.delete_temporary(path)
+        except StorageError:
+            logger.warning("cannot delete the temporary file %s", path, exc_info=True)
+            failed += 1
+        else:
+            removed += 1
+    return removed, failed
 
 
 # --- 参照のない記録 ---

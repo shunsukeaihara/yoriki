@@ -11,10 +11,11 @@ from django.utils import timezone
 from artifact.factories import ArtifactFactory
 from artifact.models import Artifact, ArtifactKind, BlobObject
 from artifact.storage import get_storage
-from conversation.factories import ConversationMessageFactory
+from conversation.factories import ConversationFactory, ConversationMessageFactory
 from harness.cleanup import cleanup_objects
 from resources.factories import ResourceVersionFactory
 from resources.models import Resource, ResourceVersion
+from run.factories import RunFactory
 from runtime.models import EnvironmentRevision, PythonWheel
 from skill.factories import SkillDraftFactory
 from skill.models import SkillAssetRole, SkillDraftAsset
@@ -87,6 +88,21 @@ def test_blob_shared_with_another_artifact_is_kept():
 
 
 # --- 資料の版 ---
+
+
+def test_version_numbers_are_not_reused_after_cleanup(app_user):
+    used = make_resource_version(days=2)
+    draft = SkillDraftFactory.create()
+    SkillDraftAsset.objects.create(draft=draft, key="used", role=SkillAssetRole.REFERENCE, resource_version=used)
+    resource = used.resource
+    discarded = resource.add_version(io.BytesIO(b"v2"), "v2.md", actor=app_user)
+    ResourceVersion.objects.filter(pk=discarded.pk).update(created=days_ago(2))
+
+    cleanup_objects()
+
+    assert not ResourceVersion.objects.filter(pk=discarded.pk).exists()
+    resource.refresh_from_db()
+    assert resource.add_version(io.BytesIO(b"v3"), "v3.md", actor=app_user).number == discarded.number + 1
 
 
 def test_unreferenced_resource_versions_are_removed():
@@ -166,20 +182,35 @@ def test_unrecorded_blobs_older_than_two_days_are_removed():
     assert all(storage.exists(key) for key in [writing, recorded_key, *others])
 
 
-def test_stale_temporary_files_are_removed(tmp_path):
+def write_temporary(root, directory: str, name: str, *, days: float):
+    path = root / directory / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x")
+    at = days_ago(days).timestamp()
+    os.utime(path, (at, at))
+    return path
+
+
+def test_stale_temporary_files_of_this_database_are_removed(tmp_path):
     root = tmp_path / "objects"
-    (root / "blobs").mkdir(parents=True, exist_ok=True)
-    old, new = root / "blobs" / ".tmp-old", root / "blobs" / ".tmp-new"
-    old.write_bytes(b"x")
-    new.write_bytes(b"x")
-    stale = days_ago(2).timestamp()
-    os.utime(old, (stale, stale))
+    prefix = BlobObject.key_prefix()
+    old = write_temporary(root, f"{prefix}2026/12/01", ".tmp-old", days=2)
+    new = write_temporary(root, f"{prefix}2026/12/01", ".tmp-new", days=0.5)
+    run = RunFactory.create(conversation=ConversationFactory.create())
+    snapshot = write_temporary(root, f"snapshots/runs/{run.uid}", ".tmp-snap", days=2)
+    # ほかのDBのもの・このDBにないRunのものは触らない
+    others = [
+        write_temporary(root, "blobs/0000000000000000/2026/12/01", ".tmp-other", days=2),
+        write_temporary(root, f"snapshots/runs/{generate_uid()}", ".tmp-unknown", days=2),
+    ]
 
     result = cleanup_objects()
 
-    assert result.temporaries == 1
+    assert result.temporaries == 2
     assert not old.exists()
+    assert not snapshot.exists()
     assert new.exists()
+    assert all(path.exists() for path in others)
 
 
 # --- dry-run・コマンド ---

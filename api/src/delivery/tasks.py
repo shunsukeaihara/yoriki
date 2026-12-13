@@ -201,3 +201,10 @@ def cleanup_receipts() -> None:
     from .cleanup import cleanup_receipts as run_cleanup  # noqa: PLC0415
 
     run_cleanup()
+
+
+def cleanup_notifications() -> None:
+    """作ってから90日を過ぎた画面の通知を消す。Q2のScheduleで1日に1回呼ぶ（design.md §8）"""
+    from .cleanup import cleanup_notifications as run_cleanup  # noqa: PLC0415
+
+    run_cleanup()

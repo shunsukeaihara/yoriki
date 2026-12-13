@@ -140,6 +140,14 @@ def cleanup_objects() -> None:
     run_cleanup()
 
 
+def cleanup_evaluation_sessions() -> None:
+    """終わってから90日を過ぎたDraftの評価のRunの会話を、物理削除と同じく消す。Q2のScheduleで1日に1回呼ぶ
+    （design.md §8）"""
+    from .purge import purge_finished_evaluations  # noqa: PLC0415
+
+    purge_finished_evaluations()
+
+
 def reconcile_runs() -> None:
     """leaseの切れたRunを復旧し、送れずに残った通知を送り直す。Q2のScheduleで1分ごとに呼ぶ"""
     now = timezone.now()

@@ -1,5 +1,6 @@
 """agentセッションの物理削除（design.md §8）。管理コマンド `purge_deleted_sessions` から呼ぶ（消すと戻せないので、
-Q2のScheduleでは定期に動かさない）。
+Q2のScheduleでは定期に動かさない）。Draftの評価のRunの会話は、利用者が消す操作がないので、評価が終わってから90日で
+`purge_finished_evaluations()`（1日1回のQ2のSchedule・管理コマンド `cleanup_evaluation_sessions`）が同じく消す。
 
 - 対象：論理削除した会話・修正チャット・タスクの実行のうち、削除の操作（`Conversation.workspace_discarded`。削除で
   必ずその日時になり、その後は変わらない）から指定した日数を過ぎたもの
@@ -36,6 +37,8 @@ from .models import TERMINAL_STATUSES, Checkpoint, Run, RunEvent, Subagent, Tool
 
 logger = logging.getLogger(__name__)
 
+# Draftの評価のRunの会話を、評価が終わってから残す日数（基盤の設定にはしない。design.md §8）
+EVALUATION_SESSION_DAYS = 90
 # 利用者が削除できるagentセッションの用途（Skillの評価の会話は消す操作がないので対象にしない）
 PURGEABLE_PURPOSES = (ConversationPurpose.CHAT, ConversationPurpose.TASK_FIX, ConversationPurpose.TASK)
 # まだ送るかもしれない配信（論理削除の取消がWorkerでまだ反映されていない）
@@ -58,32 +61,44 @@ class PurgeResult:
 def purge_deleted_sessions(*, days: int, dry_run: bool = False) -> PurgeResult:
     if days < 1:
         raise ValueError("days must be 1 or more")
-    cutoff = timezone.now() - timedelta(days=days)
+    return _purge_sessions(_targets(timezone.now() - timedelta(days=days)), dry_run=dry_run, label="purged")
+
+
+def purge_finished_evaluations(*, dry_run: bool = False) -> PurgeResult:
+    """終わってから `EVALUATION_SESSION_DAYS` 日を過ぎたDraftの評価のRunの会話を、物理削除と同じく消す（design.md §8）。
+    評価の結果の行は残し、Runへの参照を空にする（外部キーのSET_NULL）。`cleanup_evaluation_sessions`（1日1回のQ2の
+    Scheduleと管理コマンド）から呼ぶ"""
+    cutoff = timezone.now() - timedelta(days=EVALUATION_SESSION_DAYS)
+    return _purge_sessions(_evaluation_targets(cutoff), dry_run=dry_run, label="purged evaluation")
+
+
+def _purge_sessions(targets: QuerySet[Conversation], *, dry_run: bool, label: str) -> PurgeResult:
     result = PurgeResult()
-    targets = list(_targets(cutoff).values_list("pk", "purpose"))
+    rows = list(targets.values_list("pk", "purpose"))
     if dry_run:
         # 消し残しは、流せば消し直してから消すので、回すものに数えない（消せなければ実際には回る）
-        purgeable = [(pk, purpose) for pk, purpose in targets if not _blocked(pk, leftovers=False)]
+        purgeable = [(pk, purpose) for pk, purpose in rows if not _blocked(pk, leftovers=False)]
         result.sessions.update(purpose for _pk, purpose in purgeable)
-        result.deferred = len(targets) - len(purgeable)
+        result.deferred = len(rows) - len(purgeable)
         blobs = _orphans(_session_blobs([pk for pk, _purpose in purgeable]), [pk for pk, _purpose in purgeable])
         reserved = BlobObject.objects.filter(deletion_reserved__isnull=False)
         result.files = len(blobs) + reserved.count()
         result.size = sum(size for _pk, size in blobs) + sum(reserved.values_list("size", flat=True))
         result.remaining = reserved.count()
         return result
-    for pk, purpose in targets:
+    for pk, purpose in rows:
         # 消し直すのは全部止まったものだけ（動いているサブエージェントのコピーを消さない）
         if not _blocked(pk, leftovers=False):
             _discard_leftovers(pk)
-        if _purge(pk, cutoff):
+        if _purge(pk, targets):
             result.sessions[purpose] += 1
         else:
             result.deferred += 1
     result.files, result.size, result.remaining = delete_reserved_blobs()
     if result.sessions or result.files or result.remaining:
         logger.info(
-            "purged %d sessions (%d deferred), %d files (%d bytes), %d files remaining",
+            "%s %d sessions (%d deferred), %d files (%d bytes), %d files remaining",
+            label,
             result.sessions.total(),
             result.deferred,
             result.files,
@@ -97,6 +112,16 @@ def _targets(cutoff: datetime) -> QuerySet[Conversation]:
     return Conversation.objects.filter(
         deleted=True, purpose__in=PURGEABLE_PURPOSES, workspace_discarded__lte=cutoff
     ).order_by("pk")
+
+
+def _evaluation_targets(cutoff: datetime) -> QuerySet[Conversation]:
+    """評価のRunの会話のうち、その評価が `cutoff` より前に終わったもの"""
+    from skill.models import SkillEvaluationResult  # noqa: PLC0415  skillはrunのModelを参照するため
+
+    finished = SkillEvaluationResult.objects.filter(evaluation__finished__lt=cutoff).filter(
+        Q(base_run__conversation=OuterRef("pk")) | Q(draft_run__conversation=OuterRef("pk"))
+    )
+    return Conversation.objects.filter(purpose=ConversationPurpose.EVALUATION).filter(Exists(finished)).order_by("pk")
 
 
 def _blocked(conversation_id: int, *, leftovers: bool) -> bool:
@@ -122,13 +147,9 @@ def _discard_leftovers(conversation_id: int) -> None:
 
 
 @transaction.atomic
-def _purge(conversation_id: int, cutoff: datetime) -> bool:
+def _purge(conversation_id: int, targets: QuerySet[Conversation]) -> bool:
     # 削除の操作・Runの作成と同じく、会話の行をロックしてから確かめ直す
-    conversation = (
-        Conversation.objects.select_for_update()
-        .filter(pk=conversation_id, deleted=True, workspace_discarded__lte=cutoff)
-        .first()
-    )
+    conversation = targets.select_for_update(of=("self",)).filter(pk=conversation_id).first()
     if conversation is None or _blocked(conversation_id, leftovers=True):
         return False
     blob_ids = {pk for pk, _size in _session_blobs([conversation_id])}

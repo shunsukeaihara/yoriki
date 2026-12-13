@@ -4,15 +4,14 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('resources', '0001_initial'),
+        ("resources", "0001_initial"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='resource',
-            name='last_number',
-            field=models.PositiveIntegerField(default=0, verbose_name='最後の版の番号'),
+            model_name="resource",
+            name="last_number",
+            field=models.PositiveIntegerField(default=0, verbose_name="最後の版の番号"),
         ),
     ]

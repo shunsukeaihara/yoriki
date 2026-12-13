@@ -11,6 +11,7 @@ from auditlog.registry import auditlog
 from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.db import models, transaction
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from utils.fields import NanoidField
@@ -260,6 +261,9 @@ class PythonWheel(models.Model):
     sha256 = models.CharField(_("SHA-256"), max_length=64, unique=True)
     size = models.PositiveBigIntegerField(_("大きさ"))
     blob = models.ForeignKey("artifact.BlobObject", on_delete=models.PROTECT, related_name="+")
+    # 最後に取得の結果として使った日時。どの環境の版からも参照されないwheelは、ここから1日で清掃が消す。取得して
+    # から環境の版を記録するまで（インストールの間）に消さないため、使い回すたびに更新する（design.md §8）
+    last_used = models.DateTimeField(_("最後に使った日時"), default=timezone.now, db_index=True)
 
     created = models.DateTimeField(auto_now_add=True)
 

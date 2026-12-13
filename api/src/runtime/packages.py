@@ -450,7 +450,7 @@ def _hash(path: Path) -> tuple[str, int]:
 # --- 保存 ---
 
 
-def write_wheels(wheels: list[LocalWheel], known: set[str]) -> dict[str, tuple[StoredObject, str]]:
+def write_wheels(wheels: list[LocalWheel], known: set[str], key_prefix: str) -> dict[str, tuple[StoredObject, str]]:
     """まだ保存していない（`known` にない）wheelを保存先に書く（記録はしない。DBに触らないので別のスレッドで
     動かせる）。sha256 → （書いたもの、保存先）"""
     written: dict[str, tuple[StoredObject, str]] = {}
@@ -458,7 +458,7 @@ def write_wheels(wheels: list[LocalWheel], known: set[str]) -> dict[str, tuple[S
         if wheel.sha256 in known or wheel.sha256 in written:
             continue
         with wheel.path.open("rb") as src:
-            written[wheel.sha256] = BlobObject.write(src)
+            written[wheel.sha256] = BlobObject.write(src, prefix=key_prefix)
     return written
 
 

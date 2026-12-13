@@ -24,7 +24,6 @@ from pathlib import Path
 from typing import IO, Any, Protocol, TypeVar
 
 from django.conf import settings
-from django.db import DatabaseError, connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 from nanoid import generate
@@ -48,6 +47,7 @@ from runtime.launcher import (
 )
 from runtime.models import EnvironmentRevision
 from skill.models import Skill, SkillEvaluation
+from utils.database import database_label
 
 from . import packages
 from .skills import asset_path, content_key, draft_asset_path, load_contents, loaded_entries
@@ -604,13 +604,14 @@ class SandboxSession:
         self.helper("kill", {"all": True, "signal": "KILL"})
         self.dir.mkdir(parents=True, exist_ok=True)
         sandbox = self.sandbox
+        key_prefix = BlobObject.key_prefix()
 
         def save() -> list[CollectedOutput]:
             with tempfile.TemporaryFile(dir=self.dir) as archive:
                 sandbox.archive(OUTPUT_PATHS, archive)
                 archive.seek(0)
                 try:
-                    return collect_outputs(archive, storage, baseline)
+                    return collect_outputs(archive, storage, baseline, key_prefix=key_prefix)
                 except (OSError, StorageError, tarfile.TarError) as exc:
                     raise SandboxUnavailable(f"cannot save the returned files: {exc}") from exc
 
@@ -845,6 +846,7 @@ class SandboxSession:
         sandbox = self.sandbox
         known = self._known_outputs()
         present: dict[str, str] = {}
+        key_prefix = BlobObject.key_prefix()
 
         def save() -> tuple[StoredObject | None, list[CollectedOutput]]:
             with tempfile.TemporaryFile(dir=self.dir) as archive:
@@ -856,7 +858,7 @@ class SandboxSession:
                     if stored is not None:
                         verify_saved(storage, stored)
                     archive.seek(0)
-                    return stored, collect_outputs(archive, storage, known, present)
+                    return stored, collect_outputs(archive, storage, known, present, key_prefix=key_prefix)
                 except (OSError, StorageError, tarfile.TarError) as exc:
                     raise SandboxUnavailable(f"cannot save the workspace: {exc}") from exc
 
@@ -947,11 +949,17 @@ def verify_saved(storage: StorageBackend, stored: StoredObject) -> None:
 
 
 def collect_outputs(
-    archive: IO[bytes], storage: StorageBackend, known: dict[str, str], present: dict[str, str] | None = None
+    archive: IO[bytes],
+    storage: StorageBackend,
+    known: dict[str, str],
+    present: dict[str, str] | None = None,
+    *,
+    key_prefix: str,
 ) -> list[CollectedOutput]:
     """Workspaceのtarから /workspace/output の通常のファイルを取り出して保存する（design.md §7.4）。
     symlink・特殊なファイル・隠しファイル・変わっていないファイルは回収しない。数が多すぎれば、先頭から上限まで。
-    `present` には、回収の対象のファイル（変わっていないものを含み、上限を超えた分は含まない）の中身のSHA-256を入れる"""
+    `present` には、回収の対象のファイル（変わっていないものを含み、上限を超えた分は含まない）の中身のSHA-256を入れる。
+    別のスレッドで動かすので、DBに触らない（`key_prefix` は呼び出し側で `BlobObject.key_prefix()` を読む）"""
     collected: list[CollectedOutput] = []
     with tarfile.open(fileobj=archive, mode="r:") as tar:
         for member in tar:
@@ -972,7 +980,7 @@ def collect_outputs(
             if known.get(path) == digest.hexdigest():
                 continue
             src.seek(0)
-            collected.append(CollectedOutput(path, storage.put_immutable(BlobObject.new_key(), src)))
+            collected.append(CollectedOutput(path, storage.put_immutable(BlobObject.new_key(key_prefix), src)))
     return collected
 
 
@@ -1003,34 +1011,6 @@ def _output_path(member: tarfile.TarInfo) -> str | None:
     if path.startswith(("/", "..")) or any(part.startswith(".") for part in path.split("/")):
         return None
     return path
-
-
-def database_label() -> str:
-    """Sandboxのラベルに記録する、AttemptのDB（`DATABASE_LABEL`）。PostgreSQLのクラスタの識別子とDBの名前にする。
-
-    クラスタの識別子は作ったときに決まるので、接続先のホストの設定を変えても変わらず、同じ名前のDBを持つ別の
-    クラスタとも重ならない。読めない環境では名前だけにする（deployment.md §7）
-    """
-    name = str(connection.settings_dict["NAME"])
-    if name not in _cluster_ids:
-        try:
-            _cluster_ids[name] = _read_cluster_id()
-        except DatabaseError:
-            logger.warning("cannot read the cluster identifier of the database; sandboxes are labeled by its name")
-            _cluster_ids[name] = ""
-    cluster = _cluster_ids[name]
-    return f"{cluster}/{name}" if cluster else name
-
-
-def _read_cluster_id() -> str:
-    with transaction.atomic(), connection.cursor() as cursor:
-        cursor.execute("SELECT system_identifier FROM pg_control_system()")
-        row = cursor.fetchone()
-    return str(row[0]) if row else ""
-
-
-# DBの名前ごとのクラスタの識別子（変わらないので、プロセスの中で一度だけ読む）
-_cluster_ids: dict[str, str] = {}
 
 
 def attempts_root() -> Path:

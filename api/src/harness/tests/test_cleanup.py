@@ -229,8 +229,8 @@ def test_objects_command(capsys):
     attempt(run, alive=False)
     key = put(f"snapshots/runs/{run.uid}/1-aaaa.tar")
     call_command("cleanup_objects", "--dry-run")
-    assert "保存先の実体: 1件が対象" in capsys.readouterr().out
+    assert "保存先の記録のない実体: 1件が対象" in capsys.readouterr().out
     assert remaining_keys() == {key}
     call_command("cleanup_objects")
-    assert "保存先の実体: 1件を消しました" in capsys.readouterr().out
+    assert "保存先の記録のない実体: 1件を消しました" in capsys.readouterr().out
     assert remaining_keys() == set()

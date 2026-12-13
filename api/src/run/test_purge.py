@@ -229,7 +229,7 @@ def test_files_shared_by_two_purged_sessions_are_deleted():
 def test_files_that_cannot_be_deleted_are_retried():
     conversation = _deleted()
     artifact = ArtifactFactory.create(conversation=conversation, run=_run(conversation))
-    with mock.patch("run.purge.get_storage") as storage:
+    with mock.patch("run.blobs.get_storage") as storage:
         storage.return_value.delete.side_effect = StorageError("down")
         result = purge_deleted_sessions(days=30)
     assert (result.sessions.total(), result.files, result.remaining) == (1, 0, 1)

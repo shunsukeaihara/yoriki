@@ -17,6 +17,7 @@ from django.db import models
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from utils.database import database_key
 from utils.fields import NanoidField, generate_uid
 
 from .storage import StoredObject, get_storage
@@ -96,10 +97,18 @@ class BlobObject(models.Model):
         return self.uid
 
     @staticmethod
-    def new_key() -> str:
-        """保存先のkey。サーバーが作り、ファイル名は使わない（design.md §7.8）"""
+    def key_prefix() -> str:
+        """このDBのファイルの実体を置くkeyの接頭辞（`blobs/<DBの識別子>/`）。ほかのDBと保存先を共有していても、
+        清掃で自分のものだけを見るため（design.md §8）"""
+        return f"blobs/{database_key()}/"
+
+    @classmethod
+    def new_key(cls, prefix: str | None = None) -> str:
+        """保存先のkey（`blobs/<DBの識別子>/<年>/<月>/<日>/<ID>`）。サーバーが作り、ファイル名は使わない
+        （design.md §7.8）。日付は、記録する前に落ちた実体を清掃するときに、書いている途中のものを除くのに使う。
+        DBに触らないスレッドで作るときは、先に `key_prefix()` を読んで `prefix` に渡す"""
         now = timezone.now()
-        return f"blobs/{now:%Y}/{now:%m}/{generate_uid()}"
+        return f"{prefix or cls.key_prefix()}{now:%Y/%m/%d}/{generate_uid()}"
 
     @classmethod
     def register(cls, stored: StoredObject, backend_id: str) -> "BlobObject":
@@ -109,11 +118,11 @@ class BlobObject(models.Model):
         return blob
 
     @classmethod
-    def write(cls, src: IO[bytes]) -> tuple[StoredObject, str]:
+    def write(cls, src: IO[bytes], *, prefix: str | None = None) -> tuple[StoredObject, str]:
         """既定の保存先に書くだけで、記録しない。（書いたもの、保存先）。後で register() で記録する（DBの行ロックを
         持つ前に書いておくため。記録しなかったものは、参照のないobjectとして清掃で消す）"""
         storage = get_storage()
-        return storage.put_immutable(cls.new_key(), src), storage.backend_id
+        return storage.put_immutable(cls.new_key(prefix), src), storage.backend_id
 
     @classmethod
     def put(cls, src: IO[bytes]) -> "BlobObject":

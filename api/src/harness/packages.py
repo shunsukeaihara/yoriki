@@ -9,13 +9,16 @@ import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from django.utils import timezone
 from nanoid import generate
 
+from artifact.models import BlobObject
 from run.models import ExecutionAttempt
 from runtime import packages
 from runtime.launcher import ATTEMPT_LABEL, DATABASE_LABEL, RUN_LABEL, Sandbox, SandboxSpec
 from runtime.models import EnvironmentRevision, PythonWheel
 from runtime.packages import PackageError, Requested
+from utils.database import database_label
 
 if TYPE_CHECKING:
     from .sandbox import SandboxSession
@@ -43,7 +46,6 @@ class Added:
 
 
 def _labels(session: "SandboxSession") -> dict[str, str]:
-    from .sandbox import database_label  # noqa: PLC0415  sandbox がこのモジュールを使うため
 
     return {RUN_LABEL: session.run.uid, ATTEMPT_LABEL: str(session.attempt.pk), DATABASE_LABEL: database_label()}
 
@@ -79,10 +81,12 @@ def _fetch(
                 name=name,
             )
         )
-        known = set(
-            PythonWheel.objects.filter(sha256__in=[w.sha256 for w in result.wheels]).values_list("sha256", flat=True)
-        )
-        written = session._keep_lease(lambda: packages.write_wheels(result.wheels, known))
+        reused = PythonWheel.objects.filter(sha256__in=[w.sha256 for w in result.wheels])
+        # 使い回すwheelを、環境の版を記録するまでに清掃が消さないようにする（design.md §8）
+        reused.update(last_used=timezone.now())
+        known = set(reused.values_list("sha256", flat=True))
+        key_prefix = BlobObject.key_prefix()
+        written = session._keep_lease(lambda: packages.write_wheels(result.wheels, known, key_prefix))
         return result, packages.register_wheels(result.wheels, written)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)

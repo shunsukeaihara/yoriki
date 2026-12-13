@@ -25,13 +25,13 @@ from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 
 from artifact.models import Artifact, BlobObject
-from artifact.storage import StorageError, get_storage
 from conversation.models import Conversation, ConversationMessage, ConversationPurpose
 from delivery.models import SENDABLE_STATUSES, ChannelMessageReceipt, Delivery, DeliveryStatus
 from resources.models import ResourceVersion
 from runtime.models import PythonWheel
 from usage.models import month_start
 
+from .blobs import delete_reserved_blobs, reserve_blobs
 from .models import TERMINAL_STATUSES, Checkpoint, Run, RunEvent, Subagent, ToolInvocation
 
 logger = logging.getLogger(__name__)
@@ -80,7 +80,7 @@ def purge_deleted_sessions(*, days: int, dry_run: bool = False) -> PurgeResult:
             result.sessions[purpose] += 1
         else:
             result.deferred += 1
-    result.files, result.size, result.remaining = _delete_reserved()
+    result.files, result.size, result.remaining = delete_reserved_blobs()
     if result.sessions or result.files or result.remaining:
         logger.info(
             "purged %d sessions (%d deferred), %d files (%d bytes), %d files remaining",
@@ -140,7 +140,7 @@ def _purge(conversation_id: int, cutoff: datetime) -> bool:
     ToolInvocation.objects.filter(run__in=runs).delete()
     runs.delete()
     conversation.delete()
-    BlobObject.objects.filter(pk__in=blob_ids).exclude(_referenced()).update(deletion_reserved=timezone.now())
+    reserve_blobs(blob_ids)
     return True
 
 
@@ -187,15 +187,6 @@ def _image_uids(values: Iterable[Any]) -> Iterator[str]:
             yield from _image_uids(value)
 
 
-def _referenced() -> Q:
-    """ほかから参照されているBlobObject（ほかのArtifact、Skillの資料の版、wheel）"""
-    return Q(
-        Exists(Artifact.objects.filter(blob=OuterRef("pk")))
-        | Exists(ResourceVersion.objects.filter(blob=OuterRef("pk")))
-        | Exists(PythonWheel.objects.filter(blob=OuterRef("pk")))
-    )
-
-
 def _orphans(blobs: set[tuple[int, int]], conversation_ids: list[int]) -> list[tuple[int, int]]:
     """dry-run用。`conversation_ids` のagentセッションを消したときに、ほかから参照されなくなるもの"""
     if not blobs:
@@ -213,24 +204,3 @@ def _orphans(blobs: set[tuple[int, int]], conversation_ids: list[int]) -> list[t
         (pk, sizes[pk])
         for pk in BlobObject.objects.filter(pk__in=sizes).exclude(referenced).values_list("pk", flat=True)
     ]
-
-
-def _delete_reserved() -> tuple[int, int, int]:
-    """削除を予約したBlobObjectを保存先から消し、消せたものの行を消す。（消した数、大きさ、消せずに残った数）"""
-    removed = size = failed = 0
-    for blob in BlobObject.objects.filter(deletion_reserved__isnull=False).prefetch_related("locations"):
-        if BlobObject.objects.filter(pk=blob.pk).filter(_referenced()).exists():
-            # 予約の後に参照されたものは消さない（参照のないBlobObjectを新しく参照する操作はないので、ふつうは起きない）
-            BlobObject.objects.filter(pk=blob.pk).update(deletion_reserved=None)
-            continue
-        try:
-            for location in blob.locations.all():
-                get_storage(location.backend).delete(location.key)
-        except (StorageError, OSError):
-            logger.warning("cannot delete the object of blob %s", blob.uid, exc_info=True)
-            failed += 1
-            continue
-        blob.delete()
-        removed += 1
-        size += blob.size
-    return removed, size, failed

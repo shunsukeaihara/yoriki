@@ -8,6 +8,7 @@ Workspaceのsnapshotも同じ保存先に置く。S3のように別のWorkerか�
 
 import base64
 import hashlib
+import logging
 import os
 import re
 import shutil
@@ -15,6 +16,7 @@ import tempfile
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import IO, Any
 
@@ -30,6 +32,8 @@ LEGACY_SNAPSHOT_PREFIX = "local:"
 # 署名付きURLの期限（秒）。出口を止めたらすぐ取得できなくするため、ごく短くする（authorization.md §7.1）
 SIGNED_URL_SECONDS = 60
 KEY_PATTERN = re.compile(r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)*$")
+
+logger = logging.getLogger(__name__)
 
 
 class StorageError(Exception):
@@ -70,6 +74,12 @@ class StorageBackend(ABC):
     def list_keys(self, prefix: str) -> Iterator[str]:
         """`prefix`（`snapshots/runs/` 等。`/` で終える）の下にあるkey。順番は決めない。清掃で、記録のない実体を
         探すのに使う（design.md §8）。読めなければ StorageError"""
+
+    def remove_temporaries(self, before: datetime, *, dry_run: bool = False) -> tuple[int, int]:
+        """書き込みの途中で落ちて残った一時ファイルのうち、`before` より前のものを消す。（消した数（dry-runでは対象の
+        数）、消せなかった数）。一時ファイルを保存先に残さない保存先（S3等。途中で止まったマルチパートアップロードは
+        bucketのライフサイクルの設定で消す。deployment.md §7.2）では何もしない（design.md §8）"""
+        return 0, 0
 
     def exists(self, key: str) -> bool:
         """あるか（中身は読まない）。既定は stat() で確かめる"""
@@ -193,6 +203,35 @@ class LocalStorage(StorageBackend):
                 if name.startswith(".tmp-") or path.is_symlink() or not KEY_PATTERN.match(key):
                     continue
                 yield key
+
+    def remove_temporaries(self, before: datetime, *, dry_run: bool = False) -> tuple[int, int]:
+        if self.root.is_symlink() or not self.root.is_dir():
+            return 0, 0
+        limit = before.timestamp()
+        targets: list[Path] = []
+        # symlinkは辿らない（os.walkの既定）。put_immutable() が作る `.tmp-` の通常のファイルだけ
+        for dirpath, _dirnames, filenames in os.walk(self.root):
+            for name in filenames:
+                path = Path(dirpath) / name
+                if not name.startswith(".tmp-") or path.is_symlink():
+                    continue
+                try:
+                    if path.stat().st_mtime < limit:
+                        targets.append(path)
+                except FileNotFoundError:
+                    continue
+        if dry_run:
+            return len(targets), 0
+        removed = failed = 0
+        for path in targets:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("cannot remove the temporary file %s", path, exc_info=True)
+                failed += 1
+            else:
+                removed += 1
+        return removed, failed
 
     def accel_redirect(self, key: str) -> str | None:
         return f"{self.accel_prefix.rstrip('/')}/{validate_key(key)}" if self.accel_prefix else None

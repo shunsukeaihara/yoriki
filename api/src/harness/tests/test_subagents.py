@@ -547,7 +547,7 @@ def test_only_new_or_changed_output_files_are_returned():
         _tar({"output/same.txt": b"same", "output/changed.txt": b"new", "output/new.txt": b"n", "work/x": b"w"})
     )
     baseline = output_hashes(io.BytesIO(_tar({"output/same.txt": b"same", "output/changed.txt": b"old"})))
-    collected = collect_outputs(archive, get_storage(), baseline)
+    collected = collect_outputs(archive, get_storage(), baseline, key_prefix="blobs/test/")
     assert sorted(c.path for c in collected) == ["changed.txt", "new.txt"]
 
 

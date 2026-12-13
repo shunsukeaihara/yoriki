@@ -15,6 +15,9 @@ from harness.sandbox import MAX_OUTPUT_FILES, SandboxSession, collect_outputs
 from run.factories import RunFactory
 from run.models import ExecutionAttempt, RunEvent, RunEventKind
 
+# 回収は別のスレッドで動き、DBに触らないので、keyの接頭辞は呼び出し側で決めて渡す
+PREFIX = "blobs/test/"
+
 
 def archive(entries: list[tuple[str, bytes | None, str]]) -> io.BytesIO:
     """(名前, 中身, 種類) のtar。種類は file・dir・symlink"""
@@ -47,7 +50,7 @@ def test_collects_only_regular_visible_files_in_output(tmp_path):
             ("output/../escape.txt", b"x", "file"),
         ]
     )
-    collected = collect_outputs(tar, get_storage(), {})
+    collected = collect_outputs(tar, get_storage(), {}, key_prefix=PREFIX)
     assert [(c.path, c.stored.size) for c in collected] == [("結果.csv", 6), ("sub/b.txt", 1)]
     with get_storage().open_read(collected[0].stored.key) as f:
         assert f.read() == b"result"
@@ -57,7 +60,7 @@ def test_unchanged_files_are_not_collected_again():
     tar = archive([("output/a.txt", b"same", "file"), ("output/b.txt", b"new", "file")])
     known = {"a.txt": hashlib.sha256(b"same").hexdigest(), "b.txt": hashlib.sha256(b"old").hexdigest()}
     present: dict[str, str] = {}
-    assert [c.path for c in collect_outputs(tar, get_storage(), known, present)] == ["b.txt"]
+    assert [c.path for c in collect_outputs(tar, get_storage(), known, present, key_prefix=PREFIX)] == ["b.txt"]
     # 回収し直さなかったファイルも、今あるファイルとして中身を記録する（業務結果のファイルの確認に使う）
     assert present == {"a.txt": known["a.txt"], "b.txt": hashlib.sha256(b"new").hexdigest()}
 
@@ -65,7 +68,7 @@ def test_unchanged_files_are_not_collected_again():
 def test_number_of_files_is_limited():
     tar = archive([(f"output/{i}.txt", b"x", "file") for i in range(MAX_OUTPUT_FILES + 5)])
     present: dict[str, str] = {}
-    assert len(collect_outputs(tar, get_storage(), {}, present)) == MAX_OUTPUT_FILES
+    assert len(collect_outputs(tar, get_storage(), {}, present, key_prefix=PREFIX)) == MAX_OUTPUT_FILES
     # 上限を超えた分は、今あるファイルにも入れない（業務結果が指していれば、完了の前の確認で欠けているとわかる）
     assert len(present) == MAX_OUTPUT_FILES
 

@@ -780,13 +780,13 @@ def test_stale_sandboxes_of_this_database_are_removed(conversation):
 def test_sandboxes_are_labeled_by_the_database_name_without_the_cluster_identifier(monkeypatch):
     """クラスタの識別子を読めない環境では、DBの名前だけで見分ける"""
     name = connection.settings_dict["NAME"]
-    monkeypatch.setattr("harness.sandbox._cluster_ids", {})
-    monkeypatch.setattr("harness.sandbox._read_cluster_id", lambda: "7698")
+    monkeypatch.setattr("utils.database._cluster_ids", {})
+    monkeypatch.setattr("utils.database._read_cluster_id", lambda: "7698")
     assert database_label() == f"7698/{name}"
 
     def denied() -> str:
         raise DatabaseError("permission denied for function pg_control_system")
 
-    monkeypatch.setattr("harness.sandbox._cluster_ids", {})
-    monkeypatch.setattr("harness.sandbox._read_cluster_id", denied)
+    monkeypatch.setattr("utils.database._cluster_ids", {})
+    monkeypatch.setattr("utils.database._read_cluster_id", denied)
     assert database_label() == name

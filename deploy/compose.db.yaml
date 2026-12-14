@@ -9,7 +9,7 @@ x-logging: &logging
 
 services:
   postgres:
-    image: postgres:18@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     env_file: [{ path: '${YORIKI_DB_ENV_FILE:-/etc/yoriki/postgres.env}' }] # POSTGRES_DB / POSTGRES_USER / POSTGRES_PASSWORD
     ports:
       # 私設ネットワークのアドレスだけで待ち受ける（インターネットには公開しない）
@@ -27,7 +27,7 @@ services:
 
   # pg_dump で /var/lib/yoriki/backups に保存する。ファイルの保存先（S3等）のバックアップと同じ時点で取る（§7）
   backup:
-    image: postgres:18@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     env_file: [{ path: '${YORIKI_DB_ENV_FILE:-/etc/yoriki/postgres.env}' }]
     command:
       - sh

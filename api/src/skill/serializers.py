@@ -1156,10 +1156,11 @@ class SkillEvaluationResultSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_base_status(self, obj: SkillEvaluationResult) -> str | None:
-        return obj.base_run.get_status_display() if obj.base_run else None
+        # Runを消した後は、消すときに写した状態（design.md §8）
+        return obj.base_run.get_status_display() if obj.base_run else (obj.base_status or None)
 
     def get_draft_status(self, obj: SkillEvaluationResult) -> str | None:
-        return obj.draft_run.get_status_display() if obj.draft_run else None
+        return obj.draft_run.get_status_display() if obj.draft_run else (obj.draft_status or None)
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

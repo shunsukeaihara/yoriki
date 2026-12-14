@@ -1159,6 +1159,10 @@ class SkillEvaluationResult(models.Model):
     draft_run = models.ForeignKey(
         "run.Run", on_delete=models.SET_NULL, null=True, blank=True, related_name="+", verbose_name=_("DraftのRun")
     )
+    # Runを消すとき（評価の会話の清掃・物理削除。design.md §8）に写した、そのRunの最後の状態の表示。Runがある間は空で、
+    # 画面はRunから読む
+    base_status = models.CharField(_("公開中の版のRunの状態"), max_length=50, blank=True)
+    draft_status = models.CharField(_("DraftのRunの状態"), max_length=50, blank=True)
     state = models.PositiveSmallIntegerField(
         _("状態"), choices=EvaluationResultState.choices, default=EvaluationResultState.RUNNING
     )

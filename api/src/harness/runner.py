@@ -1741,7 +1741,7 @@ class Runner:
             self.current_call_id = call.id
         try:
             result = tool.execute(call.arguments, context)
-            if tool.needs_sandbox and not context.spilled:
+            if tool.needs_sandbox:
                 _spill_large(context, tool.name, result)
             if context.spilled:
                 result = replace(result, meta={**result.meta, "spilled": context.spilled})
@@ -1923,9 +1923,10 @@ class Runner:
             except ProviderError as exc:
                 self._fail(RunEndReason.CONTEXT, exc.message)
                 return False
-            # 要約が元より大きければ縮めた意味がないので採用しない
+            # 置き換える文（利用者の発言の引用を含む）が元より大きければ、縮めた意味がないので採用しない
+            text = compaction.summary_text(response.text, chosen.user_texts) if response.text.strip() else ""
             original = sum(output.estimate_tokens(m.text) for m in history)
-            summarized = bool(response.text.strip()) and output.estimate_tokens(response.text) < original
+            summarized = bool(text) and output.estimate_tokens(text) < original
             with self.run_obj.fenced(self.attempt) as run:
                 if summarized:
                     RunEvent.record(
@@ -1934,7 +1935,7 @@ class Runner:
                         {
                             "from": chosen.start,
                             "to": chosen.end,
-                            "text": compaction.summary_text(response.text, chosen.user_texts),
+                            "text": text,
                             # 次の圧縮で、この原文の引用を引き継ぐ
                             "quotes": chosen.user_texts,
                         },
@@ -1961,7 +1962,8 @@ class Runner:
 def _spill_large(context: ToolContext, name: str, result: ToolResult) -> None:
     """上限を超えなくても大きい結果は、後で古いTool結果を置き換えたときに読み直せるよう全体を退避しておく
     （harness.md §7.7・§9.1）。失敗しても結果はそのまま返す"""
-    if name in compaction.NOT_TRIMMED:
+    # 退避済みの結果と、上限で切った後の文しかない結果は除く
+    if name in compaction.NOT_TRIMMED or context.spilled or context.truncated:
         return
     text = "".join(p.text for p in result.content if isinstance(p, TextPart))
     if output.estimate_tokens(text) <= compaction.TRIM_MIN_TOKENS:

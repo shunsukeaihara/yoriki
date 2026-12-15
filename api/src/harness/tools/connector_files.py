@@ -187,6 +187,7 @@ def _render_listing(context: ToolContext, connector: Connector, listing: FileLis
         lines.append(f"next_page_token: {listing.next_page_token}")
     lines.append("</files>")
     clipped = clip("\n".join(lines), limit_for(context), head_ratio=1)
+    context.truncated.extend([True] if clipped.truncated else [])
     return close_cut(clipped.text) + ("\n[output truncated]" if clipped.truncated else "")
 
 

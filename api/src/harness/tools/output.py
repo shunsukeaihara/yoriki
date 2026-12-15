@@ -109,6 +109,7 @@ def limited(
     body = untrusted(clipped.text, source, block=True) if source else close_cut(clipped.text)
     if not clipped.truncated:
         return body
+    context.truncated.append(True)
     if spill_to is not None:
         path = spill_path(context)
         path, complete = (path if spill_to(path) else ""), True

@@ -189,7 +189,9 @@ class _Sandbox:
 
 
 def _context(sandbox):
-    return SimpleNamespace(spilled=[], invocation="i9", call=SimpleNamespace(id="c9"), sandbox_session=lambda: sandbox)
+    return SimpleNamespace(
+        spilled=[], truncated=[], invocation="i9", call=SimpleNamespace(id="c9"), sandbox_session=lambda: sandbox
+    )
 
 
 def test_large_results_are_saved_at_intake():
@@ -200,6 +202,12 @@ def test_large_results_are_saved_at_intake():
     _spill_large(context, "read", big)
     assert context.spilled == ["/workspace/work/.yoriki/outputs/i9.txt"]
     assert sandbox.written[0]["content"] == "x" * 4 * 2_500
+
+    # 上限で切った結果は、切った後の文しかないので退避しない
+    context = _context(_Sandbox())
+    context.truncated.append(True)
+    _spill_large(context, "read", big)
+    assert context.spilled == []
 
     for name, result, sandbox in [
         ("read", ToolResult.text("small"), _Sandbox()),

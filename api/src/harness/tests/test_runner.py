@@ -26,7 +26,7 @@ from run.models import (
 )
 from run.tasks import claim_run
 from runtime.models import RuntimeProfile
-from usage.models import UsageLedger
+from usage.models import UsageLedger, UsagePurpose
 
 from .fakes import FakeAdapter, calls, reply
 
@@ -396,6 +396,44 @@ def test_compaction_replaces_the_older_part(conversation, monkeypatch):
     final_messages = adapter.requests[-1].messages
     assert any("<compacted-summary>" in m.text for m in final_messages)
     assert sum(1 for m in final_messages if m.tool_calls) < 4
+
+
+def test_overflow_trims_old_tool_results_before_summarizing(conversation, monkeypatch):
+    """文脈の超過では、まず古いTool結果を置き換える。それで収まれば要約しない（harness.md §9.1）"""
+
+    def choose_trims(items):
+        return {} if any(i.trimmed for i in items) else {"c0": "短くした結果"}
+
+    monkeypatch.setattr(runner_module.compaction, "choose_trims", choose_trims)
+    run = start(conversation)
+    todos = {"todos": [{"content": "読む", "status": "in_progress"}]}
+    overflow = ProviderError("prompt is too long", context_overflow=True)
+    script = [calls((f"c{i}", "todo_write", todos)) for i in range(2)]
+    adapter = FakeAdapter([*script, overflow, reply("完了しました。")])
+    run = execute(run, adapter)
+
+    assert run.status == RunStatus.COMPLETED
+    compaction = RunEvent.objects.get(run=run, kind=RunEventKind.COMPACTION)
+    assert compaction.data == {"kind": "trim", "results": {"c0": "短くした結果"}}
+    assert len(adapter.requests) == 4  # 要約は呼ばない
+    trimmed = next(m for m in adapter.requests[-1].messages if m.tool_call_id == "c0")
+    assert trimmed.text == "短くした結果"
+
+
+def test_summary_larger_than_the_original_is_not_used(conversation):
+    """要約が元より大きければ採用せず、このAttemptでは要約をやめる。それでも収まらなければ context で終える"""
+    run = start(conversation, body="長い依頼です" * 10)
+    todos = {"todos": [{"content": "読む", "status": "in_progress"}]}
+    overflow = ProviderError("prompt is too long", context_overflow=True)
+    script = [calls((f"c{i}", "todo_write", todos), text=f"作業{i}" * 20) for i in range(4)]
+    adapter = FakeAdapter([*script, overflow, reply("要約" * 5_000), overflow])
+    run = execute(run, adapter)
+
+    assert run.status == RunStatus.FAILED
+    assert run.end_reason == RunEndReason.CONTEXT
+    assert not RunEvent.objects.filter(run=run, kind=RunEventKind.COMPACTION).exists()
+    assert len(adapter.requests) == 7  # 要約を1回だけ呼び、もう一度モデルを呼んだ
+    assert UsageLedger.objects.filter(run=run, purpose=UsagePurpose.COMPACTION).count() == 1
 
 
 @pytest.mark.django_db

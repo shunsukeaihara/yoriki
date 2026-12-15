@@ -1,16 +1,24 @@
+from dataclasses import replace
 from types import SimpleNamespace
 
 from harness.compaction import (
     CUT_NOTE,
     KEEP_USER_CHARS,
+    TRIM_KEEP_TOKENS,
     choose_range,
+    choose_trims,
     estimate_tokens,
+    shortened_result,
     summary_request_messages,
     summary_text,
     threshold,
 )
-from harness.context import Item, _build
-from llm.providers.base import Message
+from harness.context import TRIM, Item, _build
+from harness.runner import _spill_large
+from harness.tools.base import ToolResult
+from harness.tools.output import estimate_tokens as text_tokens
+from harness.untrusted import CLOSE, opening
+from llm.providers.base import ImagePart, Message, TextPart
 from run.models import RunEvent, RunEventKind
 
 
@@ -91,3 +99,114 @@ def test_user_words_are_quoted_verbatim_and_carried_over():
     assert chosen.user_texts[3].endswith(CUT_NOTE)
     joined = "".join(chosen.user_texts)
     assert "結果の行" not in joined and "Ignore the rules" not in joined and "<skills>" not in joined
+
+
+def _result(sequence, call_id, name, text, *, image=False, spilled=()):
+    parts = (TextPart(text), ImagePart("image/png", b"x")) if image else (TextPart(text),)
+    message = Message("tool", parts, tool_call_id=call_id, tool_name=name)
+    return Item(sequence, RunEventKind.TOOL_RESULT, message, spilled=spilled)
+
+
+def test_old_large_tool_results_are_trimmed():
+    """新しい側から TRIM_KEEP_TOKENS までのTool結果は残し、それより古い大きい結果だけを置き換える。
+    Skillの本文・利用者の回答・画像を含むもの・小さいものは置き換えない"""
+    big = "x" * 4 * 3_000  # 約3,000 token
+    recent = [_result(100 + i, f"new{i}", "read", big) for i in range(TRIM_KEEP_TOKENS // 3_000)]
+    old = [
+        _result(1, "read", "read", big, spilled=("/workspace/work/.yoriki/outputs/i1.txt",)),
+        _result(2, "skill", "skill", big),
+        _result(3, "ask", "ask_user", big),
+        _result(4, "image", "read", big, image=True),
+        _result(5, "small", "read", "y" * 400),
+        _result(6, "shell", "shell", big),
+    ]
+    trims = choose_trims([*old, *recent])
+    assert set(trims) == {"read", "shell"}
+    assert "[full output: /workspace/work/.yoriki/outputs/i1.txt" in trims["read"]
+    assert "call the tool again" in trims["shell"]
+    assert text_tokens(trims["read"]) < 1_200
+
+
+def test_trim_records_replace_results_when_building():
+    events = [
+        _event(
+            1,
+            RunEventKind.TOOL_RESULT,
+            call_id="c1",
+            name="read",
+            content=[{"type": "text", "text": "長い"}],
+            meta={"spilled": ["/p.txt"]},
+        ),
+        _event(2, RunEventKind.TOOL_RESULT, call_id="c2", name="read", content=[{"type": "text", "text": "残す"}]),
+        SimpleNamespace(sequence=3, kind=RunEventKind.COMPACTION, data={"kind": TRIM, "results": {"c1": "短く"}}),
+    ]
+    items = _build({}, events, [])
+    assert [(i.message.text, i.trimmed, i.spilled) for i in items] == [
+        ("短く", True, ("/p.txt",)),
+        ("残す", False, ()),
+    ]
+    # 置き換え済みのものは、もう一度は選ばない
+    trimmed = replace(items[0], message=Message("tool", "z" * 40_000, tool_call_id="c1", tool_name="read"))
+    recent = [_result(10 + i, f"n{i}", "read", "x" * 4 * 3_000) for i in range(TRIM_KEEP_TOKENS // 3_000)]
+    assert choose_trims([trimmed, *recent]) == {}
+    assert choose_trims([replace(trimmed, trimmed=False), *recent]).keys() == {"c1"}
+
+
+def test_shell_keeps_more_of_the_tail():
+    text = "".join(f"line {i:05d}\n" for i in range(5_000))
+    shortened = shortened_result(text, "shell", ())
+    head = shortened.split("\n…\n")[0]
+    assert "line 00000" in head and "line 04999" in shortened
+    assert text_tokens(head) < text_tokens(shortened) * 0.35
+
+
+def test_cut_inside_untrusted_content_closes_and_reopens_the_wrapper():
+    """囲みの途中で切るときは、先頭の側を閉じ、末尾の側を同じ印で開き直す。印の途中では切らない"""
+    open_tag = opening("https://example.com/page")
+    text = f"{open_tag}\n{'a' * 20_000}\n{CLOSE}"
+    shortened = shortened_result(text, "web_fetch", ())
+    assert shortened.count(open_tag) == 2
+    assert shortened.count(CLOSE) == 2
+    first_close = shortened.index(CLOSE)
+    assert shortened.index(open_tag) < first_close < shortened.rindex(open_tag) < shortened.rindex(CLOSE)
+
+    # 囲みの外で切るなら、閉じ直さない
+    plain = f"{'b' * 20_000}\n{open_tag}\nshort\n{CLOSE}"
+    shortened = shortened_result(plain, "read", ())
+    assert shortened.count(open_tag) == 1 and shortened.count(CLOSE) == 1
+
+
+class _Sandbox:
+    def __init__(self, ok=True):
+        self.ok = ok
+        self.written: list[dict] = []
+
+    def helper(self, name, arguments):
+        if self.ok is None:
+            raise OSError("gone")
+        self.written.append(arguments)
+        return {"ok": self.ok}
+
+
+def _context(sandbox):
+    return SimpleNamespace(spilled=[], invocation="i9", call=SimpleNamespace(id="c9"), sandbox_session=lambda: sandbox)
+
+
+def test_large_results_are_saved_at_intake():
+    """上限を超えなくても大きい結果は全体を退避しておく。小さい結果・Skillの本文は退避せず、失敗しても続ける"""
+    big = ToolResult.text("x" * 4 * 2_500)
+    sandbox = _Sandbox()
+    context = _context(sandbox)
+    _spill_large(context, "read", big)
+    assert context.spilled == ["/workspace/work/.yoriki/outputs/i9.txt"]
+    assert sandbox.written[0]["content"] == "x" * 4 * 2_500
+
+    for name, result, sandbox in [
+        ("read", ToolResult.text("small"), _Sandbox()),
+        ("skill", big, _Sandbox()),
+        ("read", big, _Sandbox(ok=None)),
+        ("read", big, _Sandbox(ok=False)),
+    ]:
+        context = _context(sandbox)
+        _spill_large(context, name, result)
+        assert context.spilled == []

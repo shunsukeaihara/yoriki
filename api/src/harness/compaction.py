@@ -1,6 +1,8 @@
-"""文脈の圧縮（harness.md §9）。LLMによる要約を行う（大きいTool結果の退避は harness/tools/output.py。古いTool結果の
-置き換えはまだない）。要約による置き換えは COMPACTION のRunEventとして追記し、元の記録は消さない"""
+"""文脈の圧縮（harness.md §9）。安い手段から順に、古いTool結果の置き換え（段階2）、LLMによる要約（段階3）を行う
+（段階1の大きいTool結果の退避は harness/tools/output.py）。どちらも COMPACTION のRunEventとして追記し、元の記録は
+消さない"""
 
+import re
 from dataclasses import dataclass
 
 from llm.models import ModelProfileVersion
@@ -8,6 +10,9 @@ from llm.providers.base import ImagePart, Message, TextPart
 from run.models import RunEvent, RunEventKind
 
 from .context import IMAGE_OMITTED, MAX_IMAGES_PER_REQUEST, Item
+from .tools.output import estimate_tokens as text_tokens
+from .tools.output import head_text, tail_text
+from .untrusted import CLOSE
 
 # 新しい側に、そのまま残す割合
 KEEP_RATIO = 0.2
@@ -15,6 +20,19 @@ KEEP_RATIO = 0.2
 KEEP_USER_CHARS = 20_000
 # 画像1枚のtoken数の見積もり（長辺1568pxまでに縮小した画像。各社は1枚で千数百token）
 IMAGE_TOKENS = 1_600
+
+# 古いTool結果の置き換え（段階2）：新しい側からこのtoken数までのTool結果は残す
+TRIM_KEEP_TOKENS = 30_000
+# これを超えるTool結果だけを置き換える。Sandboxで動いたToolの結果は、取込み時にここを超えたら退避しておく
+TRIM_MIN_TOKENS = 2_000
+# 置き換えた結果に残す先頭と末尾の合計
+TRIM_SHOWN_TOKENS = 1_000
+# 置き換えないTool（読み込んだSkillの本文と、利用者の回答。harness.md §9.1）
+NOT_TRIMMED = frozenset({"skill", "ask_user"})
+# エラーが末尾に出るので、末尾を多く残すTool（harness.md §7.7）
+TAIL_HEAVY = frozenset({"shell", "job_output"})
+# 信頼しない内容の囲みの印（値の中の印は崩してあるので、ここに当たるのは本物の囲みだけ。harness/untrusted.py）
+WRAPPER_TAG = re.compile(r'<untrusted_content source="[^"]*">|</untrusted_content>')
 
 CUT_NOTE = " […the rest was cut to save context; see section 2 of the summary]"
 
@@ -97,6 +115,69 @@ def _images_read(message: Message) -> int:
 
 def _image_tokens(message: Message) -> int:
     return IMAGE_TOKENS * _image_count(message)
+
+
+def choose_trims(items: list[Item]) -> dict[str, str]:
+    """置き換える古いTool結果（Tool呼出しのID → 代わりの内容）。新しい側から数えて合計 TRIM_KEEP_TOKENS を超えた
+    Tool結果のうち、TRIM_MIN_TOKENS を超えるもの。Skillの本文・利用者の回答・画像を含むもの・置き換え済みのものは
+    除く"""
+    total, trims = 0, {}
+    for item in reversed(items):
+        message = item.message
+        if message.role != "tool":
+            continue
+        text = message.text
+        tokens = text_tokens(text)
+        total += tokens
+        if (
+            total <= TRIM_KEEP_TOKENS
+            or tokens <= TRIM_MIN_TOKENS
+            or item.trimmed
+            or message.tool_name in NOT_TRIMMED
+            or any(isinstance(p, ImagePart) for p in message.parts)
+        ):
+            continue
+        trims[message.tool_call_id] = shortened_result(text, message.tool_name, item.spilled)
+    return trims
+
+
+def shortened_result(text: str, tool_name: str, spilled: tuple[str, ...]) -> str:
+    """先頭と末尾と退避先だけにしたTool結果（harness.md §9.1）。信頼しない内容の囲みの途中で切るときは、先頭の側を
+    閉じ、末尾の側を同じ印で開き直す"""
+    head_budget = int(TRIM_SHOWN_TOKENS * (0.2 if tool_name in TAIL_HEAVY else 0.5))
+    head_end = len(head_text(text, head_budget))
+    tail_start = len(text) - len(tail_text(text, TRIM_SHOWN_TOKENS - head_budget))
+    tags = [(m.start(), m.end(), m.group()) for m in WRAPPER_TAG.finditer(text)]
+    # 印の途中では切らない
+    for start, end, _tag in tags:
+        if start < head_end < end:
+            head_end = start
+        if start < tail_start < end:
+            tail_start = end
+    tail_start = max(tail_start, head_end)
+    head, tail = text[:head_end], text[tail_start:]
+    lines = [
+        f"[older tool output shortened to save context: showing the first {text_tokens(head):,} and last "
+        f"{text_tokens(tail):,} of about {text_tokens(text):,} tokens]",
+        head.rstrip("\n"),
+        "…",
+    ]
+    if _open_tag(tags, head_end):
+        lines.append(CLOSE)
+    if reopen := _open_tag(tags, tail_start):
+        lines += [reopen, "…"]
+    lines.append(tail.lstrip("\n"))
+    if spilled:
+        lines.append(f"[full output: {spilled[0]} — use read with offset/limit, or grep, to look inside]")
+    else:
+        lines.append("[the full output was not saved; call the tool again if you need it]")
+    return "\n".join(lines)
+
+
+def _open_tag(tags: list[tuple[int, int, str]], position: int) -> str:
+    """`position` が囲みの中なら、その開く印"""
+    before = [tag for start, end, tag in tags if end <= position]
+    return before[-1] if before and before[-1] != CLOSE else ""
 
 
 @dataclass(frozen=True)

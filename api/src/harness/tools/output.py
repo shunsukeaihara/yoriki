@@ -34,7 +34,8 @@ def _cost(c: str) -> float:
     return 0.25 if c < "\x80" else 1.0
 
 
-def _head(text: str, budget: int) -> str:
+def head_text(text: str, budget: int) -> str:
+    """先頭から、見積もりで `budget` token までの部分"""
     used = 0.0
     for index, c in enumerate(text):
         used += _cost(c)
@@ -43,7 +44,8 @@ def _head(text: str, budget: int) -> str:
     return text
 
 
-def _tail(text: str, budget: int) -> str:
+def tail_text(text: str, budget: int) -> str:
+    """末尾から、見積もりで `budget` token までの部分"""
     used = 0.0
     for index in range(len(text) - 1, -1, -1):
         used += _cost(text[index])
@@ -67,8 +69,8 @@ def clip(text: str, budget: int, *, head_ratio: float) -> Clipped:
     if total <= budget:
         return Clipped(text, False, total)
     head_budget = int(budget * head_ratio)
-    head = _head(text, head_budget)
-    tail = _tail(text, budget - head_budget) if head_ratio < 1 else ""
+    head = head_text(text, head_budget)
+    tail = tail_text(text, budget - head_budget) if head_ratio < 1 else ""
     marker = "\n…\n" if tail else "\n…"
     return Clipped(head + marker + tail, True, total, estimate_tokens(head), estimate_tokens(tail))
 

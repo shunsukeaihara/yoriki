@@ -24,6 +24,9 @@ from .serializers import (
     department_budget,
 )
 
+# 内訳を出す計上先：（計上先（まだ行のない部門ならNone）、種類、部門、所属しているか）
+UsageTarget = tuple[Budget | None, BudgetKind, Department | None, bool]
+
 MONTH_PARAMETER = OpenApiParameter("month", str, description="月（`YYYY-MM`）。空なら今月")
 
 
@@ -141,13 +144,13 @@ class MyBudgetUsageAPIView(APIView):
         user = request.user
         month = requested_month(request)
         joined = set(Department.objects.joined_by(user).values_list("pk", flat=True))
-        entries = [
-            BudgetUsageSerializer.entry(department_budget(d), BudgetKind.DEPARTMENT, d, month, joined=d.pk in joined)
+        targets: list[UsageTarget] = [
+            (department_budget(d), BudgetKind.DEPARTMENT, d, d.pk in joined)
             for d in access.visible_departments(user).select_related("budget").order_by("name", "pk")
         ]
         if access.sees_system(user):
-            entries.append(BudgetUsageSerializer.entry(Budget.system(), BudgetKind.SYSTEM, None, month))
-        return Response(BudgetUsageSerializer(entries, many=True).data)
+            targets.append((Budget.system(), BudgetKind.SYSTEM, None, False))
+        return Response(BudgetUsageSerializer(BudgetUsageSerializer.entries(targets, month), many=True).data)
 
 
 @extend_schema(description="利用量の内訳で選べる月（design.md §9.7）", tags=["manage/budget"])
@@ -180,11 +183,13 @@ class BudgetUsageAPIView(APIView):
     def get(self, request):
         month = requested_month(request)
         ref = request.query_params.get("budget") or ""
+        target: UsageTarget
         if ref == "system":
-            entry = BudgetUsageSerializer.entry(Budget.system(), BudgetKind.SYSTEM, None, month)
+            target = (Budget.system(), BudgetKind.SYSTEM, None, False)
         else:
             department = Department.objects.active().select_related("budget").filter(uid=ref).first()
             if department is None:
                 raise NotFound()
-            entry = BudgetUsageSerializer.entry(department_budget(department), BudgetKind.DEPARTMENT, department, month)
+            target = (department_budget(department), BudgetKind.DEPARTMENT, department, False)
+        [entry] = BudgetUsageSerializer.entries([target], month)
         return Response(BudgetUsageSerializer(entry).data)

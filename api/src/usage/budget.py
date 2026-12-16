@@ -168,7 +168,9 @@ def reserve(run, attempt, amount: Decimal, *, margin: Decimal = Decimal(0)) -> B
             return BudgetReservation.objects.create(budget=budget, run=run, attempt=attempt, amount=amount)
     # 予約できなかったことを知らせる（design.md §9.6）。巻き戻すtransactionの外で登録する
     if failure is RunCostExhausted:
-        alerts.report(budget.pk, BudgetAlertKind.RUN_COST, limit=defaults.run_cost_limit)
+        # 利用額はそのRunのもの（月の利用額ではない）
+        spent = UsageLedger.objects.filter(run=run).aggregate(t=Sum("cost"))["t"] or Decimal(0)
+        alerts.report(budget.pk, BudgetAlertKind.RUN_COST, amount=spent, limit=defaults.run_cost_limit)
     else:
         alerts.report(budget.pk, BudgetAlertKind.BUDGET_REACHED, amount=budget.spent(), limit=budget.limit(defaults))
     raise failure()

@@ -215,22 +215,27 @@ class BudgetUsageSerializer(serializers.Serializer):
     tasks = UsageTaskSerializer(many=True, read_only=True)
 
     @staticmethod
-    def entry(budget: Budget | None, kind: BudgetKind, department: Department | None, month, *, joined=False):
-        """`budget` がNoneなら、まだ行のない部門（利用は0）"""
-        people: list = []
-        tasks: list = []
-        spent, runs = Decimal(0), 0
-        if budget is not None:
-            persons = breakdown.by_person(budget, month)
-            users = breakdown.users_by_id(persons.rows)
+    def entries(targets, month) -> list[dict]:
+        """`targets` は（計上先、種類、部門、所属しているか）の並び。計上先がNoneなら、まだ行のない部門（利用は0）。
+        計上先をまとめて集計し、利用者・タスクの名前もまとめて読む"""
+        ids = [budget.pk for budget, *_rest in targets if budget is not None]
+        persons = breakdown.by_person(ids, month) if ids else {}
+        by_task = breakdown.by_task(ids, month) if ids else {}
+        users = breakdown.users_by_id({pk for b in persons.values() for pk in b.rows})
+        named = breakdown.tasks_by_id(
+            {task for b in by_task.values() for category, task in b.rows if category == Category.TASK}
+        )
+        result = []
+        for budget, kind, department, joined in targets:
+            person = persons.get(budget.pk) if budget is not None else None
+            tasks_of = by_task.get(budget.pk) if budget is not None else None
             people = [
                 {"user": users[pk], "spent": row.spent, "runs": row.runs}
-                for pk, row in persons.rows.items()
+                for pk, row in (person.rows.items() if person else [])
                 if pk in users
             ]
-            by_task = breakdown.by_task(budget, month)
-            named = breakdown.tasks_by_id(task for category, task in by_task.rows if category == Category.TASK)
-            for (category, task_id), row in by_task.rows.items():
+            tasks = []
+            for (category, task_id), row in tasks_of.rows.items() if tasks_of else []:
                 task = named.get(task_id) if category == Category.TASK else None
                 tasks.append(
                     {
@@ -240,18 +245,20 @@ class BudgetUsageSerializer(serializers.Serializer):
                         "runs": row.runs,
                     }
                 )
-            spent, runs = persons.spent, persons.runs
-        people.sort(key=lambda r: (-r["spent"], -r["runs"]))
-        tasks.sort(key=lambda r: (-r["spent"], -r["runs"]))
-        return {
-            "budget": {"kind": kind, "department": department},
-            "joined": joined,
-            "month": month.strftime(MONTH_FORMAT),
-            "spent": spent,
-            "runs": runs,
-            "people": people,
-            "tasks": tasks,
-        }
+            people.sort(key=lambda r: (-r["spent"], -r["runs"]))
+            tasks.sort(key=lambda r: (-r["spent"], -r["runs"]))
+            result.append(
+                {
+                    "budget": {"kind": kind, "department": department},
+                    "joined": joined,
+                    "month": month.strftime(MONTH_FORMAT),
+                    "spent": person.spent if person else Decimal(0),
+                    "runs": person.runs if person else 0,
+                    "people": people,
+                    "tasks": tasks,
+                }
+            )
+        return result
 
 
 class MyUsageItemSerializer(serializers.Serializer):

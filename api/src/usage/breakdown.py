@@ -17,7 +17,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from .models import Budget, UsageLedger, month_start
+from .models import UsageLedger, month_start
 
 MONTH_RE = re.compile(r"^(\d{4})-(\d{2})$")
 
@@ -140,41 +140,44 @@ def _runs(start, end) -> QuerySet:
     return Run.objects.filter(created__gte=start, created__lt=end)
 
 
-def by_person(budget: Budget, month: date) -> Breakdown:
-    """計上先の人ごと（Runの実行主体。UsageLedgerの持ち主）。キーはユーザーのID"""
+def by_person(budget_ids, month: date) -> dict[int, Breakdown]:
+    """計上先ごとの人ごと（Runの実行主体。UsageLedgerの持ち主）。計上先をまとめて1回ずつ集計する。
+    値の行のキーはユーザーのID"""
     start, end = month_range(month)
-    result = Breakdown()
-    for row in _ledgers(start, end).filter(budget=budget).values("owner").annotate(t=Sum("cost")):
-        _add(result, row["owner"], spent=row["t"])
-    for row in _runs(start, end).filter(budget=budget).values("owner").annotate(n=Count("pk")):
-        _add(result, row["owner"], runs=row["n"])
-    return result
+    results: dict[int, Breakdown] = defaultdict(Breakdown)
+    ledgers = _ledgers(start, end).filter(budget__in=budget_ids).values("budget", "owner").annotate(t=Sum("cost"))
+    for row in ledgers:
+        _add(results[row["budget"]], row["owner"], spent=row["t"])
+    runs = _runs(start, end).filter(budget__in=budget_ids).values("budget", "owner").annotate(n=Count("pk"))
+    for row in runs:
+        _add(results[row["budget"]], row["owner"], runs=row["n"])
+    return results
 
 
-def by_task(budget: Budget, month: date) -> Breakdown:
-    """計上先のタスクごと。キーは（分け方、タスクのID）。タスクでない分け方ではタスクのIDは空"""
+def by_task(budget_ids, month: date) -> dict[int, Breakdown]:
+    """計上先ごとのタスクごと。値の行のキーは（分け方、タスクのID）。タスクでない分け方ではタスクのIDは空"""
     start, end = month_range(month)
-    result = Breakdown()
+    results: dict[int, Breakdown] = defaultdict(Breakdown)
     ledgers = (
         _ledgers(start, end)
-        .filter(budget=budget)
+        .filter(budget__in=budget_ids)
         .annotate(**_task_annotations("run__"))
-        .values("task_ref", "scope_ref", "kind_ref")
+        .values("budget", "task_ref", "scope_ref", "kind_ref")
         .annotate(t=Sum("cost"))
     )
     for row in ledgers:
         # UsageLedgerのRunが空なら、物理削除したagentセッションのもの（Runの種類も空になる）
-        _add(result, _category(row, deleted=row["kind_ref"] is None), spent=row["t"])
+        _add(results[row["budget"]], _category(row, deleted=row["kind_ref"] is None), spent=row["t"])
     runs = (
         _runs(start, end)
-        .filter(budget=budget)
+        .filter(budget__in=budget_ids)
         .annotate(**_task_annotations(""))
-        .values("task_ref", "scope_ref", "kind_ref")
+        .values("budget", "task_ref", "scope_ref", "kind_ref")
         .annotate(n=Count("pk"))
     )
     for row in runs:
-        _add(result, _category(row, deleted=False), runs=row["n"])
-    return result
+        _add(results[row["budget"]], _category(row, deleted=False), runs=row["n"])
+    return results
 
 
 def for_user(user, month: date) -> Breakdown:

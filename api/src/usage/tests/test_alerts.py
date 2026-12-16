@@ -138,10 +138,13 @@ def test_failed_reservations_are_alerted(department, member, django_capture_on_c
     defaults.run_cost_limit = Decimal(1)
     defaults.save()
     run = RunFactory.create(budget=other_budget, status=RunStatus.RUNNING)
+    spend(other_budget, "0.4", run=run)
     with django_capture_on_commit_callbacks(execute=True), pytest.raises(budgets.RunCostExhausted):
         budgets.reserve(run, None, Decimal(2))
     assert alerted(other_budget) == [BudgetAlertKind.RUN_COST]
-    assert BudgetAlert.objects.get(budget=other_budget).limit == Decimal(1)
+    alert = BudgetAlert.objects.get(budget=other_budget)
+    # 利用額はそのRunのもの
+    assert (alert.amount, alert.limit) == (Decimal("0.40"), Decimal(1))
 
 
 def test_reaching_the_run_limits_on_acceptance(department, member, django_capture_on_commit_callbacks):

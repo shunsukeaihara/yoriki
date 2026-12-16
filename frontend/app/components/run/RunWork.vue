@@ -208,8 +208,10 @@ const unsentNotice = computed(() => {
         {{ $t('サブエージェント {n}件が作業中', { n: liveSubagents }) }}
       </UBadge>
       <span class="text-xs text-dimmed"
-        >{{ run.modelProfileName }}<template v-if="run.effort"> · {{ run.effort }}</template></span
-      >
+        >{{ run.modelProfileName }}<template v-if="run.effort"> · {{ run.effort }}</template
+        ><template v-if="run.cost !== null">
+          · <RunCost :cost="run.cost" :limit="run.costLimit" :estimated="run.costEstimated" /></template
+      ></span>
     </div>
 
     <UAlert

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 評価の1つのケースの結果。公開中の版とDraftの結果を並べ、機械的な検証（完了・業務結果・期待値）と、
- * LLMの判定（参考）を示す。通過かどうかはDraftの側の機械的な検証で決まる（design.md §3.7.1）
+ * LLMの判定（参考）と、それぞれのRunの利用額を示す。通過かどうかはDraftの側の機械的な検証で決まる（design.md §3.7.1）
  */
 const props = defineProps<{ result: SkillEvaluationResult; hasBase: boolean }>()
 const { t } = useI18n()
@@ -9,9 +9,25 @@ const { t } = useI18n()
 const done = computed(() => props.result.state === EvaluationResultState.DONE)
 const sides = computed(() => [
   ...(props.hasBase
-    ? [{ key: 'base', title: t('公開中の版'), check: props.result.baseCheck, status: props.result.baseStatus }]
+    ? [
+        {
+          key: 'base',
+          title: t('公開中の版'),
+          check: props.result.baseCheck,
+          status: props.result.baseStatus,
+          cost: props.result.baseCost,
+          costEstimated: props.result.baseCostEstimated,
+        },
+      ]
     : []),
-  { key: 'draft', title: t('Draft'), check: props.result.draftCheck, status: props.result.draftStatus },
+  {
+    key: 'draft',
+    title: t('Draft'),
+    check: props.result.draftCheck,
+    status: props.result.draftStatus,
+    cost: props.result.draftCost,
+    costEstimated: props.result.draftCostEstimated,
+  },
 ])
 
 const formatJson = (value: unknown) => JSON.stringify(value, null, 2)
@@ -90,6 +106,10 @@ const mismatchText = (m: unknown) => {
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-sm font-semibold">{{ side.title }}</span>
             <span class="text-xs text-muted">{{ side.check?.statusDisplay || side.status }}</span>
+            <!-- 利用額（Draftの側は評価の判定を含む。design.md §9.4） -->
+            <span v-if="side.cost !== null" class="ms-auto text-xs text-muted"
+              ><RunCost :cost="side.cost" :estimated="side.costEstimated"
+            /></span>
           </div>
           <template v-if="side.check">
             <ul class="grid gap-1 text-xs">

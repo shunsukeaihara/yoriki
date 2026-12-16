@@ -1,4 +1,5 @@
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 from django.utils import timezone
@@ -6,6 +7,8 @@ from rest_framework.test import APIClient
 
 from conversation.factories import ConversationFactory
 from llm.factories import ModelProfileFactory
+from usage.factories import UsageLedgerFactory
+from usage.models import BudgetSettings, UsagePurpose
 
 from .factories import ClarificationRequestFactory, RunFactory
 from .models import (
@@ -112,6 +115,27 @@ class TestList:
         RunFactory.create(conversation=ConversationFactory.create(owner=app_user))
         res = api_client.get("/api/app/v1/runs/", {"conversation": run.conversation.uid})
         assert [r["id"] for r in res.data["results"]] == [run.uid]
+
+    def test_cost_includes_every_call_of_the_run(self, api_client, run, django_assert_max_num_queries):
+        """Runの利用額（design.md §9.4）：サブエージェント・圧縮を含む呼出しの合計と、見積もりを含むか、Runごとの上限"""
+        UsageLedgerFactory.create(run=run, cost=Decimal("0.125"))
+        UsageLedgerFactory.create(run=run, cost=Decimal("0.5"), purpose=UsagePurpose.COMPACTION, is_estimated=True)
+        other = RunFactory.create(conversation=run.conversation)
+        settings = BudgetSettings.load()
+        settings.run_cost_limit = Decimal("2")
+        settings.save()
+
+        res = api_client.get("/api/app/v1/runs/", {"conversation": run.conversation.uid})
+        costs = {r["id"]: (r["cost"], r["cost_estimated"], r["cost_limit"]) for r in res.data["results"]}
+        assert costs == {run.uid: ("0.6250", True, "2.00"), other.uid: ("0.0000", False, "2.00")}
+        detail = api_client.get(f"/api/app/v1/runs/{run.uid}/").data
+        assert (detail["cost"], detail["cost_estimated"]) == ("0.6250", True)
+
+        # 一覧はRunの数でクエリを増やさない
+        for _ in range(3):
+            UsageLedgerFactory.create(run=RunFactory.create(conversation=run.conversation))
+        with django_assert_max_num_queries(12):
+            assert len(api_client.get("/api/app/v1/runs/", {"conversation": run.conversation.uid}).data["results"]) == 5
 
 
 @pytest.mark.django_db

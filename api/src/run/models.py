@@ -13,7 +13,7 @@ from typing import Any
 
 from django.conf import settings
 from django.db import models, transaction
-from django.db.models import Exists, Max, OuterRef, Q
+from django.db.models import Exists, Max, OuterRef, Q, Subquery, Sum
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -170,6 +170,17 @@ class RunQuerySet(models.QuerySet):
     def with_logs_visible(self, user) -> "RunQuerySet":
         """ログも見られるか（`logs_visible()`）を注釈する。結果だけを見られるRun（`results_visible_to()`）で使う"""
         return self.annotate(logs_visible=Exists(Run.objects.visible_to(user).filter(pk=OuterRef("pk"))))
+
+    def with_cost(self) -> "RunQuerySet":
+        """Runの利用額（`usage_cost`）と、見積もりで記録した呼出しを含むか（`usage_estimated`）を注釈する
+        （design.md §9.4）。サブエージェント・圧縮・評価の判定の呼出しを含む。一覧でRunごとに数え直さないため"""
+        from usage.models import UsageLedger  # noqa: PLC0415  usageのModelがrunを参照するため
+
+        ledgers = UsageLedger.objects.filter(run=OuterRef("pk")).order_by().values("run")
+        return self.annotate(
+            usage_cost=Subquery(ledgers.annotate(total=Sum("cost")).values("total")),
+            usage_estimated=Exists(ledgers.filter(is_estimated=True)),
+        )
 
 
 def logs_visible(run: "Run") -> bool:

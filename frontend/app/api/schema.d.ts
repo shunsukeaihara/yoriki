@@ -385,6 +385,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/app/v1/my/budgets/usage/export/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 自分が見られる計上先の1つの、月の人ごと・タスクごとの内訳をCSV（UTF-8、BOM付き）で書き出す。1行を内訳の1行にする（design.md §9.7） */
+        get: operations["app_v1_my_budgets_usage_export_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/app/v1/my/usage/": {
         parameters: {
             query?: never;
@@ -394,6 +411,23 @@ export interface paths {
         };
         /** @description 自分の利用の月の利用額・実行回数と、会話ごと・タスクごとの内訳（計上先をまたぐ。design.md §9.7） */
         get: operations["app_v1_my_usage_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/app/v1/my/usage/export/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 自分の利用の月の会話ごと・タスクごとの内訳をCSV（UTF-8、BOM付き）で書き出す（計上先をまたぐ。design.md §9.7） */
+        get: operations["app_v1_my_usage_export_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1867,6 +1901,23 @@ export interface paths {
         };
         /** @description 計上先の月の利用額・実行回数と、人ごと・タスクごとの内訳（design.md §9.7） */
         get: operations["v1_budgets_usage_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/budgets/usage/export/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 計上先の月の人ごと・タスクごとの内訳をCSV（UTF-8、BOM付き）で書き出す。`budget` が空なら、全部門とシステムの枠。1行を内訳の1行にする（design.md §9.7） */
+        get: operations["v1_budgets_usage_export_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4820,6 +4871,13 @@ export interface components {
             readonly passed: number;
             /** @description ケースの数 */
             readonly total: number;
+            /**
+             * Format: decimal
+             * @description 評価のRunの利用額の合計（米ドル。評価の判定を含む）
+             */
+            readonly cost: string;
+            /** @description 利用額の合計に、見積もりを含むか */
+            readonly cost_estimated: boolean;
             /** Format: date-time */
             readonly created: string;
             /**
@@ -6448,6 +6506,18 @@ export interface components {
             readonly skill_changes: components["schemas"]["RunSkillChange"][];
             /** @description タスクの編集のRunで保存したタスクの版 */
             readonly task_changes: components["schemas"]["RunTaskChange"][];
+            /**
+             * Format: decimal
+             * @description 利用額（米ドル。サブエージェント・圧縮・評価の判定の呼出しを含む。design.md §9.4）。結果だけを見る人には空
+             */
+            readonly cost: string | null;
+            /** @description 利用額に、停止で打ち切った呼出しの見積もりを含むか */
+            readonly cost_estimated: boolean;
+            /**
+             * Format: decimal
+             * @description Runごとの金額の上限（米ドル。今の設定。空なら無制限か、結果だけを見る人）
+             */
+            readonly cost_limit: string | null;
             /** Format: date-time */
             readonly created: string;
             /** Format: date-time */
@@ -7156,6 +7226,13 @@ export interface components {
             readonly passed: number;
             /** @description ケースの数 */
             readonly total: number;
+            /**
+             * Format: decimal
+             * @description 評価のRunの利用額の合計（米ドル。評価の判定を含む）
+             */
+            readonly cost: string;
+            /** @description 利用額の合計に、見積もりを含むか */
+            readonly cost_estimated: boolean;
             readonly results: components["schemas"]["SkillEvaluationResult"][];
             /** Format: date-time */
             readonly created: string;
@@ -7233,6 +7310,20 @@ export interface components {
             readonly base_status: string | null;
             /** @description DraftのRunの状態 */
             readonly draft_status: string | null;
+            /**
+             * Format: decimal
+             * @description 公開中の版のRunの利用額（米ドル。公開前のSkillでは空）
+             */
+            readonly base_cost: string | null;
+            /**
+             * Format: decimal
+             * @description DraftのRunの利用額（米ドル。評価の判定を含む）
+             */
+            readonly draft_cost: string | null;
+            /** @description 公開中の版のRunの利用額に、停止で打ち切った呼出しの見積もりを含むか */
+            readonly base_cost_estimated: boolean;
+            /** @description DraftのRunの利用額に、停止で打ち切った呼出しの見積もりを含むか */
+            readonly draft_cost_estimated: boolean;
             readonly base_check: components["schemas"]["EvaluationCheck"] | null;
             readonly draft_check: components["schemas"]["EvaluationCheck"] | null;
             /** 通過 */
@@ -7774,6 +7865,18 @@ export interface components {
             readonly skill_changes: components["schemas"]["RunSkillChange"][];
             /** @description タスクの編集のRunで保存したタスクの版 */
             readonly task_changes: components["schemas"]["RunTaskChange"][];
+            /**
+             * Format: decimal
+             * @description 利用額（米ドル。サブエージェント・圧縮・評価の判定の呼出しを含む。design.md §9.4）。結果だけを見る人には空
+             */
+            readonly cost: string | null;
+            /** @description 利用額に、停止で打ち切った呼出しの見積もりを含むか */
+            readonly cost_estimated: boolean;
+            /**
+             * Format: decimal
+             * @description Runごとの金額の上限（米ドル。今の設定。空なら無制限か、結果だけを見る人）
+             */
+            readonly cost_limit: string | null;
             /** Format: date-time */
             readonly created: string;
             /** Format: date-time */
@@ -7796,7 +7899,7 @@ export interface components {
             /** @description 受け付けた入力の値（型がファイルの項目は /workspace/input の中のパス）。項目の名前のキーの辞書にすると、APIクライアントのcamelCaseの変換で名前が変わるので、並びにする */
             readonly inputs: components["schemas"]["TaskRunInputValue"][];
             readonly deliveries_info: components["schemas"]["TaskRunDeliveryState"][];
-            /** @description ログ（作業の記録、最初の依頼、配信）も見られるか。偽なら、チャットから起動した人として結果だけを見ている（作業の計画・使ったSkill・モデル設定・配信・失敗の理由の本文・ステップ数は空にする。authorization.md §7.1） */
+            /** @description ログ（作業の記録、最初の依頼、配信）も見られるか。偽なら、チャットから起動した人として結果だけを見ている（作業の計画・使ったSkill・モデル設定・配信・失敗の理由の本文・ステップ数・利用額は空にする。authorization.md §7.1） */
             readonly can_view_logs: boolean;
             /** @description この実行の入力で修正チャットを始められるか（ログを見られて、今のタスクも管理できる。design.md §11.11） */
             readonly can_fix_chat: boolean;
@@ -9204,6 +9307,45 @@ export interface operations {
             };
         };
     };
+    app_v1_my_budgets_usage_export_retrieve: {
+        parameters: {
+            query: {
+                /** @description 部門のID、またはシステムの枠なら `system` */
+                budget: string;
+                /** @description 月（`YYYY-MM`）。空なら今月 */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description 月・計上先の指定の誤り */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 計上先がない、または見られない */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     app_v1_my_usage_retrieve: {
         parameters: {
             query?: {
@@ -9223,6 +9365,43 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MyUsage"];
                 };
+            };
+        };
+    };
+    app_v1_my_usage_export_retrieve: {
+        parameters: {
+            query?: {
+                /** @description 月（`YYYY-MM`）。空なら今月 */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description 月・計上先の指定の誤り */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 計上先がない、または見られない */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -12517,6 +12696,45 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["BudgetUsage"];
                 };
+            };
+        };
+    };
+    v1_budgets_usage_export_retrieve: {
+        parameters: {
+            query?: {
+                /** @description 部門のID、またはシステムの枠なら `system`。空なら全部門とシステムの枠 */
+                budget?: string;
+                /** @description 月（`YYYY-MM`）。空なら今月 */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description 月・計上先の指定の誤り */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 計上先がない、または見られない */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -1,6 +1,7 @@
 from django.db.models import F
 from django.utils.translation import gettext as _
-from drf_spectacular.utils import OpenApiParameter, extend_schema
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.mixins import ListModelMixin, RetrieveModelMixin, UpdateModelMixin
 from rest_framework.response import Response
@@ -8,9 +9,10 @@ from rest_framework.views import APIView
 from rest_framework.viewsets import GenericViewSet
 
 from user.models import Department
+from utils import csv_export as utils_csv
 from utils.permissions import AppUser, ModelPermissions
 
-from . import access, breakdown
+from . import access, breakdown, csv_export
 from .budget import MonthUsage
 from .models import Budget, BudgetKind, BudgetSettings
 from .serializers import (
@@ -28,6 +30,14 @@ from .serializers import (
 UsageTarget = tuple[Budget | None, BudgetKind, Department | None, bool]
 
 MONTH_PARAMETER = OpenApiParameter("month", str, description="月（`YYYY-MM`）。空なら今月")
+BUDGET_PARAMETER = OpenApiParameter(
+    "budget", str, required=True, description="部門のID、またはシステムの枠なら `system`"
+)
+CSV_RESPONSE = {
+    (200, "text/csv"): OpenApiResponse(OpenApiTypes.STR, description="CSV"),
+    400: OpenApiResponse(description="月・計上先の指定の誤り"),
+    404: OpenApiResponse(description="計上先がない、または見られない"),
+}
 
 
 def requested_month(request):
@@ -35,6 +45,36 @@ def requested_month(request):
     if month is None:
         raise ValidationError({"month": [_("月は YYYY-MM の形で指定してください。")]})
     return month
+
+
+def requested_budget(request) -> str:
+    ref = request.query_params.get("budget") or ""
+    if not ref:
+        raise ValidationError({"budget": [_("計上先を指定してください。")]})
+    return ref
+
+
+def my_targets(user, ref: str | None = None) -> list[UsageTarget]:
+    """業務画面の「利用量」で見られる計上先（/my/budgets/ と同じ）。`ref`（部門のIDか `system`）で1つに絞る"""
+    joined = set(Department.objects.joined_by(user).values_list("pk", flat=True))
+    departments = access.visible_departments(user).select_related("budget").order_by("name", "pk")
+    if ref is not None:
+        departments = departments.filter(uid=ref)
+    targets: list[UsageTarget] = [(department_budget(d), BudgetKind.DEPARTMENT, d, d.pk in joined) for d in departments]
+    if ref in (None, "system") and access.sees_system(user):
+        targets.append((Budget.system(), BudgetKind.SYSTEM, None, False))
+    return targets
+
+
+def all_targets(ref: str | None = None) -> list[UsageTarget]:
+    """管理画面の全部門とシステムの枠。`ref`（部門のIDか `system`）で1つに絞る"""
+    departments = Department.objects.active().select_related("budget").order_by("name", "pk")
+    if ref is not None:
+        departments = departments.filter(uid=ref)
+    targets: list[UsageTarget] = [(department_budget(d), BudgetKind.DEPARTMENT, d, False) for d in departments]
+    if ref in (None, "system"):
+        targets.append((Budget.system(), BudgetKind.SYSTEM, None, False))
+    return targets
 
 
 def months_response():
@@ -141,16 +181,46 @@ class MyBudgetUsageAPIView(APIView):
 
     @extend_schema(parameters=[MONTH_PARAMETER], responses=BudgetUsageSerializer(many=True))
     def get(self, request):
-        user = request.user
         month = requested_month(request)
-        joined = set(Department.objects.joined_by(user).values_list("pk", flat=True))
-        targets: list[UsageTarget] = [
-            (department_budget(d), BudgetKind.DEPARTMENT, d, d.pk in joined)
-            for d in access.visible_departments(user).select_related("budget").order_by("name", "pk")
-        ]
-        if access.sees_system(user):
-            targets.append((Budget.system(), BudgetKind.SYSTEM, None, False))
+        targets = my_targets(request.user)
         return Response(BudgetUsageSerializer(BudgetUsageSerializer.entries(targets, month), many=True).data)
+
+
+@extend_schema(
+    description=(
+        "自分が見られる計上先の1つの、月の人ごと・タスクごとの内訳をCSV（UTF-8、BOM付き）で書き出す。"
+        "1行を内訳の1行にする（design.md §9.7）"
+    ),
+    tags=["app/budget"],
+)
+class MyBudgetUsageExportAPIView(APIView):
+    permission_classes = [AppUser]
+
+    @extend_schema(parameters=[MONTH_PARAMETER, BUDGET_PARAMETER], responses=CSV_RESPONSE)
+    def get(self, request):
+        month = requested_month(request)
+        ref = requested_budget(request)
+        targets = my_targets(request.user, ref)
+        if not targets:
+            raise NotFound()
+        entries = BudgetUsageSerializer.entries(targets, month)
+        return utils_csv.response(csv_export.header(), csv_export.budget_rows(entries), csv_export.filename(month, ref))
+
+
+@extend_schema(
+    description=(
+        "自分の利用の月の会話ごと・タスクごとの内訳をCSV（UTF-8、BOM付き）で書き出す（計上先をまたぐ。design.md §9.7）"
+    ),
+    tags=["app/budget"],
+)
+class MyUsageExportAPIView(APIView):
+    permission_classes = [AppUser]
+
+    @extend_schema(parameters=[MONTH_PARAMETER], responses=CSV_RESPONSE)
+    def get(self, request):
+        month = requested_month(request)
+        entry = MyUsageSerializer.entry(request.user, month)
+        return utils_csv.response(csv_export.header(), csv_export.my_rows(entry), csv_export.filename(month, "mine"))
 
 
 @extend_schema(description="利用量の内訳で選べる月（design.md §9.7）", tags=["manage/budget"])
@@ -176,20 +246,47 @@ class BudgetUsageAPIView(APIView):
     @extend_schema(
         parameters=[
             MONTH_PARAMETER,
-            OpenApiParameter("budget", str, required=True, description="部門のID、またはシステムの枠なら `system`"),
+            BUDGET_PARAMETER,
         ],
         responses=BudgetUsageSerializer,
     )
     def get(self, request):
         month = requested_month(request)
-        ref = request.query_params.get("budget") or ""
-        target: UsageTarget
-        if ref == "system":
-            target = (Budget.system(), BudgetKind.SYSTEM, None, False)
-        else:
-            department = Department.objects.active().select_related("budget").filter(uid=ref).first()
-            if department is None:
-                raise NotFound()
-            target = (department_budget(department), BudgetKind.DEPARTMENT, department, False)
-        [entry] = BudgetUsageSerializer.entries([target], month)
+        targets = all_targets(requested_budget(request))
+        if not targets:
+            raise NotFound()
+        [entry] = BudgetUsageSerializer.entries(targets, month)
         return Response(BudgetUsageSerializer(entry).data)
+
+
+@extend_schema(
+    description=(
+        "計上先の月の人ごと・タスクごとの内訳をCSV（UTF-8、BOM付き）で書き出す。`budget` が空なら、全部門と"
+        "システムの枠。1行を内訳の1行にする（design.md §9.7）"
+    ),
+    tags=["manage/budget"],
+)
+class BudgetUsageExportAPIView(APIView):
+    permission_classes = [ModelPermissions]
+    permission_model = Budget
+    action = "retrieve"
+
+    @extend_schema(
+        parameters=[
+            MONTH_PARAMETER,
+            OpenApiParameter(
+                "budget", str, description="部門のID、またはシステムの枠なら `system`。空なら全部門とシステムの枠"
+            ),
+        ],
+        responses=CSV_RESPONSE,
+    )
+    def get(self, request):
+        month = requested_month(request)
+        ref = request.query_params.get("budget") or ""
+        targets = all_targets(ref or None)
+        if ref and not targets:
+            raise NotFound()
+        entries = BudgetUsageSerializer.entries(targets, month)
+        return utils_csv.response(
+            csv_export.header(), csv_export.budget_rows(entries), csv_export.filename(month, ref or "all")
+        )

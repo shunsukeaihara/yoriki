@@ -66,3 +66,7 @@ export const useFormatMonth = () => {
     return t('{year}年{month}月', { year, month: Number(m) })
   }
 }
+
+/** Runの利用額（design.md §9.4）。1回の実行は小さい額が多いので、小数4桁まで出す */
+export const formatRunCost = (value: string): string =>
+  `$${Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`

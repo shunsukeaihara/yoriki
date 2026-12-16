@@ -1,5 +1,7 @@
 """利用量の内訳（design.md §9.7）。月の選び方、計上先の人ごと・タスクごと、自分の利用、管理画面"""
 
+import csv
+import io
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -181,3 +183,78 @@ def test_manage_breakdown(api_client, setup, app_user):
     assert api_client.get(MANAGE, {"budget": "system"}).json()["budget"]["kind"] == 2
     assert api_client.get(MANAGE, {"budget": "missing"}).status_code == 404
     assert len(api_client.get(MANAGE_MONTHS).json()["months"]) == 2
+
+
+def read_csv(res) -> list[list[str]]:
+    assert res.status_code == 200
+    assert res["Content-Type"] == "text/csv; charset=utf-8"
+    text = b"".join(res.streaming_content).decode("utf-8")
+    assert text.startswith("﻿")
+    return list(csv.reader(io.StringIO(text[1:])))
+
+
+def test_export_budget_breakdown(api_client, setup):
+    setup["task"].name = "=請求書の確認"
+    setup["task"].save(update_fields=["name"])
+    api_client.force_login(setup["alice"])
+    month = timezone.localtime().strftime("%Y-%m")
+    res = api_client.get(MY_BUDGETS + "export/", {"budget": setup["department"].uid})
+    assert res["Content-Disposition"] == f'attachment; filename="usage_{month}_{setup["department"].uid}.csv"'
+    header, *rows = read_csv(res)
+    assert header == ["月", "計上先", "内訳", "種類", "名前", "メールアドレス", "利用額（米ドル）", "実行回数"]
+    people = {r[4]: r for r in rows if r[2] == "人"}
+    assert people["アリス"] == [month, "営業", "人", "", "アリス", setup["alice"].email, "5.0000", "5"]
+    tasks = {(r[3], r[4]): (r[6], r[7]) for r in rows if r[2] == "タスク"}
+    # 式として読まれる名前には ' を付ける。個人のタスクの名前は出さない
+    assert tasks[("タスク", "'=請求書の確認")] == ("6.0000", "3")
+    assert tasks[("個人のタスク", "")] == ("4.0000", "1")
+    assert ("削除した会話", "") in tasks
+    assert len(rows) == 2 + len(tasks)  # 合計の行は入れない
+
+    # 見られない計上先は404。計上先の指定は必須
+    assert api_client.get(MY_BUDGETS + "export/", {"budget": "system"}).status_code == 404
+    assert api_client.get(MY_BUDGETS + "export/").status_code == 400
+    assert api_client.get(MY_BUDGETS + "export/", {"budget": "x", "month": "2026-13"}).status_code == 400
+    api_client.force_login(UserFactory.create())
+    assert api_client.get(MY_BUDGETS + "export/", {"budget": setup["department"].uid}).status_code == 404
+    header, *rows = read_csv(api_client.get(MY_BUDGETS + "export/", {"budget": "system"}))
+    assert rows == []
+
+
+def test_export_my_usage(api_client, setup):
+    api_client.force_login(setup["alice"])
+    month = timezone.localtime().strftime("%Y-%m")
+    res = api_client.get(MY_USAGE + "export/")
+    assert res["Content-Disposition"] == f'attachment; filename="usage_{month}_mine.csv"'
+    _header, *rows = read_csv(res)
+    assert sorted(rows) == sorted(
+        [
+            [month, "", "自分の利用", "会話", "アリスの会話", "", "1.5000", "2"],
+            [month, "", "自分の利用", "タスク", "請求書の確認", "", "3.0000", "2"],
+            [month, "", "自分の利用", "Draftの評価", "", "", "0.5000", "1"],
+        ]
+    )
+    # 先月
+    last_month = (timezone.localtime().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+    _header, *rows = read_csv(api_client.get(MY_USAGE + "export/", {"month": last_month}))
+    assert rows == [[last_month, "", "自分の利用", "会話", "アリスの会話", "", "10.0000", "0"]]
+
+
+def test_export_manage(api_client, setup, app_user):
+    api_client.force_login(app_user)
+    assert api_client.get(MANAGE + "export/").status_code == 403
+
+    admin = grant(app_user, "usage.view_budget")
+    api_client.force_login(admin)
+    month = timezone.localtime().strftime("%Y-%m")
+    # 空なら全部門とシステムの枠
+    other = Budget.for_department(DepartmentFactory.create(name="経理"))
+    spend(RunFactory.create(budget=other), "0.1")
+    res = api_client.get(MANAGE + "export/")
+    assert res["Content-Disposition"] == f'attachment; filename="usage_{month}_all.csv"'
+    _header, *rows = read_csv(res)
+    assert {r[1] for r in rows} == {"営業", "経理"}
+
+    _header, *rows = read_csv(api_client.get(MANAGE + "export/", {"budget": setup["department"].uid}))
+    assert {r[1] for r in rows} == {"営業"}
+    assert api_client.get(MANAGE + "export/", {"budget": "missing"}).status_code == 404

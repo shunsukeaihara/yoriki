@@ -559,11 +559,14 @@ class AppTaskRunViewSet(TaskMixin, mixins.DestroyModelMixin, ReadOnlyModelViewSe
         if self.action == "list":
             # 修正チャットのRunは修正チャットの持ち物で、本番の実行の一覧には出さない（design.md §11.11）
             runs = Run.objects.visible_to(user).exclude(launch=RunLaunch.FIX)
-            return super().get_queryset().filter(pk__in=runs.values("pk"), task=self.task)
+            qs = cast(RunQuerySet, super().get_queryset())
+            return qs.filter(pk__in=runs.values("pk"), task=self.task).with_cost()
         qs = cast(RunQuerySet, super().get_queryset())
-        return qs.filter(
-            pk__in=Run.objects.results_visible_to(user).values("pk"), task__uid=self.kwargs["task"]
-        ).with_logs_visible(user)
+        return (
+            qs.filter(pk__in=Run.objects.results_visible_to(user).values("pk"), task__uid=self.kwargs["task"])
+            .with_logs_visible(user)
+            .with_cost()
+        )
 
     def perform_destroy(self, instance: Run) -> None:
         if not logs_visible(instance):
@@ -615,7 +618,7 @@ class AppTaskRunHistoryViewSet(mixins.ListModelMixin, GenericViewSet):
         user = self.request.user
         runs = Run.objects.results_visible_to(user).filter(trigger=RunTrigger.TASK).exclude(launch=RunLaunch.FIX)
         qs = cast(RunQuerySet, super().get_queryset())
-        return qs.filter(pk__in=runs.values("pk")).with_logs_visible(user)
+        return qs.filter(pk__in=runs.values("pk")).with_logs_visible(user).with_cost()
 
 
 @extend_schema(

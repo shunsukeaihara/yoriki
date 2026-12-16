@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from django.db.models import Sum
 from django.utils import timezone
 
 from connector.factories import ConnectorFactory
@@ -149,7 +150,7 @@ def test_evaluation_runs_the_published_version_and_the_draft_for_each_case(app_u
 
 
 @pytest.mark.django_db
-def test_checks_and_judge_finish_the_evaluation(app_user, model, monkeypatch):
+def test_checks_and_judge_finish_the_evaluation(api_client, app_user, model, monkeypatch):
     skill = skill_with_draft(app_user)
     target = case(skill, expected_result={"ok": True}, criteria="照合の誤りがない")
     evaluation = start_evaluation(skill, cases=[target], actor=app_user, model_version=model.current_version)
@@ -185,6 +186,22 @@ def test_checks_and_judge_finish_the_evaluation(app_user, model, monkeypatch):
     # 何度呼んでも判定し直さない
     progress_evaluation(evaluation.pk)
     assert len(adapter.requests) == 1
+
+    # 評価の結果の画面に、ケースの両側と評価全体の利用額を出す（判定の分はDraftの側。design.md §9.4）
+    def cost(run):
+        return UsageLedger.objects.filter(run=run).aggregate(t=Sum("cost"))["t"]
+
+    base_cost, draft_cost = cost(result.base_run), cost(result.draft_run)
+    assert base_cost and draft_cost
+    api_client.force_login(app_user)
+    body = api_client.get(f"{SKILLS}{skill.uid}/evaluations/{evaluation.uid}/").json()
+    [row] = body["results"]
+    assert (Decimal(row["base_cost"]), Decimal(row["draft_cost"])) == (
+        base_cost.quantize(Decimal("0.0001")),
+        draft_cost.quantize(Decimal("0.0001")),
+    )
+    assert Decimal(body["cost"]) == (base_cost + draft_cost).quantize(Decimal("0.0001"))
+    assert (row["base_cost_estimated"], row["draft_cost_estimated"], body["cost_estimated"]) == (False, False, False)
 
 
 @pytest.mark.django_db

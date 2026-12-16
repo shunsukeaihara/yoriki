@@ -368,6 +368,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/app/v1/my/budgets/usage/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 自分が見られる計上先（/my/budgets/ と同じ）の、月の利用額・実行回数と、人ごと・タスクごとの内訳（design.md §9.7） */
+        get: operations["app_v1_my_budgets_usage_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/app/v1/my/usage/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 自分の利用の月の利用額・実行回数と、会話ごと・タスクごとの内訳（計上先をまたぐ。design.md §9.7） */
+        get: operations["app_v1_my_usage_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/app/v1/my/usage/months/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 利用量の内訳で選べる月（design.md §9.7） */
+        get: operations["app_v1_my_usage_months_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/app/v1/notifications/": {
         parameters: {
             query?: never;
@@ -1772,6 +1823,23 @@ export interface paths {
         patch: operations["v1_budgets_departments_partial_update"];
         trace?: never;
     };
+    "/api/v1/budgets/months/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 利用量の内訳で選べる月（design.md §9.7） */
+        get: operations["v1_budgets_months_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/budgets/settings/": {
         parameters: {
             query?: never;
@@ -1788,6 +1856,23 @@ export interface paths {
         head?: never;
         /** @description 予算の既定の上限と、システムの枠の今月の利用額（design.md §9.1） */
         patch: operations["v1_budgets_settings_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/budgets/usage/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 計上先の月の利用額・実行回数と、人ごと・タスクごとの内訳（design.md §9.7） */
+        get: operations["v1_budgets_usage_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/channel_connections/": {
@@ -3157,6 +3242,51 @@ export interface components {
         };
         /** @enum {unknown} */
         BlankEnum: "";
+        /** @description 予算の通知の中身（design.md §9.6）。金額の種類は `amount`、数の種類は `count` に送ったときの値がある */
+        BudgetAlert: {
+            readonly kind: components["schemas"]["BudgetAlertKindEnum"];
+            readonly kind_display: string;
+            readonly budget: components["schemas"]["BudgetRef"];
+            /**
+             * Format: date
+             * @description 月の初日
+             */
+            readonly month: string;
+            /**
+             * 利用額（米ドル）
+             * Format: decimal
+             */
+            readonly amount: string | null;
+            /** 数 */
+            readonly count: number | null;
+            /**
+             * 上限
+             * Format: decimal
+             */
+            readonly limit: string | null;
+            /** @description 業務画面の「利用量」でこの計上先を見られる（偽なら、予算の管理者として管理画面で見る） */
+            readonly in_usage: boolean;
+        };
+        /**
+         * @description * `1` - 月の予算の8割を超えました
+         *     * `2` - 月の予算に達しました
+         *     * `3` - 月の実行回数の上限に達しました
+         *     * `4` - 同時実行数の上限に達しました
+         *     * `5` - 1回の実行の金額の上限に達しました
+         * @enum {integer}
+         */
+        BudgetAlertKindEnum: 1 | 2 | 3 | 4 | 5;
+        /**
+         * @description * `1` - 部門
+         *     * `2` - システムの枠
+         * @enum {integer}
+         */
+        BudgetKindEnum: 1 | 2;
+        /** @description 計上先（部門かシステムの枠） */
+        BudgetRef: {
+            readonly kind: components["schemas"]["BudgetKindEnum"];
+            readonly department: components["schemas"]["MinimumDepartment"] | null;
+        };
         /** @description 既定の上限（design.md §9.1・§9.2・§9.4）。空なら無制限 */
         BudgetSettings: {
             /**
@@ -3204,6 +3334,19 @@ export interface components {
             /** @description 確認待ち以外の、終わっていないRunの数 */
             readonly concurrent_runs: number;
             readonly concurrent_runs_limit: number | null;
+        };
+        /** @description 計上先の月の利用額・実行回数と、人ごと・タスクごとの内訳（design.md §9.7） */
+        BudgetUsage: {
+            readonly budget: components["schemas"]["BudgetRef"];
+            /** @description 所属している部門 */
+            readonly joined: boolean;
+            readonly month: string;
+            /** Format: decimal */
+            readonly spent: string;
+            /** @description その月に受け付けたRunの数 */
+            readonly runs: number;
+            readonly people: components["schemas"]["UsagePerson"][];
+            readonly tasks: components["schemas"]["UsageTask"][];
         };
         CellDiff: {
             column: string;
@@ -4892,23 +5035,44 @@ export interface components {
         };
         /** @description 利用者が見られる予算（所属している部門・管理できる部門・システムの枠） */
         MyBudget: {
-            readonly kind: components["schemas"]["MyBudgetKindEnum"];
+            readonly kind: components["schemas"]["BudgetKindEnum"];
             readonly department: components["schemas"]["MinimumDepartment"] | null;
             /** @description 所属している部門（会話の計上先に選べる） */
             readonly joined: boolean;
             readonly status: components["schemas"]["BudgetStatus"];
         };
-        /**
-         * @description * `1` - 部門
-         *     * `2` - システムの枠
-         * @enum {integer}
-         */
-        MyBudgetKindEnum: 1 | 2;
         /** @description 表示専用のModelSerializer。すべての項目を読み取り専用にする */
         MyDepartment: {
             readonly id: string;
             /** 名前 */
             readonly name: string;
+        };
+        /** @description 自分の利用の月の利用額・実行回数と、会話ごと・タスクごとの内訳（計上先をまたぐ。design.md §9.7） */
+        MyUsage: {
+            readonly month: string;
+            /** Format: decimal */
+            readonly spent: string;
+            readonly runs: number;
+            readonly items: components["schemas"]["MyUsageItem"][];
+        };
+        MyUsageItem: {
+            /**
+             * @description 自分の利用では、個人のタスクもタスクに入れる
+             *
+             *     * `task` - タスク
+             *     * `personal_task` - 個人のタスク
+             *     * `conversation` - 会話
+             *     * `evaluation` - Draftの評価
+             *     * `deleted` - 削除した会話
+             */
+            readonly category: components["schemas"]["UsageCategoryEnum"];
+            /** @description 会話・タスクのID（評価・削除した会話では空） */
+            readonly id: string | null;
+            /** @description 会話の題名・タスクの名前（評価・削除した会話では空） */
+            readonly name: string;
+            /** Format: decimal */
+            readonly spent: string;
+            readonly runs: number;
         };
         /** @description ログイン中の利用者。画面の出し分けの元になるもの（permissionと所属）をすべて返す（authorization.md §4.1.1） */
         MyUser: {
@@ -4930,20 +5094,30 @@ export interface components {
             /** @description 管理できる部門（部門のSkill・タスクを作るときの選択肢） */
             readonly manageable_departments: components["schemas"]["MyDepartment"][];
         };
-        /** @description 画面の通知（本人の通知欄）。タスクの名前とRunの状態と、通知の書き方に従って決めた通知の文章（なければ空文字）を返す */
+        NamedRef: {
+            readonly id: string;
+            readonly name: string;
+        };
+        /**
+         * @description 画面の通知（本人の通知欄）。タスクの名前とRunの状態と、通知の書き方に従って決めた通知の文章（なければ空文字）を返す。
+         *     予算の通知はタスクを持たず、`budget_alert` に中身を返す（design.md §9.6）
+         */
         Notification: {
             readonly id: string;
             readonly event_type: components["schemas"]["NotificationEventTypeEnum"];
             readonly event_display: string;
-            readonly task: string;
+            /** @description 予算の通知では空 */
+            readonly task: string | null;
             /** タスクの名前 */
             readonly task_name: string;
             /** 通知の文章 */
             readonly message: string;
-            /** @description Runを始められなかった知らせでは空 */
+            /** @description Runを始められなかった知らせ・予算の通知では空 */
             readonly run: string | null;
             /** @description スケジュールで始められなかった知らせの入口（ほかの通知では空） */
             readonly trigger: string | null;
+            /** @description 予算・実行の上限の通知の中身（ほかの通知では空） */
+            readonly budget_alert: components["schemas"]["BudgetAlert"] | null;
             /**
              * 既読にした日時
              * Format: date-time
@@ -4960,9 +5134,10 @@ export interface components {
          *     * `run.failed` - 失敗
          *     * `run.cancelled` - 停止
          *     * `schedule.failed` - スケジュールで始められなかった
+         *     * `budget.alert` - 予算
          * @enum {string}
          */
-        NotificationEventTypeEnum: "run.completed" | "run.failed" | "run.cancelled" | "schedule.failed";
+        NotificationEventTypeEnum: "run.completed" | "run.failed" | "run.cancelled" | "schedule.failed" | "budget.alert";
         /**
          * @description * `status` - 状態だけ
          *     * `result` - 業務結果
@@ -8231,6 +8406,33 @@ export interface components {
             readonly choices: string[];
             readonly max_length: number | null;
         };
+        /**
+         * @description * `task` - タスク
+         *     * `personal_task` - 個人のタスク
+         *     * `conversation` - 会話
+         *     * `evaluation` - Draftの評価
+         *     * `deleted` - 削除した会話
+         * @enum {string}
+         */
+        UsageCategoryEnum: "task" | "personal_task" | "conversation" | "evaluation" | "deleted";
+        UsageMonths: {
+            /** @description 選べる月（`YYYY-MM`。新しい順。先頭が今月） */
+            readonly months: string[];
+        };
+        UsagePerson: {
+            readonly user: components["schemas"]["MinimumUser"];
+            /** Format: decimal */
+            readonly spent: string;
+            readonly runs: number;
+        };
+        UsageTask: {
+            readonly category: components["schemas"]["UsageCategoryEnum"];
+            /** @description 部門・全社・システムのタスク（ほかは空） */
+            readonly task: components["schemas"]["NamedRef"] | null;
+            /** Format: decimal */
+            readonly spent: string;
+            readonly runs: number;
+        };
         /** @description 自分のRunの状態の変更 */
         UserRunStatusEvent: {
             /**
@@ -8976,6 +9178,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyBudget"][];
+                };
+            };
+        };
+    };
+    app_v1_my_budgets_usage_list: {
+        parameters: {
+            query?: {
+                /** @description 月（`YYYY-MM`）。空なら今月 */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetUsage"][];
+                };
+            };
+        };
+    };
+    app_v1_my_usage_retrieve: {
+        parameters: {
+            query?: {
+                /** @description 月（`YYYY-MM`）。空なら今月 */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyUsage"];
+                };
+            };
+        };
+    };
+    app_v1_my_usage_months_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageMonths"];
                 };
             };
         };
@@ -12168,6 +12433,25 @@ export interface operations {
             };
         };
     };
+    v1_budgets_months_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageMonths"];
+                };
+            };
+        };
+    };
     v1_budgets_settings_retrieve: {
         parameters: {
             query?: never;
@@ -12208,6 +12492,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BudgetSettings"];
+                };
+            };
+        };
+    };
+    v1_budgets_usage_retrieve: {
+        parameters: {
+            query: {
+                /** @description 部門のID、またはシステムの枠なら `system` */
+                budget: string;
+                /** @description 月（`YYYY-MM`）。空なら今月 */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetUsage"];
                 };
             };
         };

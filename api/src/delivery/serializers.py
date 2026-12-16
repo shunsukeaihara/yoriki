@@ -9,6 +9,7 @@ from plugin import builtin, registry
 from plugin.errors import PluginError, PluginUnavailable
 from plugin.fields import ExtensionField
 from plugin.spec import ExtensionType
+from usage.serializers import BudgetAlertSerializer
 from user.models import Department
 from user.serializers import MinimumDepartmentSerializer, MinimumUserSerializer
 from utils.exceptions import Conflict
@@ -436,14 +437,18 @@ class DeliverySerializer(ReadOnlyModelSerializer):
 
 
 class NotificationSerializer(ReadOnlyModelSerializer):
-    """画面の通知（本人の通知欄）。タスクの名前とRunの状態と、通知の書き方に従って決めた通知の文章（なければ空文字）を返す"""
+    """画面の通知（本人の通知欄）。タスクの名前とRunの状態と、通知の書き方に従って決めた通知の文章（なければ空文字）を返す。
+    予算の通知はタスクを持たず、`budget_alert` に中身を返す（design.md §9.6）"""
 
     id = serializers.CharField(source="uid", read_only=True)
     event_type = serializers.ChoiceField(choices=NotificationEvent.choices, read_only=True)
     event_display = serializers.CharField(source="get_event_type_display", read_only=True)
-    task = serializers.CharField(source="task.uid", read_only=True)
+    task = serializers.CharField(source="task.uid", read_only=True, allow_null=True, help_text=_("予算の通知では空"))
     run = serializers.CharField(
-        source="run.uid", read_only=True, allow_null=True, help_text=_("Runを始められなかった知らせでは空")
+        source="run.uid", read_only=True, allow_null=True, help_text=_("Runを始められなかった知らせ・予算の通知では空")
+    )
+    budget_alert = BudgetAlertSerializer(
+        read_only=True, allow_null=True, help_text=_("予算・実行の上限の通知の中身（ほかの通知では空）")
     )
     trigger = serializers.CharField(
         source="receipt.binding.uid",
@@ -463,6 +468,7 @@ class NotificationSerializer(ReadOnlyModelSerializer):
             "message",
             "run",
             "trigger",
+            "budget_alert",
             "read",
             "created",
         ]

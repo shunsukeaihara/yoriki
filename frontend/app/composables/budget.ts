@@ -28,3 +28,41 @@ export const useBudgetDepartments = () => {
   const choosable = computed(() => items.value.length > 1)
   return { items, choosable }
 }
+
+/** 内訳の分け方の表示名（design.md §9.7）。タスクの名前・会話の題名がないときに使う */
+export const useUsageCategoryLabel = () => {
+  const { t } = useI18n()
+  const labels = computed<Record<UsageCategoryEnum, string>>(() => ({
+    task: t('タスク'),
+    personal_task: t('個人のタスク（まとめ）'),
+    conversation: t('会話（まとめ）'),
+    evaluation: t('Draftの評価（まとめ）'),
+    deleted: t('削除した会話（まとめ）'),
+  }))
+  return (category: UsageCategoryEnum, name?: string | null): string => name || labels.value[category]
+}
+
+/** 予算の通知の文（design.md §9.6）。金額の種類は利用額、数の種類は数を上限と並べる */
+export const useBudgetAlertText = () => {
+  const { t } = useI18n()
+  const budgetName = (alert: BudgetAlert): string => alert.budget.department?.name ?? t('システムの枠')
+  const detail = (alert: BudgetAlert): string => {
+    if (alert.amount !== null)
+      return t('利用額 {spent} / 上限 {limit}', {
+        spent: formatUsd(alert.amount, ''),
+        limit: formatUsd(alert.limit, t('無制限')),
+      })
+    if (alert.count !== null) return t('{count}件 / 上限 {limit}', { count: alert.count, limit: Number(alert.limit) })
+    return t('上限 {limit}', { limit: formatUsd(alert.limit, t('無制限')) })
+  }
+  return { budgetName, detail }
+}
+
+/** `YYYY-MM` を「2026年12月」の形にする */
+export const useFormatMonth = () => {
+  const { t } = useI18n()
+  return (month: string): string => {
+    const [year, m] = month.split('-')
+    return t('{year}年{month}月', { year, month: Number(m) })
+  }
+}

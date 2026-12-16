@@ -37,6 +37,11 @@ const createAPI = () => {
       get: () => http.get<MyUser, MyUser>('app/v1/my/'),
       // 自分が見られる予算の今月の利用額・上限・残額（design.md §9.1）
       budgets: () => http.get<MyBudget[], MyBudget[]>('app/v1/my/budgets/'),
+      // 見られる計上先の月の内訳と、自分の利用の内訳、選べる月（design.md §9.7）
+      budgetUsage: (month?: string) =>
+        http.get<BudgetUsage[], BudgetUsage[]>('app/v1/my/budgets/usage/', { params: { month } }),
+      usage: (month?: string) => http.get<MyUsage, MyUsage>('app/v1/my/usage/', { params: { month } }),
+      usageMonths: () => http.get<UsageMonths, UsageMonths>('app/v1/my/usage/months/'),
     },
     // 会話で選べるモデル設定。選択肢として全件を返す（ページングしない）
     modelProfiles: {
@@ -388,6 +393,10 @@ const createAPI = () => {
         get: () => http.get<BudgetSettings, BudgetSettings>('v1/budgets/settings/'),
         patch: (data: BudgetSettingsWrite) => http.patch<BudgetSettings, BudgetSettings>('v1/budgets/settings/', data),
       },
+      // 計上先（部門のID、またはシステムの枠なら system）の月の内訳と、選べる月（design.md §9.7）
+      budgetUsage: (budget: string, month?: string) =>
+        http.get<BudgetUsage, BudgetUsage>('v1/budgets/usage/', { params: { budget, month } }),
+      budgetMonths: () => http.get<UsageMonths, UsageMonths>('v1/budgets/months/'),
       departmentBudgets: (id?: string) => ({
         list: (params?: ListParams) =>
           http.get<Paginated<DepartmentBudget>, Paginated<DepartmentBudget>>('v1/budgets/departments/', { params }),

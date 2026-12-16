@@ -182,9 +182,11 @@ def test_the_list_shows_only_my_notifications_and_marks_them_read():
         "message",
         "run",
         "trigger",
+        "budget_alert",
         "read",
         "created",
     }
+    assert items[0]["budget_alert"] is None
     assert client.get(f"{NOTIFICATIONS}unread_count/").json() == {"unread": 2}
 
     read = client.post(f"{NOTIFICATIONS}{items[0]['id']}/read/")

@@ -60,6 +60,8 @@ class NotificationEvent(models.TextChoices):
     FAILED = "run.failed", _("失敗")
     CANCELLED = "run.cancelled", _("停止")
     SCHEDULE_FAILED = "schedule.failed", _("スケジュールで始められなかった")
+    # 予算・実行の上限に達したこと・近づいたこと（design.md §9.6）。タスクを持たず、`budget_alert` を指す
+    BUDGET = "budget.alert", _("予算")
 
 
 class NotifyContent(models.TextChoices):
@@ -651,7 +653,10 @@ class Notification(models.Model):
     できてから足す）。
 
     スケジュールの入口でRunを始められなかったときの知らせ（`schedule.failed`）は、配信とRunを持たず、受付の記録
-    （`receipt`）を指し、`message` に理由を入れる（task/schedule.py）"""
+    （`receipt`）を指し、`message` に理由を入れる（task/schedule.py）。
+
+    予算・実行の上限の知らせ（`budget.alert`）は、タスクを持たず、予算の通知の記録（`budget_alert`）を指す。
+    `task_name` は空（usage/alerts.py。design.md §9.6）"""
 
     uid = NanoidField(unique=True)
     user = models.ForeignKey(
@@ -671,8 +676,22 @@ class Notification(models.Model):
         related_name="+",
         verbose_name=_("入口の受付"),
     )
+    # 予算の通知（`budget.alert`）では空
     task = models.ForeignKey(
-        "task.TaskDefinition", on_delete=models.CASCADE, related_name="+", verbose_name=_("タスク")
+        "task.TaskDefinition",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name=_("タスク"),
+    )
+    budget_alert = models.ForeignKey(
+        "usage.BudgetAlert",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="notifications",
+        verbose_name=_("予算の通知"),
     )
     event_type = models.CharField(_("イベント"), max_length=30, choices=NotificationEvent.choices)
     # 送ったときのタスクの名前（後で名前を変えても、通知は送ったときのまま）
@@ -691,6 +710,13 @@ class Notification(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["delivery", "user"], name="uniq_notification_recipient"),
             models.UniqueConstraint(fields=["receipt", "user"], name="uniq_notification_receipt_recipient"),
+            models.UniqueConstraint(fields=["budget_alert", "user"], name="uniq_notification_budget_recipient"),
+            # タスクの通知はタスクを、予算の通知は予算の通知の記録を持つ
+            models.CheckConstraint(
+                condition=Q(task__isnull=False, budget_alert__isnull=True)
+                | Q(task__isnull=True, budget_alert__isnull=False),
+                name="notification_task_or_budget",
+            ),
         ]
         indexes = [models.Index(fields=["user", "-created"])]
 

@@ -252,6 +252,9 @@ SPECTACULAR_SETTINGS = {
     "ENUM_NAME_OVERRIDES": {
         "AuditLogActionEnum": "audit.serializers.ACTION_CHOICES",
         "ProviderKindEnum": "llm.models.ProviderKind",
+        "BudgetKindEnum": "usage.models.BudgetKind",
+        "BudgetAlertKindEnum": "usage.models.BudgetAlertKind",
+        "UsageCategoryEnum": "usage.breakdown.CATEGORY_CHOICES",
         "RunStatusEnum": "run.models.RunStatus",
         "RunEndReasonEnum": "run.models.RunEndReason",
         "RunEventKindEnum": "run.models.RunEventKind",

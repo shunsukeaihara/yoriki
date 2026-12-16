@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // サイドバーの通知のボタン。未読の数を出し、開くと最近の通知を一覧にする。通知を押すと既読にして、そのタスクの Run の
-// 画面を開く
+// 画面を開く。予算の通知（design.md §9.6）は利用量の画面（業務画面で見られない予算の管理者は管理画面の予算）を開く
 defineProps<{ collapsed?: boolean }>()
 const store = useNotificationStore()
 const toast = useToast()
@@ -26,11 +26,24 @@ watch(open, (value) => {
   if (value) store.reload().catch(notify)
 })
 
+const alertText = useBudgetAlertText()
+
+const destination = (item: AppNotification): string => {
+  if (item.budgetAlert) return item.budgetAlert.inUsage ? '/usage' : '/manage/budgets'
+  // スケジュールで始められなかった知らせはRunを持たないので、入口の受付の履歴を開く（design.md §4.2）
+  return item.run ? `/tasks/${item.task}/runs/${item.run}` : `/tasks/${item.task}/triggers/${item.trigger}`
+}
+
+const title = (item: AppNotification): string =>
+  item.budgetAlert ? alertText.budgetName(item.budgetAlert) : item.taskName
+
+const message = (item: AppNotification): string =>
+  item.budgetAlert ? `${item.budgetAlert.kindDisplay}\n${alertText.detail(item.budgetAlert)}` : item.message
+
 const select = async (item: AppNotification) => {
   open.value = false
   store.markRead(item).catch(notify)
-  // スケジュールで始められなかった知らせはRunを持たないので、入口の受付の履歴を開く（design.md §4.2）
-  await navigateTo(item.run ? `/tasks/${item.task}/runs/${item.run}` : `/tasks/${item.task}/triggers/${item.trigger}`)
+  await navigateTo(destination(item))
 }
 
 const icons: Record<NotificationEventTypeEnum, string> = {
@@ -38,12 +51,14 @@ const icons: Record<NotificationEventTypeEnum, string> = {
   'run.failed': 'i-lucide-circle-x',
   'run.cancelled': 'i-lucide-circle-slash',
   'schedule.failed': 'i-lucide-calendar-x',
+  'budget.alert': 'i-lucide-wallet',
 }
 const colors: Record<NotificationEventTypeEnum, string> = {
   'run.completed': 'text-success',
   'run.failed': 'text-error',
   'run.cancelled': 'text-muted',
   'schedule.failed': 'text-warning',
+  'budget.alert': 'text-warning',
 }
 </script>
 
@@ -92,11 +107,12 @@ const colors: Record<NotificationEventTypeEnum, string> = {
             <UIcon :name="icons[item.eventType]" :class="['mt-0.5 size-4 shrink-0', colors[item.eventType]]" />
             <span class="flex min-w-0 flex-1 flex-col">
               <span :class="['truncate text-sm', item.read ? 'text-muted' : 'font-medium text-highlighted']">
-                {{ item.taskName }}
+                {{ title(item) }}
               </span>
-              <!-- 通知の書き方に従ってエージェントが決めた通知の文章（エージェントが書いたもの。文字として表示する） -->
-              <span v-if="item.message" class="line-clamp-3 text-xs whitespace-pre-line text-default">
-                {{ item.message }}
+              <!-- 通知の書き方に従ってエージェントが決めた通知の文章（エージェントが書いたもの。文字として表示する）。
+                   予算の通知では、種類と利用額・上限 -->
+              <span v-if="message(item)" class="line-clamp-3 text-xs whitespace-pre-line text-default">
+                {{ message(item) }}
               </span>
               <span class="text-xs text-muted">
                 {{ $t('{event}・{time}', { event: item.eventDisplay, time: formatDatetime(item.created) }) }}

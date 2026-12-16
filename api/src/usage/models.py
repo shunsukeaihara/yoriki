@@ -155,6 +155,40 @@ class Budget(models.Model):
 DETACHED_RESERVATION_TTL = timedelta(hours=1)
 
 
+class BudgetAlertKind(models.IntegerChoices):
+    """上限に達したこと・近づいたことの通知の種類（design.md §9.6）"""
+
+    BUDGET_WARNING = 1, _("月の予算の8割を超えました")
+    BUDGET_REACHED = 2, _("月の予算に達しました")
+    MONTHLY_RUNS = 3, _("月の実行回数の上限に達しました")
+    CONCURRENT_RUNS = 4, _("同時実行数の上限に達しました")
+    RUN_COST = 5, _("1回の実行の金額の上限に達しました")
+
+
+class BudgetAlert(models.Model):
+    """計上先・月・種類ごとに1回だけ送るための記録（design.md §9.6）。作れたときだけ通知を送る。
+    金額の種類は `amount`、数の種類は `count` に、送るときの値を入れ、`limit` にそのときの上限を入れる"""
+
+    budget = models.ForeignKey(Budget, on_delete=models.CASCADE, related_name="alerts")
+    kind = models.PositiveSmallIntegerField(_("種類"), choices=BudgetAlertKind.choices)
+    # 組織のタイムゾーンでの月の初日
+    month = models.DateField(_("月"))
+    amount = models.DecimalField(_("利用額（米ドル）"), max_digits=14, decimal_places=2, null=True, blank=True)
+    count = models.PositiveIntegerField(_("数"), null=True, blank=True)
+    limit = models.DecimalField(_("上限"), max_digits=14, decimal_places=2, null=True, blank=True)
+
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("予算の通知")
+        verbose_name_plural = verbose_name
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=["budget", "kind", "month"], name="uniq_budget_alert")]
+
+    def __str__(self):
+        return f"{self.budget} {self.month:%Y-%m} {self.get_kind_display()}"
+
+
 class BudgetReservationQuerySet(models.QuerySet):
     def active(self) -> "BudgetReservationQuerySet":
         now = timezone.now()
@@ -256,7 +290,9 @@ class UsageLedger(models.Model):
         subagent=None,
         is_estimated: bool = False,
     ) -> "UsageLedger":
-        return cls.objects.create(
+        from .alerts import after_usage  # noqa: PLC0415  alertsがこのmoduleをimportするため
+
+        ledger = cls.objects.create(
             owner_id=run.owner_id,
             run=run,
             budget_id=run.budget_id,
@@ -272,3 +308,6 @@ class UsageLedger(models.Model):
             request_id=request_id,
             is_estimated=is_estimated,
         )
+        # 月の予算の8割・上限に達したら知らせる（design.md §9.6）
+        after_usage(ledger.budget_id)
+        return ledger

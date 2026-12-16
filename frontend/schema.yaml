@@ -849,6 +849,66 @@ paths:
                 items:
                   $ref: '#/components/schemas/MyBudget'
           description: ''
+  /api/app/v1/my/budgets/usage/:
+    get:
+      operationId: app_v1_my_budgets_usage_list
+      description: 自分が見られる計上先（/my/budgets/ と同じ）の、月の利用額・実行回数と、人ごと・タスクごとの内訳（design.md
+        §9.7）
+      parameters:
+      - in: query
+        name: month
+        schema:
+          type: string
+        description: 月（`YYYY-MM`）。空なら今月
+      tags:
+      - app/budget
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BudgetUsage'
+          description: ''
+  /api/app/v1/my/usage/:
+    get:
+      operationId: app_v1_my_usage_retrieve
+      description: 自分の利用の月の利用額・実行回数と、会話ごと・タスクごとの内訳（計上先をまたぐ。design.md §9.7）
+      parameters:
+      - in: query
+        name: month
+        schema:
+          type: string
+        description: 月（`YYYY-MM`）。空なら今月
+      tags:
+      - app/budget
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyUsage'
+          description: ''
+  /api/app/v1/my/usage/months/:
+    get:
+      operationId: app_v1_my_usage_months_retrieve
+      description: 利用量の内訳で選べる月（design.md §9.7）
+      tags:
+      - app/budget
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageMonths'
+          description: ''
   /api/app/v1/notifications/:
     get:
       operationId: app_v1_notifications_list
@@ -4899,6 +4959,21 @@ paths:
               schema:
                 $ref: '#/components/schemas/DepartmentBudget'
           description: ''
+  /api/v1/budgets/months/:
+    get:
+      operationId: v1_budgets_months_retrieve
+      description: 利用量の内訳で選べる月（design.md §9.7）
+      tags:
+      - manage/budget
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageMonths'
+          description: ''
   /api/v1/budgets/settings/:
     get:
       operationId: v1_budgets_settings_retrieve
@@ -4938,6 +5013,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BudgetSettings'
+          description: ''
+  /api/v1/budgets/usage/:
+    get:
+      operationId: v1_budgets_usage_retrieve
+      description: 計上先の月の利用額・実行回数と、人ごと・タスクごとの内訳（design.md §9.7）
+      parameters:
+      - in: query
+        name: budget
+        schema:
+          type: string
+        description: 部門のID、またはシステムの枠なら `system`
+        required: true
+      - in: query
+        name: month
+        schema:
+          type: string
+        description: 月（`YYYY-MM`）。空なら今月
+      tags:
+      - manage/budget
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetUsage'
           description: ''
   /api/v1/channel_connections/:
     get:
@@ -8898,6 +9000,98 @@ components:
     BlankEnum:
       enum:
       - ''
+    BudgetAlert:
+      type: object
+      description: 予算の通知の中身（design.md §9.6）。金額の種類は `amount`、数の種類は `count` に送ったときの値がある
+      properties:
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/BudgetAlertKindEnum'
+          readOnly: true
+        kind_display:
+          type: string
+          readOnly: true
+        budget:
+          allOf:
+          - $ref: '#/components/schemas/BudgetRef'
+          readOnly: true
+        month:
+          type: string
+          format: date
+          readOnly: true
+          description: 月の初日
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+          title: 利用額（米ドル）
+        count:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          readOnly: true
+          nullable: true
+          title: 数
+        limit:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+          title: 上限
+        in_usage:
+          type: boolean
+          readOnly: true
+          description: 業務画面の「利用量」でこの計上先を見られる（偽なら、予算の管理者として管理画面で見る）
+      required:
+      - amount
+      - budget
+      - count
+      - in_usage
+      - kind
+      - kind_display
+      - limit
+      - month
+    BudgetAlertKindEnum:
+      enum:
+      - 1
+      - 2
+      - 3
+      - 4
+      - 5
+      type: integer
+      description: |-
+        * `1` - 月の予算の8割を超えました
+        * `2` - 月の予算に達しました
+        * `3` - 月の実行回数の上限に達しました
+        * `4` - 同時実行数の上限に達しました
+        * `5` - 1回の実行の金額の上限に達しました
+    BudgetKindEnum:
+      enum:
+      - 1
+      - 2
+      type: integer
+      description: |-
+        * `1` - 部門
+        * `2` - システムの枠
+    BudgetRef:
+      type: object
+      description: 計上先（部門かシステムの枠）
+      properties:
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/BudgetKindEnum'
+          readOnly: true
+        department:
+          allOf:
+          - $ref: '#/components/schemas/MinimumDepartment'
+          readOnly: true
+          nullable: true
+      required:
+      - department
+      - kind
     BudgetSettings:
       type: object
       description: 既定の上限（design.md §9.1・§9.2・§9.4）。空なら無制限
@@ -9009,6 +9203,48 @@ components:
       - monthly_runs_limit
       - remaining
       - spent
+    BudgetUsage:
+      type: object
+      description: 計上先の月の利用額・実行回数と、人ごと・タスクごとの内訳（design.md §9.7）
+      properties:
+        budget:
+          allOf:
+          - $ref: '#/components/schemas/BudgetRef'
+          readOnly: true
+        joined:
+          type: boolean
+          readOnly: true
+          description: 所属している部門
+        month:
+          type: string
+          readOnly: true
+        spent:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,4})?$
+          readOnly: true
+        runs:
+          type: integer
+          readOnly: true
+          description: その月に受け付けたRunの数
+        people:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsagePerson'
+          readOnly: true
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageTask'
+          readOnly: true
+      required:
+      - budget
+      - joined
+      - month
+      - people
+      - runs
+      - spent
+      - tasks
     CellDiff:
       type: object
       properties:
@@ -12859,7 +13095,7 @@ components:
       properties:
         kind:
           allOf:
-          - $ref: '#/components/schemas/MyBudgetKindEnum'
+          - $ref: '#/components/schemas/BudgetKindEnum'
           readOnly: true
         department:
           allOf:
@@ -12879,14 +13115,6 @@ components:
       - joined
       - kind
       - status
-    MyBudgetKindEnum:
-      enum:
-      - 1
-      - 2
-      type: integer
-      description: |-
-        * `1` - 部門
-        * `2` - システムの枠
     MyDepartment:
       type: object
       description: 表示専用のModelSerializer。すべての項目を読み取り専用にする
@@ -12902,6 +13130,69 @@ components:
       required:
       - id
       - name
+    MyUsage:
+      type: object
+      description: 自分の利用の月の利用額・実行回数と、会話ごと・タスクごとの内訳（計上先をまたぐ。design.md §9.7）
+      properties:
+        month:
+          type: string
+          readOnly: true
+        spent:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,4})?$
+          readOnly: true
+        runs:
+          type: integer
+          readOnly: true
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MyUsageItem'
+          readOnly: true
+      required:
+      - items
+      - month
+      - runs
+      - spent
+    MyUsageItem:
+      type: object
+      properties:
+        category:
+          allOf:
+          - $ref: '#/components/schemas/UsageCategoryEnum'
+          readOnly: true
+          description: |-
+            自分の利用では、個人のタスクもタスクに入れる
+
+            * `task` - タスク
+            * `personal_task` - 個人のタスク
+            * `conversation` - 会話
+            * `evaluation` - Draftの評価
+            * `deleted` - 削除した会話
+        id:
+          type: string
+          readOnly: true
+          nullable: true
+          description: 会話・タスクのID（評価・削除した会話では空）
+        name:
+          type: string
+          readOnly: true
+          description: 会話の題名・タスクの名前（評価・削除した会話では空）
+        spent:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,4})?$
+          readOnly: true
+        runs:
+          type: integer
+          readOnly: true
+      required:
+      - category
+      - id
+      - name
+      - runs
+      - spent
     MyUser:
       type: object
       description: ログイン中の利用者。画面の出し分けの元になるもの（permissionと所属）をすべて返す（authorization.md
@@ -12963,9 +13254,23 @@ components:
       - manageable_departments
       - usable_departments
       - username
+    NamedRef:
+      type: object
+      properties:
+        id:
+          type: string
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+      required:
+      - id
+      - name
     Notification:
       type: object
-      description: 画面の通知（本人の通知欄）。タスクの名前とRunの状態と、通知の書き方に従って決めた通知の文章（なければ空文字）を返す
+      description: |-
+        画面の通知（本人の通知欄）。タスクの名前とRunの状態と、通知の書き方に従って決めた通知の文章（なければ空文字）を返す。
+        予算の通知はタスクを持たず、`budget_alert` に中身を返す（design.md §9.6）
       properties:
         id:
           type: string
@@ -12980,6 +13285,8 @@ components:
         task:
           type: string
           readOnly: true
+          nullable: true
+          description: 予算の通知では空
         task_name:
           type: string
           readOnly: true
@@ -12993,12 +13300,18 @@ components:
           type: string
           readOnly: true
           nullable: true
-          description: Runを始められなかった知らせでは空
+          description: Runを始められなかった知らせ・予算の通知では空
         trigger:
           type: string
           readOnly: true
           nullable: true
           description: スケジュールで始められなかった知らせの入口（ほかの通知では空）
+        budget_alert:
+          allOf:
+          - $ref: '#/components/schemas/BudgetAlert'
+          readOnly: true
+          nullable: true
+          description: 予算・実行の上限の通知の中身（ほかの通知では空）
         read:
           type: string
           format: date-time
@@ -13010,6 +13323,7 @@ components:
           format: date-time
           readOnly: true
       required:
+      - budget_alert
       - created
       - event_display
       - event_type
@@ -13034,12 +13348,14 @@ components:
       - run.failed
       - run.cancelled
       - schedule.failed
+      - budget.alert
       type: string
       description: |-
         * `run.completed` - 完了
         * `run.failed` - 失敗
         * `run.cancelled` - 停止
         * `schedule.failed` - スケジュールで始められなかった
+        * `budget.alert` - 予算
     NotifyContentEnum:
       enum:
       - status
@@ -20102,6 +20418,76 @@ components:
       - name
       - required
       - type
+    UsageCategoryEnum:
+      enum:
+      - task
+      - personal_task
+      - conversation
+      - evaluation
+      - deleted
+      type: string
+      description: |-
+        * `task` - タスク
+        * `personal_task` - 個人のタスク
+        * `conversation` - 会話
+        * `evaluation` - Draftの評価
+        * `deleted` - 削除した会話
+    UsageMonths:
+      type: object
+      properties:
+        months:
+          type: array
+          items:
+            type: string
+          readOnly: true
+          description: 選べる月（`YYYY-MM`。新しい順。先頭が今月）
+      required:
+      - months
+    UsagePerson:
+      type: object
+      properties:
+        user:
+          allOf:
+          - $ref: '#/components/schemas/MinimumUser'
+          readOnly: true
+        spent:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,4})?$
+          readOnly: true
+        runs:
+          type: integer
+          readOnly: true
+      required:
+      - runs
+      - spent
+      - user
+    UsageTask:
+      type: object
+      properties:
+        category:
+          allOf:
+          - $ref: '#/components/schemas/UsageCategoryEnum'
+          readOnly: true
+        task:
+          allOf:
+          - $ref: '#/components/schemas/NamedRef'
+          readOnly: true
+          nullable: true
+          description: 部門・全社・システムのタスク（ほかは空）
+        spent:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,4})?$
+          readOnly: true
+        runs:
+          type: integer
+          readOnly: true
+      required:
+      - category
+      - runs
+      - spent
+      - task
     UserRunStatusEvent:
       type: object
       description: 自分のRunの状態の変更

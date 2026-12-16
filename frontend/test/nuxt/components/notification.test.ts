@@ -26,6 +26,7 @@ const notification = (id: string, readAt: string | null = null, message = ''): A
   message,
   run: 'r1',
   trigger: null,
+  budgetAlert: null,
   read: readAt,
   created: '2026-10-29T09:00:00+09:00',
 })
@@ -109,6 +110,45 @@ describe('NotificationBell', () => {
     item!.click()
     await flushPromises()
     expect(navigate).toHaveBeenCalledWith('/tasks/t1/triggers/b1')
+    wrapper.unmount()
+  })
+
+  it('予算の通知は計上先と利用額を出し、利用量の画面を開く（見られない予算の管理者は管理画面）', async () => {
+    navigate.mockReset()
+    const alert = (inUsage: boolean): AppNotification => ({
+      ...notification(inUsage ? 'b1' : 'b2'),
+      eventType: 'budget.alert',
+      eventDisplay: '予算',
+      task: null,
+      taskName: '',
+      run: null,
+      budgetAlert: {
+        kind: 1,
+        kindDisplay: '月の予算の8割を超えました',
+        budget: { kind: 1, department: { id: inUsage ? 'd1' : 'd2', name: inUsage ? '営業部' : '経理部' } },
+        month: '2026-12-01',
+        amount: '8.00',
+        count: null,
+        limit: '10.00',
+        inUsage,
+      },
+    })
+    list.mockResolvedValue({ results: [alert(true), alert(false)], next: null, previous: null })
+    const wrapper = await mountSuspended(NotificationBell, { attachTo: document.body })
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('月の予算の8割を超えました')
+    expect(document.body.textContent).toContain('利用額 $8.00 / 上限 $10.00')
+    const button = (name: string) =>
+      [...document.body.querySelectorAll('button')].find((b) => b.textContent?.includes(name))
+    button('営業部')!.click()
+    await flushPromises()
+    expect(navigate).toHaveBeenCalledWith('/usage')
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    button('経理部')!.click()
+    await flushPromises()
+    expect(navigate).toHaveBeenCalledWith('/manage/budgets')
     wrapper.unmount()
   })
 

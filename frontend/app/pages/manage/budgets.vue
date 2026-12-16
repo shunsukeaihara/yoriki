@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * 予算（design.md §9.1・§9.2）。既定の月の上限（部門・システムの枠。金額・実行回数・同時実行数）と、部門ごとの上書き、
- * 今月の利用額・実行回数を扱う。予算は部門ごととシステムの枠で持ち、個人の予算は持たない
+ * 予算（design.md §9.1・§9.2・§9.7）。既定の月の上限（部門・システムの枠。金額・実行回数・同時実行数）と、部門ごとの
+ * 上書き、今月の利用額・実行回数と、月を選んだ内訳を扱う。予算は部門ごととシステムの枠で持ち、個人の予算は持たない
  */
 import type { TableColumn } from '@nuxt/ui'
 
@@ -68,9 +68,18 @@ const onSettings = (value: BudgetSettings) => {
             <span class="font-semibold">{{ $t('システムの枠') }}</span>
           </template>
           <BudgetStatusView :status="settings.system" />
-          <DBtn variant="ghost" color="neutral" size="sm" icon="i-lucide-refresh-cw" class="mt-2" @click="refresh()">
-            {{ $t('読み直す') }}
-          </DBtn>
+          <div class="mt-2 flex gap-2">
+            <DBtn variant="ghost" color="neutral" size="sm" icon="i-lucide-refresh-cw" @click="refresh()">
+              {{ $t('読み直す') }}
+            </DBtn>
+            <BudgetUsageDialog budget="system" :name="$t('システムの枠')">
+              <template #trigger="{ on }">
+                <DBtn variant="ghost" color="neutral" size="sm" icon="i-lucide-chart-bar" v-on="on">
+                  {{ $t('内訳') }}
+                </DBtn>
+              </template>
+            </BudgetUsageDialog>
+          </div>
         </UCard>
       </div>
 
@@ -92,13 +101,22 @@ const onSettings = (value: BudgetSettings) => {
           <BudgetStatusView :status="row.original.status" class="min-w-64" />
         </template>
         <template #actions-cell="{ row }">
-          <BudgetDepartmentDialog v-if="canChange" :budget="row.original" @saved="reload">
-            <template #trigger="{ on }">
-              <DBtn variant="ghost" color="neutral" size="sm" icon="i-lucide-pencil" v-on="on">
-                {{ $t('変更') }}
-              </DBtn>
-            </template>
-          </BudgetDepartmentDialog>
+          <div class="flex justify-end gap-1">
+            <BudgetUsageDialog :budget="row.original.id" :name="row.original.name">
+              <template #trigger="{ on }">
+                <DBtn variant="ghost" color="neutral" size="sm" icon="i-lucide-chart-bar" v-on="on">
+                  {{ $t('内訳') }}
+                </DBtn>
+              </template>
+            </BudgetUsageDialog>
+            <BudgetDepartmentDialog v-if="canChange" :budget="row.original" @saved="reload">
+              <template #trigger="{ on }">
+                <DBtn variant="ghost" color="neutral" size="sm" icon="i-lucide-pencil" v-on="on">
+                  {{ $t('変更') }}
+                </DBtn>
+              </template>
+            </BudgetDepartmentDialog>
+          </div>
         </template>
       </DDataTable>
     </UContainer>

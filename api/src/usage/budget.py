@@ -9,7 +9,8 @@ from django.utils.translation import gettext as _
 
 from user.models import Department
 
-from .models import Budget, BudgetReservation, BudgetSettings, UsageLedger, month_start
+from . import alerts
+from .models import Budget, BudgetAlertKind, BudgetReservation, BudgetSettings, UsageLedger, month_start
 
 # 残りがこの割合を切ったらモデルに知らせる（harness.md §10.6）
 LOW_RATIO = Decimal("0.2")
@@ -118,6 +119,9 @@ def check(budget: Budget, *, runs: int = 1, lock: bool = True) -> Budget:
                 _("「%(name)s」の今月の実行回数の上限（%(limit)s回）に達しました。予算の管理者に問い合わせてください。")
                 % {"name": budget, "limit": monthly}
             )
+        if lock and count + runs == monthly:
+            # 受け付けたRunで上限に達した。受付が確定したら知らせる（design.md §9.6）
+            alerts.report(budget.pk, BudgetAlertKind.MONTHLY_RUNS, count=monthly, limit=monthly)
     if concurrent is not None:
         count = Run.objects.filter(budget=budget, status__in=counted_statuses()).count()
         if count + runs > concurrent:
@@ -128,6 +132,8 @@ def check(budget: Budget, *, runs: int = 1, lock: bool = True) -> Budget:
                 )
                 % {"name": budget, "limit": concurrent}
             )
+        if lock and count + runs == concurrent:
+            alerts.report(budget.pk, BudgetAlertKind.CONCURRENT_RUNS, count=concurrent, limit=concurrent)
     return budget
 
 
@@ -155,10 +161,17 @@ def reserve(run, attempt, amount: Decimal, *, margin: Decimal = Decimal(0)) -> B
             return None
         # 両方に達しているときは、月間予算を理由にする
         if remaining is not None and remaining < amount + margin:
-            raise BudgetExhausted()
-        if run_left is not None and run_left < amount + margin:
-            raise RunCostExhausted()
-        return BudgetReservation.objects.create(budget=budget, run=run, attempt=attempt, amount=amount)
+            failure: type[BudgetExhausted] = BudgetExhausted
+        elif run_left is not None and run_left < amount + margin:
+            failure = RunCostExhausted
+        else:
+            return BudgetReservation.objects.create(budget=budget, run=run, attempt=attempt, amount=amount)
+    # 予約できなかったことを知らせる（design.md §9.6）。巻き戻すtransactionの外で登録する
+    if failure is RunCostExhausted:
+        alerts.report(budget.pk, BudgetAlertKind.RUN_COST, limit=defaults.run_cost_limit)
+    else:
+        alerts.report(budget.pk, BudgetAlertKind.BUDGET_REACHED, amount=budget.spent(), limit=budget.limit(defaults))
+    raise failure()
 
 
 def settle(reservation: BudgetReservation | None) -> None:

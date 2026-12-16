@@ -1,17 +1,41 @@
 from django.db.models import F
-from drf_spectacular.utils import extend_schema
+from django.utils.translation import gettext as _
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.mixins import ListModelMixin, RetrieveModelMixin, UpdateModelMixin
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import GenericViewSet
 
-from task.models import SCOPE_PERMISSIONS, TaskScope
 from user.models import Department
 from utils.permissions import AppUser, ModelPermissions
 
+from . import access, breakdown
 from .budget import MonthUsage
 from .models import Budget, BudgetKind, BudgetSettings
-from .serializers import BudgetSettingsSerializer, DepartmentBudgetSerializer, MyBudgetSerializer, department_budget
+from .serializers import (
+    MONTH_FORMAT,
+    BudgetSettingsSerializer,
+    BudgetUsageSerializer,
+    DepartmentBudgetSerializer,
+    MyBudgetSerializer,
+    MyUsageSerializer,
+    UsageMonthsSerializer,
+    department_budget,
+)
+
+MONTH_PARAMETER = OpenApiParameter("month", str, description="月（`YYYY-MM`）。空なら今月")
+
+
+def requested_month(request):
+    month = breakdown.parse_month(request.query_params.get("month"))
+    if month is None:
+        raise ValidationError({"month": [_("月は YYYY-MM の形で指定してください。")]})
+    return month
+
+
+def months_response():
+    return Response({"months": [m.strftime(MONTH_FORMAT) for m in breakdown.available_months()]})
 
 
 @extend_schema(description="予算の既定の上限と、システムの枠の今月の利用額（design.md §9.1）", tags=["manage/budget"])
@@ -68,15 +92,99 @@ class MyBudgetsAPIView(APIView):
         user = request.user
         usage = MonthUsage()
         joined = set(Department.objects.joined_by(user).values_list("pk", flat=True))
-        departments = (Department.objects.joined_by(user) | Department.objects.manageable_by(user)).distinct()
+        departments = access.visible_departments(user)
         entries = [
             MyBudgetSerializer.entry(
                 BudgetKind.DEPARTMENT, d, usage.status(department_budget(d)), joined=d.pk in joined
             )
             for d in departments.select_related("budget").order_by("name", "pk")
         ]
-        system_perms = (SCOPE_PERMISSIONS[TaskScope.COMPANY], SCOPE_PERMISSIONS[TaskScope.SYSTEM])
-        if any(user.has_perm(p.perm) for p in system_perms) or not joined:
+        if access.sees_system(user):
             # 所属のない人の利用はシステムの枠に入るので、その人にも見せる
             entries.append(MyBudgetSerializer.entry(BudgetKind.SYSTEM, None, usage.status(Budget.system())))
         return Response(MyBudgetSerializer(entries, many=True).data)
+
+
+@extend_schema(description="利用量の内訳で選べる月（design.md §9.7）", tags=["app/budget"])
+class MyUsageMonthsAPIView(APIView):
+    permission_classes = [AppUser]
+
+    @extend_schema(responses=UsageMonthsSerializer)
+    def get(self, request):
+        return months_response()
+
+
+@extend_schema(
+    description="自分の利用の月の利用額・実行回数と、会話ごと・タスクごとの内訳（計上先をまたぐ。design.md §9.7）",
+    tags=["app/budget"],
+)
+class MyUsageAPIView(APIView):
+    permission_classes = [AppUser]
+
+    @extend_schema(parameters=[MONTH_PARAMETER], responses=MyUsageSerializer)
+    def get(self, request):
+        return Response(MyUsageSerializer(MyUsageSerializer.entry(request.user, requested_month(request))).data)
+
+
+@extend_schema(
+    description=(
+        "自分が見られる計上先（/my/budgets/ と同じ）の、月の利用額・実行回数と、人ごと・タスクごとの内訳"
+        "（design.md §9.7）"
+    ),
+    tags=["app/budget"],
+)
+class MyBudgetUsageAPIView(APIView):
+    permission_classes = [AppUser]
+
+    @extend_schema(parameters=[MONTH_PARAMETER], responses=BudgetUsageSerializer(many=True))
+    def get(self, request):
+        user = request.user
+        month = requested_month(request)
+        joined = set(Department.objects.joined_by(user).values_list("pk", flat=True))
+        entries = [
+            BudgetUsageSerializer.entry(department_budget(d), BudgetKind.DEPARTMENT, d, month, joined=d.pk in joined)
+            for d in access.visible_departments(user).select_related("budget").order_by("name", "pk")
+        ]
+        if access.sees_system(user):
+            entries.append(BudgetUsageSerializer.entry(Budget.system(), BudgetKind.SYSTEM, None, month))
+        return Response(BudgetUsageSerializer(entries, many=True).data)
+
+
+@extend_schema(description="利用量の内訳で選べる月（design.md §9.7）", tags=["manage/budget"])
+class BudgetUsageMonthsAPIView(APIView):
+    permission_classes = [ModelPermissions]
+    permission_model = Budget
+    action = "retrieve"
+
+    @extend_schema(responses=UsageMonthsSerializer)
+    def get(self, request):
+        return months_response()
+
+
+@extend_schema(
+    description="計上先の月の利用額・実行回数と、人ごと・タスクごとの内訳（design.md §9.7）",
+    tags=["manage/budget"],
+)
+class BudgetUsageAPIView(APIView):
+    permission_classes = [ModelPermissions]
+    permission_model = Budget
+    action = "retrieve"
+
+    @extend_schema(
+        parameters=[
+            MONTH_PARAMETER,
+            OpenApiParameter("budget", str, required=True, description="部門のID、またはシステムの枠なら `system`"),
+        ],
+        responses=BudgetUsageSerializer,
+    )
+    def get(self, request):
+        month = requested_month(request)
+        ref = request.query_params.get("budget") or ""
+        if ref == "system":
+            entry = BudgetUsageSerializer.entry(Budget.system(), BudgetKind.SYSTEM, None, month)
+        else:
+            department = Department.objects.active().select_related("budget").filter(uid=ref).first()
+            if department is None:
+                raise NotFound()
+            entry = BudgetUsageSerializer.entry(department_budget(department), BudgetKind.DEPARTMENT, department, month)
+        return Response(BudgetUsageSerializer(entry).data)

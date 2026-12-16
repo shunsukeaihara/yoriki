@@ -20,6 +20,7 @@ from plugin.spec import ExtensionType
 from run.models import Run
 from task.models import SCOPE_PERMISSIONS, TaskDefinition
 from task.views import TaskMixin
+from usage.access import notified_budgets
 from user.models import Department
 from user.serializers import MinimumDepartmentSerializer
 from utils.permissions import AppUser, ModelPermissions
@@ -381,10 +382,12 @@ class FileAPIView(APIView):
 def visible_notifications(user):
     """本人の通知のうち、今もそのRunの結果を見られるもの（Runを実行したときのタスクの範囲と部門で判定する。
     チャットから起動した人は、自分が起動したRunの結果を見られる。authorization.md §7.1）。送った後に権限を失ったら
-    見せない。Runのない通知（スケジュールで始められなかった。design.md §4.2）は、今もタスクを管理できる人だけに見せる"""
+    見せない。Runのない通知（スケジュールで始められなかった。design.md §4.2）は、今もタスクを管理できる人だけに見せる。
+    予算の通知（design.md §9.6）は、今もその計上先を見られる人（業務画面で見られる人と予算の管理者）だけに見せる"""
     return Notification.objects.filter(
         Q(run__in=Run.objects.results_visible_to(user).values("pk"))
-        | Q(run__isnull=True, task__in=TaskDefinition.objects.manageable_by(user).values("pk")),
+        | Q(run__isnull=True, task__in=TaskDefinition.objects.manageable_by(user).values("pk"))
+        | Q(budget_alert__budget__in=notified_budgets(user).values("pk")),
         user=user,
     )
 
@@ -393,12 +396,16 @@ def visible_notifications(user):
 class AppNotificationViewSet(mixins.ListModelMixin, GenericViewSet):
     permission_classes = [AppUser]
     lookup_field = "uid"
-    queryset = Notification.objects.select_related("task", "run", "receipt__binding")
+    queryset = Notification.objects.select_related(
+        "task", "run", "receipt__binding", "budget_alert__budget__department"
+    )
     serializer_class = NotificationSerializer
     ordering = ("-created", "-pk")
 
     def get_queryset(self):
-        qs = visible_notifications(self.request.user).select_related("task", "run", "receipt__binding")
+        qs = visible_notifications(self.request.user).select_related(
+            "task", "run", "receipt__binding", "budget_alert__budget__department"
+        )
         if self.request.query_params.get("unread") in ("1", "true"):
             qs = qs.filter(read__isnull=True)
         return qs

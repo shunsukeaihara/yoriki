@@ -46,6 +46,8 @@ class ToolContext:
     exposed: frozenset[str] = frozenset()
     # 出力を退避したSandboxの中のファイル。Runnerが結果のmetaに記録し、障害で消えたときに知らせる
     spilled: list[str] = field(default_factory=list)
+    # 結果を上限で切ったら印を足す。切った後の文を全体として退避しない（Runnerの _spill_large()）
+    truncated: list[bool] = field(default_factory=list)
     # サブエージェントのToolなら、その子。記録（RunEvent）を子のものにする（harness.md §10.11）
     subagent: "Subagent | None" = None
 

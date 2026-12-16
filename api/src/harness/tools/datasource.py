@@ -228,6 +228,7 @@ def describe(arguments: dict[str, Any], context: ToolContext) -> ToolResult:
         text = limited(context, text, head_ratio=1)
     else:
         clipped = clip(text, limit_for(context), head_ratio=1)
+        context.truncated.extend([True] if clipped.truncated else [])
         text = close_cut(clipped.text) + ("\n[output truncated]" if clipped.truncated else "")
     return ToolResult.text(
         text,
@@ -300,6 +301,7 @@ def query(arguments: dict[str, Any], context: ToolContext) -> ToolResult:
             limit_for(context),
             head_ratio=1,
         )
+        context.truncated.extend([True] if clipped.truncated else [])
         text = close_cut(clipped.text) + (
             "\n[output truncated: select fewer rows or columns]" if clipped.truncated else ""
         )

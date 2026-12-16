@@ -130,8 +130,14 @@ class Item:
     message: Message
     # 圧縮で原文のまま残す利用者の言葉（発言、確認への回答、前の圧縮が残したもの。harness.md §9.3）
     quotes: tuple[str, ...] = ()
+    # Tool結果の全体を退避したSandbox内のパス（harness.md §7.7）
+    spilled: tuple[str, ...] = ()
+    # 古いTool結果として先頭と末尾だけに置き換えたか（harness.md §9.1 段階2）
+    trimmed: bool = False
 
 
+# COMPACTION のうち、古いTool結果の置き換え（段階2）の記録の kind。ないものはLLMによる要約（段階3）
+TRIM = "trim"
 # 引き継いだ文脈の項目の sequence。このRunの記録（1から）より前に並び、圧縮では1つのまとまりとして扱う
 INHERITED_SEQUENCE = 0
 UNFINISHED_CALL = (
@@ -167,7 +173,7 @@ def _ancestor_items(run: Run, key: dict[str, str]) -> list[Item]:
     # サブエージェントの記録は親の文脈に入れない（harness.md §10.11）
     events = list(RunEvent.objects.filter(run=parent, subagent__isnull=True).order_by("sequence"))
     # 親が引き継いだ部分をまるごと圧縮していれば、さらに前は読まなくてよい
-    covered = any(e.kind == RunEventKind.COMPACTION and e.data["from"] <= INHERITED_SEQUENCE for e in events)
+    covered = any(e.kind == RunEventKind.COMPACTION and e.data.get("from", 1) <= INHERITED_SEQUENCE for e in events)
     above = [] if covered else [replace(i, sequence=INHERITED_SEQUENCE) for i in _ancestor_items(parent, key)]
     return _close_unfinished_calls(_build(key, events, above))
 
@@ -199,19 +205,8 @@ def _build(key: dict[str, str], events: Iterable[RunEvent], items: list[Item]) -
         data = event.data
         match event.kind:
             case RunEventKind.USER_MESSAGE:
-                text = data["text"]
-                if data.get("skills_text"):
-                    text = f"{text}\n\n{data['skills_text']}".strip()
-                if data.get("connectors_text"):
-                    text = f"{text}\n\n{data['connectors_text']}".strip()
-                if data.get("notes_text"):
-                    text = f"{text}\n\n{data['notes_text']}".strip()
-                if data.get("attachments"):
-                    text = f"{text}\n\n{attachments_text(data['attachments'])}".strip()
-                if data.get("earlier_attachments"):
-                    text = f"{text}\n\n{attachments_text(data['earlier_attachments'], earlier=True)}".strip()
                 quotes = (data["text"],) if data["text"].strip() else ()
-                items.append(Item(event.sequence, event.kind, Message("user", text), quotes))
+                items.append(Item(event.sequence, event.kind, Message("user", _user_text(data)), quotes))
             case RunEventKind.CONTEXT | RunEventKind.JOB_FINISHED | RunEventKind.SUBAGENT_FINISHED:
                 items.append(Item(event.sequence, event.kind, Message("user", data["text"])))
             case RunEventKind.ASSISTANT_MESSAGE:
@@ -230,7 +225,10 @@ def _build(key: dict[str, str], events: Iterable[RunEvent], items: list[Item]) -
                     tool_name=data["name"],
                     is_error=data.get("is_error", False),
                 )
-                items.append(Item(event.sequence, event.kind, message, _answer_quotes(data)))
+                spilled = tuple((data.get("meta") or {}).get("spilled", []))
+                items.append(Item(event.sequence, event.kind, message, _answer_quotes(data), spilled))
+            case RunEventKind.COMPACTION if data.get("kind") == TRIM:
+                items = _apply_trims(items, data["results"])
             case RunEventKind.COMPACTION:
                 start, end = data["from"], data["to"]
                 position = sum(1 for item in items if item.sequence < start)
@@ -238,6 +236,29 @@ def _build(key: dict[str, str], events: Iterable[RunEvent], items: list[Item]) -
                 quotes = tuple(data.get("quotes", []))
                 items.insert(position, Item(start, event.kind, Message("user", data["text"]), quotes))
     return items
+
+
+def _user_text(data: dict[str, Any]) -> str:
+    """利用者の発言に、選んだSkill・連携・メモ・添付の案内を足したもの"""
+    text = data["text"]
+    for key in ("skills_text", "connectors_text", "notes_text"):
+        if data.get(key):
+            text = f"{text}\n\n{data[key]}".strip()
+    if data.get("attachments"):
+        text = f"{text}\n\n{attachments_text(data['attachments'])}".strip()
+    if data.get("earlier_attachments"):
+        text = f"{text}\n\n{attachments_text(data['earlier_attachments'], earlier=True)}".strip()
+    return text
+
+
+def _apply_trims(items: list[Item], results: dict[str, str]) -> list[Item]:
+    """古いTool結果の置き換え（段階2）。`results` はTool呼出しのIDごとの代わりの内容"""
+    return [
+        replace(item, message=replace(item.message, content=(TextPart(results[call_id]),)), trimmed=True)
+        if item.message.role == "tool" and (call_id := item.message.tool_call_id) in results
+        else item
+        for item in items
+    ]
 
 
 def _answer_quotes(data: dict[str, Any]) -> tuple[str, ...]:

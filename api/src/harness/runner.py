@@ -89,6 +89,7 @@ from .context import (
     ADDITIONAL_INSTRUCTION_PREFIX,
     CHOSEN_WITH_ANSWER,
     RUNTIME_CONTEXT_TAG,
+    TRIM,
     Item,
     build_items,
     inherited_items,
@@ -106,7 +107,7 @@ from .script_connectors import ScriptConnectors
 from .skill_edit import revoked_edit
 from .skills import explicit_versions
 from .task_edit import revoked_task_edit
-from .tools import ALL_TOOLS, CONNECTOR_TOOLS, SANDBOX_TOOLS, WORKSPACE_WRITING_TOOLS
+from .tools import ALL_TOOLS, CONNECTOR_TOOLS, SANDBOX_TOOLS, WORKSPACE_WRITING_TOOLS, output
 from .tools.base import Effect, Tool, ToolContext, ToolResult
 from .tools.prepare_notification import PREPARE_NOTIFICATION
 from .tools.request_skill_edit import REQUEST_SKILL_EDIT
@@ -325,6 +326,8 @@ class Runner:
         # 最後に保存したときの /workspace/output のファイルと中身（SHA-256）。_checkpoint() が更新する
         self.workspace_outputs: dict[str, str] = {}
         self.compacted_for_overflow = False
+        # 要約が空・元より大きかったので、このAttemptでは古いTool結果の置き換えまでにする（harness.md §9.4）
+        self.summary_disabled = False
         self.repeats: dict[str, int] = {}
         self.last_call_key = ""
         self.last_error_key = ""
@@ -590,7 +593,9 @@ class Runner:
         items = build_items(run, events, self.inherited)
 
         if compaction.estimate_tokens(events, items) > compaction.threshold(version):
-            return self._compact(system, items)
+            reduced = self._reduce(system, items)
+            if reduced is not None:
+                return reduced
 
         outcome = self._ask_within_budget(system, items, events, final=final)
         if isinstance(outcome, bool):
@@ -723,7 +728,10 @@ class Runner:
         try:
             response = self._call_model(request, run.step_count + 1, input_tokens)
         except ContextOverflow:
-            if self.compacted_for_overflow:
+            # まず古いTool結果を置き換える。それでも収まらなければ、1回だけ要約する
+            if self._trim(items):
+                return True
+            if self.compacted_for_overflow or self.summary_disabled:
                 self._fail(RunEndReason.CONTEXT, _("会話が長すぎて、モデルの文脈に収まりません。"))
                 return False
             self.compacted_for_overflow = True
@@ -1733,6 +1741,8 @@ class Runner:
             self.current_call_id = call.id
         try:
             result = tool.execute(call.arguments, context)
+            if tool.needs_sandbox:
+                _spill_large(context, tool.name, result)
             if context.spilled:
                 result = replace(result, meta={**result.meta, "spilled": context.spilled})
             return result
@@ -1854,6 +1864,23 @@ class Runner:
 
     # --- 圧縮 ---
 
+    def _reduce(self, system: str, items: list[Item]) -> bool | None:
+        """閾値を超えた文脈を、安い手段から順に縮める（harness.md §9.1）。続けるならTrue。縮められないまま
+        モデルを呼ぶならNone"""
+        if self._trim(items):
+            return True
+        if self.summary_disabled:
+            return None
+        return self._compact(system, items)
+
+    def _trim(self, items: list[Item]) -> bool:
+        """古いTool結果を先頭と末尾だけに置き換える（段階2）。置き換えたらTrue"""
+        trims = compaction.choose_trims(items)
+        if not trims:
+            return False
+        self._record(RunEventKind.COMPACTION, {"kind": TRIM, "results": trims})
+        return True
+
     def _compact(self, system: str, items) -> bool:
         chosen = compaction.choose_range(items)
         if chosen is None:
@@ -1896,7 +1923,10 @@ class Runner:
             except ProviderError as exc:
                 self._fail(RunEndReason.CONTEXT, exc.message)
                 return False
-            summarized = bool(response.text.strip())
+            # 置き換える文（利用者の発言の引用を含む）が元より大きければ、縮めた意味がないので採用しない
+            text = compaction.summary_text(response.text, chosen.user_texts) if response.text.strip() else ""
+            original = sum(output.estimate_tokens(m.text) for m in history)
+            summarized = bool(text) and output.estimate_tokens(text) < original
             with self.run_obj.fenced(self.attempt) as run:
                 if summarized:
                     RunEvent.record(
@@ -1905,7 +1935,7 @@ class Runner:
                         {
                             "from": chosen.start,
                             "to": chosen.end,
-                            "text": compaction.summary_text(response.text, chosen.user_texts),
+                            "text": text,
                             # 次の圧縮で、この原文の引用を引き継ぐ
                             "quotes": chosen.user_texts,
                         },
@@ -1923,9 +1953,30 @@ class Runner:
             # 利用量を記録してから予約を消す（その間に別のRunが予約しても、この呼出しの分を数える）
             budgets.settle(reservation)
         if not summarized:
-            self._fail(RunEndReason.CONTEXT, _("会話の要約に失敗しました。"))
-            return False
+            # このAttemptでは要約をやめ、置き換えまでで続ける（harness.md §9.4）
+            logger.warning("run=%s: the summary was empty or not smaller; no more summaries", self.run_obj.uid)
+            self.summary_disabled = True
         return True
+
+
+def _spill_large(context: ToolContext, name: str, result: ToolResult) -> None:
+    """上限を超えなくても大きい結果は、後で古いTool結果を置き換えたときに読み直せるよう全体を退避しておく
+    （harness.md §7.7・§9.1）。失敗しても結果はそのまま返す"""
+    # 退避済みの結果と、上限で切った後の文しかない結果は除く
+    if name in compaction.NOT_TRIMMED or context.spilled or context.truncated:
+        return
+    text = "".join(p.text for p in result.content if isinstance(p, TextPart))
+    if output.estimate_tokens(text) <= compaction.TRIM_MIN_TOKENS:
+        return
+    try:
+        path, _complete = output.spill(context, text)
+    except LeaseLost:
+        raise
+    except Exception:
+        logger.warning("tool %s: could not save the full output", name, exc_info=True)
+        return
+    if path:
+        context.spilled.append(path)
 
 
 def _record_saved_jobs(run: Run, jobs: list[dict[str, Any]], checkpoint: str) -> None:

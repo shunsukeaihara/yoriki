@@ -1168,6 +1168,9 @@ class SkillEvaluationResult(models.Model):
         _("公開中の版のRunの利用額"), max_digits=14, decimal_places=8, null=True, blank=True
     )
     draft_cost = models.DecimalField(_("DraftのRunの利用額"), max_digits=14, decimal_places=8, null=True, blank=True)
+    # 利用額に、停止で打ち切った呼出しの見積もりを含むか（同じく消すときに写す）
+    base_cost_estimated = models.BooleanField(_("公開中の版のRunの利用額が見積もりを含む"), default=False)
+    draft_cost_estimated = models.BooleanField(_("DraftのRunの利用額が見積もりを含む"), default=False)
     state = models.PositiveSmallIntegerField(
         _("状態"), choices=EvaluationResultState.choices, default=EvaluationResultState.RUNNING
     )

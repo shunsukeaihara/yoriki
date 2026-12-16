@@ -172,19 +172,16 @@ def _keep_evaluation_statuses(runs: QuerySet[Run]) -> None:
     Runから読んでいるため（design.md §3.7.1）。利用額は評価の結果の画面に出すため（§9.4）"""
     from skill.models import SkillEvaluationResult  # noqa: PLC0415  skillはrunのModelを参照するため
 
-    costs = dict(
-        UsageLedger.objects.filter(run__in=runs)
-        .order_by()
-        .values("run")
-        .annotate(t=Sum("cost"))
-        .values_list("run", "t")
-    )
+    ledgers = UsageLedger.objects.filter(run__in=runs).order_by().values("run")
+    costs = dict(ledgers.annotate(t=Sum("cost")).values_list("run", "t"))
+    estimated = set(ledgers.filter(is_estimated=True).values_list("run", flat=True))
     for side in ("base", "draft"):
         for result in SkillEvaluationResult.objects.filter(**{f"{side}_run__in": runs}).select_related(f"{side}_run"):
             run = getattr(result, f"{side}_run")
             setattr(result, f"{side}_status", run.get_status_display())
             setattr(result, f"{side}_cost", costs.get(run.pk, Decimal(0)))
-            result.save(update_fields=[f"{side}_status", f"{side}_cost"])
+            setattr(result, f"{side}_cost_estimated", run.pk in estimated)
+            result.save(update_fields=[f"{side}_status", f"{side}_cost", f"{side}_cost_estimated"])
 
 
 def _keep_launch_cards(conversation: Conversation) -> None:

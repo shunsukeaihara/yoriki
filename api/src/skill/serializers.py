@@ -7,7 +7,7 @@ from typing import Any
 import jsonschema
 from django.conf import settings
 from django.db import transaction
-from django.db.models import OuterRef, QuerySet, Subquery, Sum
+from django.db.models import Count, Exists, OuterRef, Q, QuerySet, Subquery, Sum
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -1128,24 +1128,33 @@ EVALUATION_SIDES = ("base", "draft")
 
 
 def with_run_costs(queryset: QuerySet[SkillEvaluationResult]) -> QuerySet[SkillEvaluationResult]:
-    """評価の結果の行に、公開中の版とDraftのRunの利用額（`base_cost_live`・`draft_cost_live`）を注釈する"""
+    """評価の結果の行に、公開中の版とDraftのRunの利用額（`<側>_cost_live`）と、見積もりを含むか（`<側>_estimated_live`）を
+    注釈する"""
 
-    def total(side: str) -> Subquery:
-        ledgers = UsageLedger.objects.filter(run=OuterRef(f"{side}_run")).order_by().values("run")
-        return Subquery(ledgers.annotate(t=Sum("cost")).values("t"))
+    def ledgers(side: str):
+        return UsageLedger.objects.filter(run=OuterRef(f"{side}_run")).order_by().values("run")
 
-    return queryset.annotate(**{f"{side}_cost_live": total(side) for side in EVALUATION_SIDES})
+    annotations: dict[str, Any] = {}
+    for side in EVALUATION_SIDES:
+        annotations[f"{side}_cost_live"] = Subquery(ledgers(side).annotate(t=Sum("cost")).values("t"))
+        annotations[f"{side}_estimated_live"] = Exists(ledgers(side).filter(is_estimated=True))
+    return queryset.annotate(**annotations)
 
 
-def evaluation_run_cost(result: SkillEvaluationResult, side: str) -> Decimal | None:
-    """評価の結果の片側のRunの利用額（評価の判定を含む）。Runを消した後は、消すときに写した額。Runがなければ空"""
-    if getattr(result, f"{side}_run_id") is None:
-        return getattr(result, f"{side}_cost")
-    live = f"{side}_cost_live"
+def evaluation_run_cost(result: SkillEvaluationResult, side: str) -> tuple[Decimal | None, bool]:
+    """評価の結果の片側のRunの利用額（評価の判定を含む）と、見積もりを含むか。Runを消した後は、消すときに写したもの。
+    Runがなければ空"""
+    run = getattr(result, f"{side}_run_id")
+    if run is None:
+        return getattr(result, f"{side}_cost"), getattr(result, f"{side}_cost_estimated")
+    live, estimated = f"{side}_cost_live", f"{side}_estimated_live"
     if not hasattr(result, live):
-        run = getattr(result, f"{side}_run_id")
-        setattr(result, live, UsageLedger.objects.filter(run=run).aggregate(t=Sum("cost"))["t"])
-    return getattr(result, live) or Decimal(0)
+        totals = UsageLedger.objects.filter(run=run).aggregate(
+            t=Sum("cost"), e=Count("pk", filter=Q(is_estimated=True))
+        )
+        setattr(result, live, totals["t"])
+        setattr(result, estimated, bool(totals["e"]))
+    return getattr(result, live) or Decimal(0), bool(getattr(result, estimated))
 
 
 def _format_cost(value: Decimal | None) -> str | None:
@@ -1165,6 +1174,12 @@ class SkillEvaluationResultSerializer(serializers.ModelSerializer):
     verdict_display = serializers.CharField(source="get_verdict_display", read_only=True, allow_null=True)
     base_cost = serializers.SerializerMethodField(help_text=_("公開中の版のRunの利用額（米ドル。公開前のSkillでは空）"))
     draft_cost = serializers.SerializerMethodField(help_text=_("DraftのRunの利用額（米ドル。評価の判定を含む）"))
+    base_cost_estimated = serializers.SerializerMethodField(
+        help_text=_("公開中の版のRunの利用額に、停止で打ち切った呼出しの見積もりを含むか")
+    )
+    draft_cost_estimated = serializers.SerializerMethodField(
+        help_text=_("DraftのRunの利用額に、停止で打ち切った呼出しの見積もりを含むか")
+    )
 
     class Meta:
         model = SkillEvaluationResult
@@ -1180,6 +1195,8 @@ class SkillEvaluationResultSerializer(serializers.ModelSerializer):
             "draft_status",
             "base_cost",
             "draft_cost",
+            "base_cost_estimated",
+            "draft_cost_estimated",
             "base_check",
             "draft_check",
             "passed",
@@ -1199,11 +1216,17 @@ class SkillEvaluationResultSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(serializers.DecimalField(max_digits=16, decimal_places=4, allow_null=True))
     def get_base_cost(self, obj: SkillEvaluationResult) -> str | None:
-        return _format_cost(evaluation_run_cost(obj, "base"))
+        return _format_cost(evaluation_run_cost(obj, "base")[0])
 
     @extend_schema_field(serializers.DecimalField(max_digits=16, decimal_places=4, allow_null=True))
     def get_draft_cost(self, obj: SkillEvaluationResult) -> str | None:
-        return _format_cost(evaluation_run_cost(obj, "draft"))
+        return _format_cost(evaluation_run_cost(obj, "draft")[0])
+
+    def get_base_cost_estimated(self, obj: SkillEvaluationResult) -> bool:
+        return evaluation_run_cost(obj, "base")[1]
+
+    def get_draft_cost_estimated(self, obj: SkillEvaluationResult) -> bool:
+        return evaluation_run_cost(obj, "draft")[1]
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -1225,6 +1248,7 @@ class SkillEvaluationSerializer(serializers.ModelSerializer):
     passed = serializers.SerializerMethodField(help_text=_("通過したケースの数"))
     total = serializers.SerializerMethodField(help_text=_("ケースの数"))
     cost = serializers.SerializerMethodField(help_text=_("評価のRunの利用額の合計（米ドル。評価の判定を含む）"))
+    cost_estimated = serializers.SerializerMethodField(help_text=_("利用額の合計に、見積もりを含むか"))
     results = SkillEvaluationResultSerializer(many=True, read_only=True)
 
     class Meta:
@@ -1244,6 +1268,7 @@ class SkillEvaluationSerializer(serializers.ModelSerializer):
             "passed",
             "total",
             "cost",
+            "cost_estimated",
             "results",
             "created",
             "finished",
@@ -1265,8 +1290,11 @@ class SkillEvaluationSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(serializers.DecimalField(max_digits=16, decimal_places=4))
     def get_cost(self, obj: SkillEvaluation) -> str:
-        costs = (evaluation_run_cost(r, side) for r in obj.results.all() for side in EVALUATION_SIDES)
+        costs = (evaluation_run_cost(r, side)[0] for r in obj.results.all() for side in EVALUATION_SIDES)
         return f"{sum((c for c in costs if c is not None), Decimal(0)):.4f}"
+
+    def get_cost_estimated(self, obj: SkillEvaluation) -> bool:
+        return any(evaluation_run_cost(r, side)[1] for r in obj.results.all() for side in EVALUATION_SIDES)
 
 
 class MinimumSkillEvaluationSerializer(SkillEvaluationSerializer):

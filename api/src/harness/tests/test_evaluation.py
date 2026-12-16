@@ -201,6 +201,7 @@ def test_checks_and_judge_finish_the_evaluation(api_client, app_user, model, mon
         draft_cost.quantize(Decimal("0.0001")),
     )
     assert Decimal(body["cost"]) == (base_cost + draft_cost).quantize(Decimal("0.0001"))
+    assert (row["base_cost_estimated"], row["draft_cost_estimated"], body["cost_estimated"]) == (False, False, False)
 
 
 @pytest.mark.django_db

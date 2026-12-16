@@ -12744,6 +12744,10 @@ components:
           pattern: ^-?\d{0,12}(?:\.\d{0,4})?$
           readOnly: true
           description: 評価のRunの利用額の合計（米ドル。評価の判定を含む）
+        cost_estimated:
+          type: boolean
+          readOnly: true
+          description: 利用額の合計に、見積もりを含むか
         created:
           type: string
           format: date-time
@@ -12757,6 +12761,7 @@ components:
       required:
       - base_version
       - cost
+      - cost_estimated
       - created
       - current
       - draft_revision
@@ -17648,6 +17653,10 @@ components:
           pattern: ^-?\d{0,12}(?:\.\d{0,4})?$
           readOnly: true
           description: 評価のRunの利用額の合計（米ドル。評価の判定を含む）
+        cost_estimated:
+          type: boolean
+          readOnly: true
+          description: 利用額の合計に、見積もりを含むか
         results:
           type: array
           items:
@@ -17666,6 +17675,7 @@ components:
       required:
       - base_version
       - cost
+      - cost_estimated
       - created
       - current
       - draft_revision
@@ -17859,6 +17869,14 @@ components:
           nullable: true
           readOnly: true
           description: DraftのRunの利用額（米ドル。評価の判定を含む）
+        base_cost_estimated:
+          type: boolean
+          readOnly: true
+          description: 公開中の版のRunの利用額に、停止で打ち切った呼出しの見積もりを含むか
+        draft_cost_estimated:
+          type: boolean
+          readOnly: true
+          description: DraftのRunの利用額に、停止で打ち切った呼出しの見積もりを含むか
         base_check:
           allOf:
           - $ref: '#/components/schemas/EvaluationCheck'
@@ -17896,12 +17914,14 @@ components:
       required:
       - base_check
       - base_cost
+      - base_cost_estimated
       - base_status
       - case
       - case_data
       - case_name
       - draft_check
       - draft_cost
+      - draft_cost_estimated
       - draft_status
       - judge_note
       - judge_reason

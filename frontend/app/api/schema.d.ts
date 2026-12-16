@@ -4876,6 +4876,8 @@ export interface components {
              * @description 評価のRunの利用額の合計（米ドル。評価の判定を含む）
              */
             readonly cost: string;
+            /** @description 利用額の合計に、見積もりを含むか */
+            readonly cost_estimated: boolean;
             /** Format: date-time */
             readonly created: string;
             /**
@@ -7229,6 +7231,8 @@ export interface components {
              * @description 評価のRunの利用額の合計（米ドル。評価の判定を含む）
              */
             readonly cost: string;
+            /** @description 利用額の合計に、見積もりを含むか */
+            readonly cost_estimated: boolean;
             readonly results: components["schemas"]["SkillEvaluationResult"][];
             /** Format: date-time */
             readonly created: string;
@@ -7316,6 +7320,10 @@ export interface components {
              * @description DraftのRunの利用額（米ドル。評価の判定を含む）
              */
             readonly draft_cost: string | null;
+            /** @description 公開中の版のRunの利用額に、停止で打ち切った呼出しの見積もりを含むか */
+            readonly base_cost_estimated: boolean;
+            /** @description DraftのRunの利用額に、停止で打ち切った呼出しの見積もりを含むか */
+            readonly draft_cost_estimated: boolean;
             readonly base_check: components["schemas"]["EvaluationCheck"] | null;
             readonly draft_check: components["schemas"]["EvaluationCheck"] | null;
             /** 通過 */

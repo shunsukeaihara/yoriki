@@ -16,6 +16,7 @@ const sides = computed(() => [
           check: props.result.baseCheck,
           status: props.result.baseStatus,
           cost: props.result.baseCost,
+          costEstimated: props.result.baseCostEstimated,
         },
       ]
     : []),
@@ -25,6 +26,7 @@ const sides = computed(() => [
     check: props.result.draftCheck,
     status: props.result.draftStatus,
     cost: props.result.draftCost,
+    costEstimated: props.result.draftCostEstimated,
   },
 ])
 
@@ -105,7 +107,9 @@ const mismatchText = (m: unknown) => {
             <span class="text-sm font-semibold">{{ side.title }}</span>
             <span class="text-xs text-muted">{{ side.check?.statusDisplay || side.status }}</span>
             <!-- 利用額（Draftの側は評価の判定を含む。design.md §9.4） -->
-            <span v-if="side.cost !== null" class="ms-auto text-xs text-muted"><RunCost :cost="side.cost" /></span>
+            <span v-if="side.cost !== null" class="ms-auto text-xs text-muted"
+              ><RunCost :cost="side.cost" :estimated="side.costEstimated"
+            /></span>
           </div>
           <template v-if="side.check">
             <ul class="grid gap-1 text-xs">

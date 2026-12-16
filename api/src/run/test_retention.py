@@ -70,8 +70,8 @@ def test_evaluation_sessions_are_purged_ninety_days_after_the_evaluation():
     old = evaluation_run(finished_days_ago=EVALUATION_SESSION_DAYS + 1)
     old_conversation = session(old)
     assert old.draft_run is not None
-    for cost in ("0.25", "0.05"):
-        UsageLedgerFactory.create(run=old.draft_run, cost=Decimal(cost))
+    UsageLedgerFactory.create(run=old.draft_run, cost=Decimal("0.25"))
+    UsageLedgerFactory.create(run=old.draft_run, cost=Decimal("0.05"), is_estimated=True)
     recent = evaluation_run(finished_days_ago=EVALUATION_SESSION_DAYS - 1)
     running = evaluation_run(finished_days_ago=None)
     # 評価のものでない会話は触らない
@@ -90,7 +90,7 @@ def test_evaluation_sessions_are_purged_ninety_days_after_the_evaluation():
     # 検証の前に止めたケースのために、Runの状態も写す
     assert old.draft_status == RunStatus.COMPLETED.label
     # 評価の結果の画面に出す利用額も写す（design.md §9.4）
-    assert old.draft_cost == Decimal("0.3")
+    assert (old.draft_cost, old.draft_cost_estimated) == (Decimal("0.3"), True)
     assert old.base_cost is None
     for kept in (recent, running):
         assert Conversation.objects.filter(pk=session(kept)).exists()

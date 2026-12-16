@@ -10,6 +10,15 @@ const createAPI = () => {
       if (current.path !== '/login') await navigateTo({ path: '/login', query: { next: current.fullPath } })
     },
   })
+  // CSV等のファイルを受け取る。エラーの本文（Blob）はJSONとして読み直してから投げる
+  const download = async (url: string, params?: object) => {
+    try {
+      return await http.get<Blob, AxiosResponse<Blob>>(url, { params, responseType: 'blob', timeout: DOWNLOAD_TIMEOUT })
+    } catch (error) {
+      await parseBlobError(error)
+      throw error
+    }
+  }
 
   return {
     http,
@@ -42,6 +51,10 @@ const createAPI = () => {
         http.get<BudgetUsage[], BudgetUsage[]>('app/v1/my/budgets/usage/', { params: { month } }),
       usage: (month?: string) => http.get<MyUsage, MyUsage>('app/v1/my/usage/', { params: { month } }),
       usageMonths: () => http.get<UsageMonths, UsageMonths>('app/v1/my/usage/months/'),
+      // 内訳のCSV：計上先の1つ（部門のID、またはシステムの枠なら system）と、自分の利用（design.md §9.7）
+      exportBudgetUsage: (budget: string, month?: string) =>
+        download('app/v1/my/budgets/usage/export/', { budget, month }),
+      exportUsage: (month?: string) => download('app/v1/my/usage/export/', { month }),
     },
     // 会話で選べるモデル設定。選択肢として全件を返す（ページングしない）
     modelProfiles: {
@@ -396,6 +409,8 @@ const createAPI = () => {
       // 計上先（部門のID、またはシステムの枠なら system）の月の内訳と、選べる月（design.md §9.7）
       budgetUsage: (budget: string, month?: string) =>
         http.get<BudgetUsage, BudgetUsage>('v1/budgets/usage/', { params: { budget, month } }),
+      // 内訳のCSV。計上先が空なら全部門とシステムの枠
+      exportBudgetUsage: (budget?: string, month?: string) => download('v1/budgets/usage/export/', { budget, month }),
       budgetMonths: () => http.get<UsageMonths, UsageMonths>('v1/budgets/months/'),
       departmentBudgets: (id?: string) => ({
         list: (params?: ListParams) =>
@@ -492,18 +507,7 @@ const createAPI = () => {
         actors: (params?: ListParams & { search?: string }) =>
           http.get<Paginated<MinimumUser>, Paginated<MinimumUser>>('v1/audit_logs/actors/', { params }),
         // 一覧と同じ絞り込みの結果のCSV（上限を超えると400。design.md §8）
-        export: async (params?: AuditLogListParams) => {
-          try {
-            return await http.get<Blob, AxiosResponse<Blob>>('v1/audit_logs/export/', {
-              params,
-              responseType: 'blob',
-              timeout: DOWNLOAD_TIMEOUT,
-            })
-          } catch (error) {
-            await parseBlobError(error)
-            throw error
-          }
-        },
+        export: (params?: AuditLogListParams) => download('v1/audit_logs/export/', params),
       }),
       connectors: (id?: string) => ({
         ...resource<Connector, ConnectorWrite, ConnectorListParams>(http, 'v1/connectors', id),

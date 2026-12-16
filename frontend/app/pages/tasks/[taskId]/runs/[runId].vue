@@ -368,6 +368,10 @@ const remove = async () => {
                   {{ run.modelProfileName }}<template v-if="run.effort"> · {{ run.effort }}</template>
                 </dd>
               </template>
+              <template v-if="run.cost !== null">
+                <dt class="text-muted">{{ $t('利用額') }}</dt>
+                <dd><RunCost :cost="run.cost" :limit="run.costLimit" :estimated="run.costEstimated" /></dd>
+              </template>
               <dt class="text-muted">{{ $t('受付') }}</dt>
               <dd>{{ formatDatetime(run.created) }}</dd>
               <dt class="text-muted">{{ $t('終了') }}</dt>

@@ -56,6 +56,7 @@ from .serializers import (
     SkillSerializer,
     SkillSuspendSerializer,
     SkillVersionSerializer,
+    with_run_costs,
 )
 
 CONFLICT = OpenApiResponse(description="他の変更と競合した（編集を始めた後に、Draftか公開中の版が変わった）")
@@ -465,7 +466,9 @@ class AppSkillEvaluationViewSet(
     ).prefetch_related(
         Prefetch(
             "results",
-            queryset=SkillEvaluationResult.objects.select_related("case", "base_run", "draft_run").order_by("order"),
+            queryset=with_run_costs(
+                SkillEvaluationResult.objects.select_related("case", "base_run", "draft_run").order_by("order")
+            ),
         )
     )
     serializer_class = SkillEvaluationSerializer

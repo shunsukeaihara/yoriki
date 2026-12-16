@@ -98,7 +98,7 @@ const onCancel = async () => {
                 : $t('Draft（revision {r}）だけで試しました', { r: evaluation.draftRevision })
             }}・{{ evaluation.modelProfileName }}・{{ formatDatetime(evaluation.created) }}・{{
               evaluation.requestedByInfo.displayName || evaluation.requestedByInfo.email
-            }}
+            }}・{{ $t('利用額') }} <RunCost :cost="evaluation.cost" />
           </p>
           <UAlert
             v-if="!evaluation.current"

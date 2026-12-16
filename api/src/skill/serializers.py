@@ -1,11 +1,13 @@
 import re
 from collections import defaultdict
 from collections.abc import Mapping
+from decimal import Decimal
 from typing import Any
 
 import jsonschema
 from django.conf import settings
 from django.db import transaction
+from django.db.models import OuterRef, QuerySet, Subquery, Sum
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -18,6 +20,7 @@ from harness.tools.base import schema_problem
 from llm.models import ModelProfile
 from resources import formats
 from resources.models import Resource, ResourceVersion
+from usage.models import UsageLedger
 from user.models import Department
 from user.serializers import MinimumDepartmentSerializer, MinimumUserSerializer
 from utils.exceptions import Conflict
@@ -1121,6 +1124,34 @@ class EvaluationCaseDataSerializer(serializers.Serializer):
     files = serializers.ListField(child=serializers.DictField(), read_only=True)
 
 
+EVALUATION_SIDES = ("base", "draft")
+
+
+def with_run_costs(queryset: QuerySet[SkillEvaluationResult]) -> QuerySet[SkillEvaluationResult]:
+    """評価の結果の行に、公開中の版とDraftのRunの利用額（`base_cost_live`・`draft_cost_live`）を注釈する"""
+
+    def total(side: str) -> Subquery:
+        ledgers = UsageLedger.objects.filter(run=OuterRef(f"{side}_run")).order_by().values("run")
+        return Subquery(ledgers.annotate(t=Sum("cost")).values("t"))
+
+    return queryset.annotate(**{f"{side}_cost_live": total(side) for side in EVALUATION_SIDES})
+
+
+def evaluation_run_cost(result: SkillEvaluationResult, side: str) -> Decimal | None:
+    """評価の結果の片側のRunの利用額（評価の判定を含む）。Runを消した後は、消すときに写した額。Runがなければ空"""
+    if getattr(result, f"{side}_run_id") is None:
+        return getattr(result, f"{side}_cost")
+    live = f"{side}_cost_live"
+    if not hasattr(result, live):
+        run = getattr(result, f"{side}_run_id")
+        setattr(result, live, UsageLedger.objects.filter(run=run).aggregate(t=Sum("cost"))["t"])
+    return getattr(result, live) or Decimal(0)
+
+
+def _format_cost(value: Decimal | None) -> str | None:
+    return f"{value:.4f}" if value is not None else None
+
+
 class SkillEvaluationResultSerializer(serializers.ModelSerializer):
     case: "serializers.SlugRelatedField[Any]" = serializers.SlugRelatedField(
         slug_field="uid", read_only=True, allow_null=True
@@ -1132,6 +1163,8 @@ class SkillEvaluationResultSerializer(serializers.ModelSerializer):
     base_check = EvaluationCheckSerializer(read_only=True, allow_null=True)
     draft_check = EvaluationCheckSerializer(read_only=True, allow_null=True)
     verdict_display = serializers.CharField(source="get_verdict_display", read_only=True, allow_null=True)
+    base_cost = serializers.SerializerMethodField(help_text=_("公開中の版のRunの利用額（米ドル。公開前のSkillでは空）"))
+    draft_cost = serializers.SerializerMethodField(help_text=_("DraftのRunの利用額（米ドル。評価の判定を含む）"))
 
     class Meta:
         model = SkillEvaluationResult
@@ -1145,6 +1178,8 @@ class SkillEvaluationResultSerializer(serializers.ModelSerializer):
             "state_display",
             "base_status",
             "draft_status",
+            "base_cost",
+            "draft_cost",
             "base_check",
             "draft_check",
             "passed",
@@ -1161,6 +1196,14 @@ class SkillEvaluationResultSerializer(serializers.ModelSerializer):
 
     def get_draft_status(self, obj: SkillEvaluationResult) -> str | None:
         return obj.draft_run.get_status_display() if obj.draft_run else (obj.draft_status or None)
+
+    @extend_schema_field(serializers.DecimalField(max_digits=16, decimal_places=4, allow_null=True))
+    def get_base_cost(self, obj: SkillEvaluationResult) -> str | None:
+        return _format_cost(evaluation_run_cost(obj, "base"))
+
+    @extend_schema_field(serializers.DecimalField(max_digits=16, decimal_places=4, allow_null=True))
+    def get_draft_cost(self, obj: SkillEvaluationResult) -> str | None:
+        return _format_cost(evaluation_run_cost(obj, "draft"))
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -1181,6 +1224,7 @@ class SkillEvaluationSerializer(serializers.ModelSerializer):
     current = serializers.SerializerMethodField()
     passed = serializers.SerializerMethodField(help_text=_("通過したケースの数"))
     total = serializers.SerializerMethodField(help_text=_("ケースの数"))
+    cost = serializers.SerializerMethodField(help_text=_("評価のRunの利用額の合計（米ドル。評価の判定を含む）"))
     results = SkillEvaluationResultSerializer(many=True, read_only=True)
 
     class Meta:
@@ -1199,6 +1243,7 @@ class SkillEvaluationSerializer(serializers.ModelSerializer):
             "current",
             "passed",
             "total",
+            "cost",
             "results",
             "created",
             "finished",
@@ -1217,6 +1262,11 @@ class SkillEvaluationSerializer(serializers.ModelSerializer):
 
     def get_total(self, obj: SkillEvaluation) -> int:
         return len(obj.results.all())
+
+    @extend_schema_field(serializers.DecimalField(max_digits=16, decimal_places=4))
+    def get_cost(self, obj: SkillEvaluation) -> str:
+        costs = (evaluation_run_cost(r, side) for r in obj.results.all() for side in EVALUATION_SIDES)
+        return f"{sum((c for c in costs if c is not None), Decimal(0)):.4f}"
 
 
 class MinimumSkillEvaluationSerializer(SkillEvaluationSerializer):

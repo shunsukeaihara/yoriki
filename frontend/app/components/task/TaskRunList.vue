@@ -33,6 +33,7 @@ const columns: TableColumn<TaskRun>[] = [
   { accessorKey: 'status', header: t('状態') },
   { accessorKey: 'deliveriesInfo', header: t('通知') },
   { accessorKey: 'modelProfileName', header: t('モデル') },
+  { accessorKey: 'cost', header: t('利用額') },
   { accessorKey: 'finished', header: t('終了') },
 ]
 
@@ -90,6 +91,11 @@ const launchedBy = (run: TaskRun) =>
     <template #modelProfileName-cell="{ row }">
       <!-- 結果だけを見られる行（チャットから起動した人）では、モデル設定はログなので空 -->
       {{ row.original.modelProfileName || '—' }}
+    </template>
+    <template #cost-cell="{ row }">
+      <!-- 利用額もログなので、結果だけを見られる行では空 -->
+      <RunCost v-if="row.original.cost !== null" :cost="row.original.cost" :estimated="row.original.costEstimated" />
+      <span v-else class="text-dimmed">—</span>
     </template>
     <template #finished-cell="{ row }">
       {{ row.original.finished ? formatDatetime(row.original.finished) : '—' }}

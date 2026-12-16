@@ -89,6 +89,8 @@ const result: SkillEvaluationResult = {
   stateDisplay: '完了',
   baseStatus: '完了',
   draftStatus: '完了',
+  baseCost: '0.0100',
+  draftCost: '0.0234',
   baseCheck: check({ passed: false, mismatches: [{ path: 'ok', expected: true, actual: false }], reply: '旧版' }),
   draftCheck: check({ reply: '新版' }),
   passed: true,
@@ -110,6 +112,7 @@ describe('SkillEvaluationResultCard', () => {
     expect(text).toContain('新版')
     expect(text).toContain('期待する業務結果と違う')
     expect(text).toContain('ok：期待 true・実際 false')
+    expect(wrapper.findAll('[data-testid="run-cost"]').map((c) => c.text())).toEqual(['$0.01', '$0.0234'])
   })
 
   it('最初の公開の前はDraftだけを出す', async () => {

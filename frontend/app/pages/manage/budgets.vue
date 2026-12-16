@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * 予算（design.md §9.1・§9.2・§9.7）。既定の月の上限（部門・システムの枠。金額・実行回数・同時実行数）と、部門ごとの
- * 上書き、今月の利用額・実行回数と、月を選んだ内訳を扱う。予算は部門ごととシステムの枠で持ち、個人の予算は持たない
+ * 上書き、今月の利用額・実行回数と、月を選んだ内訳を扱う。予算は部門ごととシステムの枠で持ち、個人の予算は持たない。
+ * 内訳は計上先ごとと、全部門とシステムの枠をまとめてCSVで書き出せる
  */
 import type { TableColumn } from '@nuxt/ui'
 
@@ -16,6 +17,12 @@ const canChange = computed(() => hasPermission(PermissionCode.CHANGE_BUDGET))
 
 const { data: settings, error, refresh } = await useAsyncData('budget-settings', () => api.manage.budgetSettings.get())
 if (error.value) throw createError(error.value)
+
+// 全部門とシステムの枠の内訳をまとめて書き出す月（design.md §9.7）
+const formatMonth = useFormatMonth()
+const { data: months } = await useAsyncData('budget-months', () => api.manage.budgetMonths())
+const monthItems = computed(() => (months.value?.months ?? []).map((m) => ({ value: m, title: formatMonth(m) })))
+const exportMonth = ref<string | null>(months.value?.months[0] ?? null)
 
 const emptyParams = (): ListParams => ({ search: undefined })
 const params = ref(emptyParams())
@@ -81,6 +88,18 @@ const onSettings = (value: BudgetSettings) => {
             </BudgetUsageDialog>
           </div>
         </UCard>
+      </div>
+
+      <div class="mb-6 flex flex-wrap items-end gap-2">
+        <div class="w-48">
+          <DSelect v-model="exportMonth" :items="monthItems" :label="$t('内訳を書き出す月')" />
+        </div>
+        <BudgetUsageExportButton
+          v-if="exportMonth"
+          :download="() => api.manage.exportBudgetUsage(undefined, exportMonth ?? undefined)"
+          :filename="`usage_${exportMonth}_all.csv`"
+          :label="$t('全部門とシステムの枠の内訳をCSVで書き出す')"
+        />
       </div>
 
       <TableSearchForm :reload="reload" :clear="clearParams">

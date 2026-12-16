@@ -1,6 +1,8 @@
 """タスクをまたいだ実行の履歴（design.md §11.9、authorization.md §7.1）。本番の実行のうち、Runの結果を見られるものを
 並べる。修正チャットのRunは出さない"""
 
+from decimal import Decimal
+
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -12,6 +14,7 @@ from run.models import Run, RunLaunch, RunStatus
 from task.models import TaskDefinition, TaskScope
 from task.tests.test_chat_launch import _launch, _task
 from task.tests.test_fix_chat import _fix
+from usage.factories import UsageLedgerFactory
 from user.factories import DepartmentFactory, DepartmentMembershipFactory, UserFactory, grant
 from utils.permissions import AppPermission
 
@@ -63,14 +66,22 @@ def test_history_lists_production_runs_whose_results_the_user_sees(api_client):
         (chat, task.uid, "請求書チェック", True),
         (manual, task.uid, "請求書チェック", True),
     ]
-    # 起動した人には自分が起動したRunの結果だけ（配信・使ったSkillはログなので空）
+    # 利用額（design.md §9.4）は、ログを見られる人に
+    UsageLedgerFactory.create(run=Run.objects.get(uid=chat), cost=Decimal("0.42"))
+    assert {r["id"]: r["cost"] for r in _results(api_client, manager)} == {chat: "0.4200", manual: "0.0000"}
+    # 起動した人には自分が起動したRunの結果だけ（配信・使ったSkill・利用額はログなので空）
     [launched] = _results(api_client, member)
-    assert (launched["id"], launched["can_view_logs"], launched["deliveries_info"], launched["skills"]) == (
-        chat,
-        False,
-        [],
-        [],
-    )
+    assert (
+        launched["id"],
+        launched["can_view_logs"],
+        launched["deliveries_info"],
+        launched["skills"],
+        launched["cost"],
+        launched["cost_limit"],
+    ) == (chat, False, [], [], None, None)
+    api_client.force_login(member)
+    detail = api_client.get(f"/api/app/v1/tasks/{task.uid}/runs/{chat}/").json()
+    assert (detail["can_view_logs"], detail["cost"]) == (False, None)
     assert _ids(api_client, UserFactory.create()) == []
     # タスクの画面の実行の履歴にも、修正チャットのRunは出さない
     api_client.force_login(manager)

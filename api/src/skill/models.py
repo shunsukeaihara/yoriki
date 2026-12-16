@@ -1163,6 +1163,11 @@ class SkillEvaluationResult(models.Model):
     # 画面はRunから読む
     base_status = models.CharField(_("公開中の版のRunの状態"), max_length=50, blank=True)
     draft_status = models.CharField(_("DraftのRunの状態"), max_length=50, blank=True)
+    # 同じく消すときに写した、そのRunの利用額（米ドル。評価の判定を含む。design.md §9.4）。Runがある間は空
+    base_cost = models.DecimalField(
+        _("公開中の版のRunの利用額"), max_digits=14, decimal_places=8, null=True, blank=True
+    )
+    draft_cost = models.DecimalField(_("DraftのRunの利用額"), max_digits=14, decimal_places=8, null=True, blank=True)
     state = models.PositiveSmallIntegerField(
         _("状態"), choices=EvaluationResultState.choices, default=EvaluationResultState.RUNNING
     )

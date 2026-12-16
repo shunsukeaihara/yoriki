@@ -1563,7 +1563,7 @@ class TaskRunSerializer(RunSerializer):
     can_view_logs = serializers.SerializerMethodField(
         help_text=_(
             "ログ（作業の記録、最初の依頼、配信）も見られるか。偽なら、チャットから起動した人として結果だけを見ている"
-            "（作業の計画・使ったSkill・モデル設定・配信・失敗の理由の本文・ステップ数は空にする。"
+            "（作業の計画・使ったSkill・モデル設定・配信・失敗の理由の本文・ステップ数・利用額は空にする。"
             "authorization.md §7.1）"
         )
     )
@@ -1606,9 +1606,19 @@ class TaskRunSerializer(RunSerializer):
         data = super().to_representation(instance)
         if not data["can_view_logs"]:
             # 起動した人には結果だけを見せる。作業の計画、使ったSkillとモデル設定（タスクの定義）、配信の履歴、失敗の
-            # 理由の本文（プロバイダのエラー文等を含みうる）とステップ数はログとして扱う。終わり方は結果として出す
+            # 理由の本文（プロバイダのエラー文等を含みうる）とステップ数・利用額はログとして扱う。終わり方は結果として
+            # 出す
             data.update(
-                todos=[], skills=[], deliveries_info=[], error="", step_count=0, model_profile_name="", effort=""
+                todos=[],
+                skills=[],
+                deliveries_info=[],
+                error="",
+                step_count=0,
+                model_profile_name="",
+                effort="",
+                cost=None,
+                cost_estimated=False,
+                cost_limit=None,
             )
             if data.get("task_info"):
                 # 通知の候補と送り先（タスクの定義）も、配信と同じくログとして扱う

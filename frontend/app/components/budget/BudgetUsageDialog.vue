@@ -51,8 +51,15 @@ const onOpen = async (open: boolean) => {
     <template #header>{{ $t('「{name}」の内訳', { name }) }}</template>
     <template #content>
       <div class="flex flex-col gap-4">
-        <div class="max-w-48">
-          <DSelect v-model="month" :items="monthItems" :label="$t('月')" @update:model-value="load" />
+        <div class="flex flex-wrap items-end justify-between gap-2">
+          <div class="w-48">
+            <DSelect v-model="month" :items="monthItems" :label="$t('月')" @update:model-value="load" />
+          </div>
+          <BudgetUsageExportButton
+            v-if="month"
+            :download="() => api.manage.exportBudgetUsage(budget, month ?? undefined)"
+            :filename="`usage_${month}.csv`"
+          />
         </div>
         <div v-if="loading && !usage" class="text-sm text-muted">{{ $t('読み込み中') }}</div>
         <BudgetUsageBreakdown v-else-if="usage" :usage="usage" />

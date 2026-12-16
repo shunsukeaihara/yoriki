@@ -1,3 +1,5 @@
+from typing import cast
+
 from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
 from django_filters import rest_framework as filters
@@ -12,7 +14,7 @@ from rest_framework.viewsets import GenericViewSet, ReadOnlyModelViewSet
 from stream.serializers import RunEventSchema, RunEventSerializer
 from utils.permissions import AppUser
 
-from .models import SCRIPT_CALL_PREFIX, ClarificationRequest, Run, RunEvent, Subagent, ToolInvocation
+from .models import SCRIPT_CALL_PREFIX, ClarificationRequest, Run, RunEvent, RunQuerySet, Subagent, ToolInvocation
 from .serializers import (
     ClarificationAnswerSerializer,
     ClarificationRequestSerializer,
@@ -68,7 +70,8 @@ class AppRunViewSet(ReadOnlyModelViewSet):
     ordering = ("-created", "-pk")
 
     def get_queryset(self):
-        return super().get_queryset().filter(pk__in=my_runs(self.request.user).values("pk"))
+        qs = cast(RunQuerySet, super().get_queryset())
+        return qs.filter(pk__in=my_runs(self.request.user).values("pk")).with_cost()
 
     @extend_schema(
         description="実行の停止を依頼する。実行中の場合は停止中になり、Workerが停止を確かめると停止済みになる",

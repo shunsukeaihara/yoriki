@@ -19,10 +19,11 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q, QuerySet
+from django.db.models import Exists, OuterRef, Q, QuerySet, Sum
 from django.utils import timezone
 
 from artifact.models import Artifact, BlobObject
@@ -30,7 +31,7 @@ from conversation.models import Conversation, ConversationMessage, ConversationP
 from delivery.models import SENDABLE_STATUSES, ChannelMessageReceipt, Delivery, DeliveryStatus
 from resources.models import ResourceVersion
 from runtime.models import PythonWheel
-from usage.models import month_start
+from usage.models import UsageLedger, month_start
 
 from .blobs import delete_reserved_blobs, reserve_blobs
 from .models import TERMINAL_STATUSES, Checkpoint, Run, RunEvent, Subagent, ToolInvocation
@@ -167,15 +168,23 @@ def _purge(conversation_id: int, targets: QuerySet[Conversation]) -> bool:
 
 
 def _keep_evaluation_statuses(runs: QuerySet[Run]) -> None:
-    """Draftの評価の結果の行に、消すRunの状態を写す（Runへの参照は空になる）。検証の前に止めたケースは、状態をRunから
-    読んでいるため（design.md §3.7.1）"""
+    """Draftの評価の結果の行に、消すRunの状態と利用額を写す（Runへの参照は空になる）。検証の前に止めたケースは、状態を
+    Runから読んでいるため（design.md §3.7.1）。利用額は評価の結果の画面に出すため（§9.4）"""
     from skill.models import SkillEvaluationResult  # noqa: PLC0415  skillはrunのModelを参照するため
 
+    costs = dict(
+        UsageLedger.objects.filter(run__in=runs)
+        .order_by()
+        .values("run")
+        .annotate(t=Sum("cost"))
+        .values_list("run", "t")
+    )
     for side in ("base", "draft"):
         for result in SkillEvaluationResult.objects.filter(**{f"{side}_run__in": runs}).select_related(f"{side}_run"):
             run = getattr(result, f"{side}_run")
             setattr(result, f"{side}_status", run.get_status_display())
-            result.save(update_fields=[f"{side}_status"])
+            setattr(result, f"{side}_cost", costs.get(run.pk, Decimal(0)))
+            result.save(update_fields=[f"{side}_status", f"{side}_cost"])
 
 
 def _keep_launch_cards(conversation: Conversation) -> None:

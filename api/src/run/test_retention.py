@@ -2,6 +2,7 @@
 （`cleanup_notifications`）"""
 
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 from django.core.management import call_command
@@ -16,6 +17,7 @@ from delivery.models import Notification, NotificationEvent
 from skill.factories import SkillFactory
 from skill.models import EvaluationResultState, EvaluationStatus, SkillEvaluation, SkillEvaluationResult
 from task.factories import TaskDefinitionFactory
+from usage.factories import UsageLedgerFactory
 from user.factories import UserFactory
 
 from .factories import RunFactory
@@ -67,6 +69,9 @@ def session(result: SkillEvaluationResult) -> int:
 def test_evaluation_sessions_are_purged_ninety_days_after_the_evaluation():
     old = evaluation_run(finished_days_ago=EVALUATION_SESSION_DAYS + 1)
     old_conversation = session(old)
+    assert old.draft_run is not None
+    for cost in ("0.25", "0.05"):
+        UsageLedgerFactory.create(run=old.draft_run, cost=Decimal(cost))
     recent = evaluation_run(finished_days_ago=EVALUATION_SESSION_DAYS - 1)
     running = evaluation_run(finished_days_ago=None)
     # 評価のものでない会話は触らない
@@ -84,6 +89,9 @@ def test_evaluation_sessions_are_purged_ninety_days_after_the_evaluation():
     assert old.draft_check["reply"] == "確認しました"
     # 検証の前に止めたケースのために、Runの状態も写す
     assert old.draft_status == RunStatus.COMPLETED.label
+    # 評価の結果の画面に出す利用額も写す（design.md §9.4）
+    assert old.draft_cost == Decimal("0.3")
+    assert old.base_cost is None
     for kept in (recent, running):
         assert Conversation.objects.filter(pk=session(kept)).exists()
     assert Run.objects.filter(pk=chat.pk).exists()

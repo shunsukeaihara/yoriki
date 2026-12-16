@@ -27,6 +27,9 @@ const run = (status: RunStatusEnum, statusDisplay: string) =>
     result: null,
     skillChanges: [],
     taskChanges: [],
+    cost: '0.0123',
+    costEstimated: false,
+    costLimit: '1.00',
     created: '2026-11-06T00:00:00Z',
     updated: '2026-11-06T00:00:00Z',
     finished: null,
@@ -64,5 +67,10 @@ describe('RunWork', () => {
     const wrapper = await mount(RunStatus.WAITING_BACKGROUND, '裏で作業を待っています', [reply, waiting])
     expect(wrapper.text()).toContain('裏で作業を待っています')
     expect(wrapper.text()).not.toContain('始めました')
+  })
+
+  it('Runの利用額を、Runごとの上限と並べて出す', async () => {
+    const wrapper = await mount(RunStatus.COMPLETED, '完了', [])
+    expect(wrapper.get('[data-testid="run-cost"]').text()).toBe('$0.0123 / 上限 $1.00')
   })
 })

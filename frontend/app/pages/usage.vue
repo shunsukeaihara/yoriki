@@ -2,7 +2,8 @@
 /**
  * 予算と利用量（design.md §9.1・§9.7）。所属している部門と管理できる部門、全社・システムのタスクを管理できる人と所属の
  * ない人にはシステムの枠の、利用額と内訳（人ごと・タスクごと）を月ごとに出す（見るだけ）。今月には上限・残額と、
- * 実行回数・同時実行数（§9.2）も出す。下に、自分の利用の会話ごと・タスクごとの内訳を出す
+ * 実行回数・同時実行数（§9.2）も出す。下に、自分の利用の会話ごと・タスクごとの内訳を出す。内訳は計上先ごとと自分の利用
+ * ごとにCSVで書き出せる
  */
 const api = useAPI()
 const formatMonth = useFormatMonth()
@@ -50,9 +51,14 @@ const statusOf = (usage: BudgetUsage) => budgets.value?.find((b) => keyOf(b) ===
         <div v-else class="flex flex-col gap-3">
           <UCard v-for="usage in usages" :key="keyOf(usage.budget)">
             <template #header>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
                 <span class="font-semibold">{{ usage.budget.department?.name ?? $t('システムの枠') }}</span>
                 <UBadge v-if="usage.joined" color="neutral" variant="subtle" size="sm">{{ $t('所属') }}</UBadge>
+                <BudgetUsageExportButton
+                  class="ms-auto"
+                  :download="() => api.account.exportBudgetUsage(keyOf(usage.budget), month ?? undefined)"
+                  :filename="`usage_${month}.csv`"
+                />
               </div>
             </template>
             <div class="flex flex-col gap-4">
@@ -62,7 +68,14 @@ const statusOf = (usage: BudgetUsage) => budgets.value?.find((b) => keyOf(b) ===
           </UCard>
         </div>
 
-        <h2 class="mt-8 mb-2 font-semibold">{{ $t('自分の利用') }}</h2>
+        <div class="mt-8 mb-2 flex flex-wrap items-center gap-2">
+          <h2 class="font-semibold">{{ $t('自分の利用') }}</h2>
+          <BudgetUsageExportButton
+            class="ms-auto"
+            :download="() => api.account.exportUsage(month ?? undefined)"
+            :filename="`usage_${month}_mine.csv`"
+          />
+        </div>
         <p class="mb-3 text-sm text-muted">
           {{ $t('自分が依頼した会話・タスクの利用です（計上した部門・システムの枠をまたいで数えます）') }}
         </p>

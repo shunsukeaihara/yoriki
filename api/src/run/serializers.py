@@ -1,8 +1,9 @@
 from collections import defaultdict
+from decimal import Decimal
 from typing import Any
 
 from django.core.exceptions import ObjectDoesNotExist
-from django.db.models import Prefetch
+from django.db.models import Count, Prefetch, Q, Sum
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -10,6 +11,7 @@ from rest_framework import serializers
 from connector.models import Operation
 from delivery.models import ThreadStatus
 from skill.serializers import AssetDiffCountSerializer, asset_diff_items
+from usage.models import BudgetSettings
 from utils.exceptions import Conflict
 
 from .errors import AlreadyAnswered, InvalidTransition
@@ -279,6 +281,17 @@ class RunSerializer(serializers.ModelSerializer):
     task_changes = serializers.SerializerMethodField(help_text=_("タスクの編集のRunで保存したタスクの版"))
     trigger = serializers.ChoiceField(choices=RunTrigger.choices, read_only=True)
     task_info = serializers.SerializerMethodField(help_text=_("タスクのRunの、受付時のタスクと版（ほかのRunでは空）"))
+    cost = serializers.SerializerMethodField(
+        help_text=_(
+            "利用額（米ドル。サブエージェント・圧縮・評価の判定の呼出しを含む。design.md §9.4）。結果だけを見る人には空"
+        )
+    )
+    cost_estimated = serializers.SerializerMethodField(
+        help_text=_("利用額に、停止で打ち切った呼出しの見積もりを含むか")
+    )
+    cost_limit = serializers.SerializerMethodField(
+        help_text=_("Runごとの金額の上限（米ドル。今の設定。空なら無制限か、結果だけを見る人）")
+    )
 
     class Meta:
         model = Run
@@ -301,11 +314,37 @@ class RunSerializer(serializers.ModelSerializer):
             "result",
             "skill_changes",
             "task_changes",
+            "cost",
+            "cost_estimated",
+            "cost_limit",
             "created",
             "updated",
             "finished",
         ]
         read_only_fields = fields
+
+    def _cost(self, obj: Run) -> tuple[Decimal, bool]:
+        # 一覧では RunQuerySet.with_cost() で注釈したものを使う（件数でクエリを増やさない）
+        if not hasattr(obj, "usage_cost"):
+            totals = obj.usages.aggregate(total=Sum("cost"), estimated=Count("pk", filter=Q(is_estimated=True)))
+            obj.usage_cost, obj.usage_estimated = totals["total"], bool(totals["estimated"])  # type: ignore[attr-defined]
+        return getattr(obj, "usage_cost", None) or Decimal(0), bool(getattr(obj, "usage_estimated", False))
+
+    @extend_schema_field(serializers.DecimalField(max_digits=16, decimal_places=4, allow_null=True))
+    def get_cost(self, obj: Run) -> str | None:
+        return f"{self._cost(obj)[0]:.4f}"
+
+    def get_cost_estimated(self, obj: Run) -> bool:
+        return self._cost(obj)[1]
+
+    @extend_schema_field(serializers.DecimalField(max_digits=14, decimal_places=2, allow_null=True))
+    def get_cost_limit(self, obj: Run) -> str | None:
+        # 一覧ではRunごとに設定を読み直さないよう、いちばん外側のserializerに持たせる
+        root = self.root
+        if not hasattr(root, "_run_cost_limit"):
+            root._run_cost_limit = BudgetSettings.load().run_cost_limit  # type: ignore[attr-defined]
+        limit = root._run_cost_limit  # type: ignore[attr-defined]
+        return f"{limit:.2f}" if limit is not None else None
 
     @extend_schema_field(TodoSerializer(many=True))
     def get_todos(self, obj: Run) -> list[dict[str, str]]:

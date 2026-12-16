@@ -873,6 +873,38 @@ paths:
                 items:
                   $ref: '#/components/schemas/BudgetUsage'
           description: ''
+  /api/app/v1/my/budgets/usage/export/:
+    get:
+      operationId: app_v1_my_budgets_usage_export_retrieve
+      description: 自分が見られる計上先の1つの、月の人ごと・タスクごとの内訳をCSV（UTF-8、BOM付き）で書き出す。1行を内訳の1行にする（design.md
+        §9.7）
+      parameters:
+      - in: query
+        name: budget
+        schema:
+          type: string
+        description: 部門のID、またはシステムの枠なら `system`
+        required: true
+      - in: query
+        name: month
+        schema:
+          type: string
+        description: 月（`YYYY-MM`）。空なら今月
+      tags:
+      - app/budget
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            text/csv:
+              schema:
+                type: string
+          description: CSV
+        '400':
+          description: 月・計上先の指定の誤り
+        '404':
+          description: 計上先がない、または見られない
   /api/app/v1/my/usage/:
     get:
       operationId: app_v1_my_usage_retrieve
@@ -894,6 +926,31 @@ paths:
               schema:
                 $ref: '#/components/schemas/MyUsage'
           description: ''
+  /api/app/v1/my/usage/export/:
+    get:
+      operationId: app_v1_my_usage_export_retrieve
+      description: 自分の利用の月の会話ごと・タスクごとの内訳をCSV（UTF-8、BOM付き）で書き出す（計上先をまたぐ。design.md §9.7）
+      parameters:
+      - in: query
+        name: month
+        schema:
+          type: string
+        description: 月（`YYYY-MM`）。空なら今月
+      tags:
+      - app/budget
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            text/csv:
+              schema:
+                type: string
+          description: CSV
+        '400':
+          description: 月・計上先の指定の誤り
+        '404':
+          description: 計上先がない、または見られない
   /api/app/v1/my/usage/months/:
     get:
       operationId: app_v1_my_usage_months_retrieve
@@ -5041,6 +5098,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/BudgetUsage'
           description: ''
+  /api/v1/budgets/usage/export/:
+    get:
+      operationId: v1_budgets_usage_export_retrieve
+      description: 計上先の月の人ごと・タスクごとの内訳をCSV（UTF-8、BOM付き）で書き出す。`budget` が空なら、全部門とシステムの枠。1行を内訳の1行にする（design.md
+        §9.7）
+      parameters:
+      - in: query
+        name: budget
+        schema:
+          type: string
+        description: 部門のID、またはシステムの枠なら `system`。空なら全部門とシステムの枠
+      - in: query
+        name: month
+        schema:
+          type: string
+        description: 月（`YYYY-MM`）。空なら今月
+      tags:
+      - manage/budget
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            text/csv:
+              schema:
+                type: string
+          description: CSV
+        '400':
+          description: 月・計上先の指定の誤り
+        '404':
+          description: 計上先がない、または見られない
   /api/v1/channel_connections/:
     get:
       operationId: v1_channel_connections_list
@@ -12650,6 +12738,12 @@ components:
           type: integer
           readOnly: true
           description: ケースの数
+        cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,4})?$
+          readOnly: true
+          description: 評価のRunの利用額の合計（米ドル。評価の判定を含む）
         created:
           type: string
           format: date-time
@@ -12662,6 +12756,7 @@ components:
           title: 終了日時
       required:
       - base_version
+      - cost
       - created
       - current
       - draft_revision
@@ -15740,6 +15835,24 @@ components:
             $ref: '#/components/schemas/RunTaskChange'
           readOnly: true
           description: タスクの編集のRunで保存したタスクの版
+        cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,4})?$
+          nullable: true
+          readOnly: true
+          description: 利用額（米ドル。サブエージェント・圧縮・評価の判定の呼出しを含む。design.md §9.4）。結果だけを見る人には空
+        cost_estimated:
+          type: boolean
+          readOnly: true
+          description: 利用額に、停止で打ち切った呼出しの見積もりを含むか
+        cost_limit:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          nullable: true
+          readOnly: true
+          description: Runごとの金額の上限（米ドル。今の設定。空なら無制限か、結果だけを見る人）
         created:
           type: string
           format: date-time
@@ -15756,6 +15869,9 @@ components:
           title: 終了日時
       required:
       - conversation
+      - cost
+      - cost_estimated
+      - cost_limit
       - created
       - effort
       - end_reason
@@ -17526,6 +17642,12 @@ components:
           type: integer
           readOnly: true
           description: ケースの数
+        cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,4})?$
+          readOnly: true
+          description: 評価のRunの利用額の合計（米ドル。評価の判定を含む）
         results:
           type: array
           items:
@@ -17543,6 +17665,7 @@ components:
           title: 終了日時
       required:
       - base_version
+      - cost
       - created
       - current
       - draft_revision
@@ -17722,6 +17845,20 @@ components:
           nullable: true
           readOnly: true
           description: DraftのRunの状態
+        base_cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,4})?$
+          nullable: true
+          readOnly: true
+          description: 公開中の版のRunの利用額（米ドル。公開前のSkillでは空）
+        draft_cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,4})?$
+          nullable: true
+          readOnly: true
+          description: DraftのRunの利用額（米ドル。評価の判定を含む）
         base_check:
           allOf:
           - $ref: '#/components/schemas/EvaluationCheck'
@@ -17758,11 +17895,13 @@ components:
           title: 判定の補足
       required:
       - base_check
+      - base_cost
       - base_status
       - case
       - case_data
       - case_name
       - draft_check
+      - draft_cost
       - draft_status
       - judge_note
       - judge_reason
@@ -19019,6 +19158,24 @@ components:
             $ref: '#/components/schemas/RunTaskChange'
           readOnly: true
           description: タスクの編集のRunで保存したタスクの版
+        cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,4})?$
+          nullable: true
+          readOnly: true
+          description: 利用額（米ドル。サブエージェント・圧縮・評価の判定の呼出しを含む。design.md §9.4）。結果だけを見る人には空
+        cost_estimated:
+          type: boolean
+          readOnly: true
+          description: 利用額に、停止で打ち切った呼出しの見積もりを含むか
+        cost_limit:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          nullable: true
+          readOnly: true
+          description: Runごとの金額の上限（米ドル。今の設定。空なら無制限か、結果だけを見る人）
         created:
           type: string
           format: date-time
@@ -19076,7 +19233,7 @@ components:
         can_view_logs:
           type: boolean
           readOnly: true
-          description: ログ（作業の記録、最初の依頼、配信）も見られるか。偽なら、チャットから起動した人として結果だけを見ている（作業の計画・使ったSkill・モデル設定・配信・失敗の理由の本文・ステップ数は空にする。authorization.md
+          description: ログ（作業の記録、最初の依頼、配信）も見られるか。偽なら、チャットから起動した人として結果だけを見ている（作業の計画・使ったSkill・モデル設定・配信・失敗の理由の本文・ステップ数・利用額は空にする。authorization.md
             §7.1）
         can_fix_chat:
           type: boolean
@@ -19086,6 +19243,9 @@ components:
       - can_fix_chat
       - can_view_logs
       - conversation
+      - cost
+      - cost_estimated
+      - cost_limit
       - created
       - deliveries_info
       - effort

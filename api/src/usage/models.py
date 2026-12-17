@@ -48,6 +48,9 @@ class BudgetSettings(models.Model):
     run_cost_limit = models.DecimalField(
         _("1回の実行の金額の上限（米ドル）"), max_digits=14, decimal_places=2, null=True, blank=True
     )
+    # タスク単位の上限の既定（design.md §9.3）。タスクの値が空なら、これに従う
+    task_hourly_runs = models.PositiveIntegerField(_("タスクの1時間あたりの実行回数の上限"), null=True, blank=True)
+    task_concurrent_runs = models.PositiveIntegerField(_("タスクの同時実行数の上限"), null=True, blank=True)
 
     updated = models.DateTimeField(auto_now=True)
 
@@ -79,6 +82,10 @@ class Budget(models.Model):
     # 月の実行回数・同時実行数の上限の上書き（design.md §9.2）。空・0の意味は金額と同じ
     monthly_runs = models.PositiveIntegerField(_("月の実行回数の上限"), null=True, blank=True)
     concurrent_runs = models.PositiveIntegerField(_("同時実行数の上限"), null=True, blank=True)
+    # Runごとの金額の上限の上書き（design.md §9.4）。空なら既定に従う
+    run_cost_limit = models.DecimalField(
+        _("1回の実行の金額の上限（米ドル）"), max_digits=14, decimal_places=2, null=True, blank=True
+    )
 
     created = models.DateTimeField(auto_now_add=True)
     updated = models.DateTimeField(auto_now=True)
@@ -96,6 +103,7 @@ class Budget(models.Model):
                     monthly_limit__isnull=True,
                     monthly_runs__isnull=True,
                     concurrent_runs__isnull=True,
+                    run_cost_limit__isnull=True,
                 ),
                 name="budget_kind_department",
             ),
@@ -132,6 +140,13 @@ class Budget(models.Model):
         if self.kind == BudgetKind.SYSTEM:
             return defaults.system_concurrent_runs
         return self.concurrent_runs if self.concurrent_runs is not None else defaults.department_concurrent_runs
+
+    def run_cost_limit_value(self, defaults: BudgetSettings | None = None) -> Decimal | None:
+        """この計上先のRunごとの金額の上限（部門の上書き、なければ既定）。タスクの上書きは run_cost_limit() で重ねる"""
+        defaults = defaults or BudgetSettings.load()
+        if self.kind == BudgetKind.DEPARTMENT and self.run_cost_limit is not None:
+            return self.run_cost_limit
+        return defaults.run_cost_limit
 
     def spent(self, since: datetime | None = None) -> Decimal:
         """今月の利用額"""

@@ -43,6 +43,7 @@ const overrides = (budget: DepartmentBudget): string[] => [
   ...(budget.monthlyLimit === null ? [] : [formatUsd(budget.monthlyLimit, '')]),
   ...(budget.monthlyRuns === null ? [] : [t('月{count}回', { count: budget.monthlyRuns })]),
   ...(budget.concurrentRuns === null ? [] : [t('同時{count}件', { count: budget.concurrentRuns })]),
+  ...(budget.runCostLimit === null ? [] : [t('1回あたり{amount}', { amount: formatUsd(budget.runCostLimit, '') })]),
 ]
 
 const onSettings = (value: BudgetSettings) => {

@@ -12,6 +12,7 @@
 
 import operator
 import secrets
+from decimal import Decimal
 from enum import Enum
 from functools import reduce
 from typing import TYPE_CHECKING, Any, Self
@@ -186,12 +187,18 @@ class TaskDefinition(models.Model):
     # チャットから起動できる（authorization.md §5.3）。版の外に持ち、停止と同じく切り替える。システムのタスクには
     # 付けない
     chat_launchable = models.BooleanField(_("チャットから起動できる"), default=False)
-    # タスク単位の上限（版の外。空なら無制限。design.md §9.3）。本番の実行（修正チャット以外）を受付で数える
-    hourly_runs_limit = models.PositiveIntegerField(
-        _("1時間あたりの実行回数の上限"), null=True, blank=True, validators=[MinValueValidator(1)]
-    )
-    concurrent_runs_limit = models.PositiveIntegerField(
-        _("同時実行数の上限"), null=True, blank=True, validators=[MinValueValidator(1)]
+    # タスク単位の上限（版の外。空なら基盤の既定に従い、既定も空なら無制限。0なら本番の実行を受け付けない。
+    # design.md §9.3）。本番の実行（修正チャット以外）を受付で数える
+    hourly_runs_limit = models.PositiveIntegerField(_("1時間あたりの実行回数の上限"), null=True, blank=True)
+    concurrent_runs_limit = models.PositiveIntegerField(_("同時実行数の上限"), null=True, blank=True)
+    # Runごとの金額の上限の上書き（版の外。空なら計上先の上限。計上先の上限より大きくはできない。design.md §9.4）
+    run_cost_limit = models.DecimalField(
+        _("1回の実行の金額の上限（米ドル）"),
+        max_digits=14,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
     )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", verbose_name=_("作成者")
@@ -739,6 +746,35 @@ class TriggerReceipt(models.Model):
 
     def __str__(self):
         return f"{self.binding} {self.dedup_key or self.uid}"
+
+
+class TaskLimitKind(models.IntegerChoices):
+    """タスク単位の上限の種類（design.md §9.3）"""
+
+    HOURLY_RUNS = 1, _("1時間あたりの実行回数")
+    CONCURRENT_RUNS = 2, _("同時実行数")
+
+
+class TaskLimitAlert(models.Model):
+    """タスク単位の上限に達したことを、タスク・種類・日ごとに1回だけ送るための記録（design.md §9.3）。作れたときだけ
+    タスクを管理できる人へ画面の通知を送る"""
+
+    task = models.ForeignKey(TaskDefinition, on_delete=models.CASCADE, related_name="limit_alerts")
+    kind = models.PositiveSmallIntegerField(_("種類"), choices=TaskLimitKind.choices)
+    # 組織のタイムゾーンでの日
+    day = models.DateField(_("日"))
+    limit = models.PositiveIntegerField(_("上限"))
+
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("タスクの上限の通知")
+        verbose_name_plural = verbose_name
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=["task", "kind", "day"], name="uniq_task_limit_alert")]
+
+    def __str__(self):
+        return f"{self.task} {self.day} {self.get_kind_display()}"
 
 
 auditlog.register(TaskDefinition)

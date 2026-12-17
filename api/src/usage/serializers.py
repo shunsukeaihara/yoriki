@@ -21,8 +21,14 @@ def limit_field(help_text) -> serializers.DecimalField:
     )
 
 
-def count_field(help_text) -> serializers.IntegerField:
-    return serializers.IntegerField(min_value=0, max_value=2147483647, allow_null=True, help_text=help_text)
+def count_field(help_text, min_value: int = 0) -> serializers.IntegerField:
+    return serializers.IntegerField(min_value=min_value, max_value=2147483647, allow_null=True, help_text=help_text)
+
+
+def run_cost_field(help_text) -> serializers.DecimalField:
+    return serializers.DecimalField(
+        max_digits=14, decimal_places=2, min_value=Decimal("0.01"), allow_null=True, help_text=help_text
+    )
 
 
 class BudgetStatusSerializer(serializers.Serializer):
@@ -59,12 +65,18 @@ class BudgetSettingsSerializer(serializers.ModelSerializer):
     system_monthly_runs = count_field(_("システムの枠の月の実行回数の上限"))
     department_concurrent_runs = count_field(_("部門の同時実行数の上限。部門ごとに上書きできる"))
     system_concurrent_runs = count_field(_("システムの枠の同時実行数の上限"))
-    run_cost_limit = serializers.DecimalField(
-        max_digits=14,
-        decimal_places=2,
-        min_value=Decimal("0.01"),
-        allow_null=True,
-        help_text=_("1回の実行（会話の発言1回、タスクの実行1回等）のLLMの利用額の上限（米ドル）。空なら無制限"),
+    run_cost_limit = run_cost_field(
+        _(
+            "1回の実行（会話の発言1回、タスクの実行1回等）のLLMの利用額の上限（米ドル）。部門・タスクごとに上書きできる。"
+            "空なら無制限"
+        )
+    )
+    task_hourly_runs = count_field(
+        _("タスクの1時間あたりの実行回数の上限の既定。タスクで値を決めていなければこれに従う。空なら無制限"),
+        min_value=1,
+    )
+    task_concurrent_runs = count_field(
+        _("タスクの同時実行数の上限の既定。タスクで値を決めていなければこれに従う。空なら無制限"), min_value=1
     )
     system = serializers.SerializerMethodField(help_text=_("システムの枠の今月の利用額・上限・残額"))
 
@@ -78,6 +90,8 @@ class BudgetSettingsSerializer(serializers.ModelSerializer):
             "department_concurrent_runs",
             "system_concurrent_runs",
             "run_cost_limit",
+            "task_hourly_runs",
+            "task_concurrent_runs",
             "system",
             "updated",
         ]
@@ -91,13 +105,16 @@ class BudgetSettingsSerializer(serializers.ModelSerializer):
 class DepartmentBudgetSerializer(serializers.Serializer):
     """部門の予算。上限の上書きだけを変えられる。部門は予算の行の上書き（`OVERRIDES`）を注釈して渡す"""
 
-    OVERRIDES = ("monthly_limit", "monthly_runs", "concurrent_runs")
+    OVERRIDES = ("monthly_limit", "monthly_runs", "concurrent_runs", "run_cost_limit")
 
     id = serializers.CharField(source="uid", read_only=True)
     name = serializers.CharField(read_only=True)
     monthly_limit = limit_field(_("上限の上書き（米ドル）。空なら既定に従い、0ならこの部門では使わせない"))
     monthly_runs = count_field(_("月の実行回数の上限の上書き。空なら既定に従い、0ならこの部門では使わせない"))
     concurrent_runs = count_field(_("同時実行数の上限の上書き。空なら既定に従い、0ならこの部門では使わせない"))
+    run_cost_limit = run_cost_field(
+        _("1回の実行の利用額の上限の上書き（米ドル）。空なら既定に従う。既定より大きくもできる")
+    )
     status = serializers.SerializerMethodField(help_text=_("今月の利用額・上限・残額"))
 
     @extend_schema_field(BudgetStatusSerializer)

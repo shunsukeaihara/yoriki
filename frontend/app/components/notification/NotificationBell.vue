@@ -30,6 +30,8 @@ const alertText = useBudgetAlertText()
 
 const destination = (item: AppNotification): string => {
   if (item.budgetAlert) return item.budgetAlert.inUsage ? '/usage' : '/manage/budgets'
+  // タスクの上限に達した知らせは、上限を決めるタスクの設定を開く（design.md §9.3）
+  if (item.eventType === 'task.limit') return `/tasks/${item.task}`
   // スケジュールで始められなかった知らせはRunを持たないので、入口の受付の履歴を開く（design.md §4.2）
   return item.run ? `/tasks/${item.task}/runs/${item.run}` : `/tasks/${item.task}/triggers/${item.trigger}`
 }
@@ -52,6 +54,7 @@ const icons: Record<NotificationEventTypeEnum, string> = {
   'run.cancelled': 'i-lucide-circle-slash',
   'schedule.failed': 'i-lucide-calendar-x',
   'budget.alert': 'i-lucide-wallet',
+  'task.limit': 'i-lucide-gauge',
 }
 const colors: Record<NotificationEventTypeEnum, string> = {
   'run.completed': 'text-success',
@@ -59,6 +62,7 @@ const colors: Record<NotificationEventTypeEnum, string> = {
   'run.cancelled': 'text-muted',
   'schedule.failed': 'text-warning',
   'budget.alert': 'text-warning',
+  'task.limit': 'text-warning',
 }
 </script>
 

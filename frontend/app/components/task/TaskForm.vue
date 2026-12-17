@@ -31,6 +31,7 @@ const toForm = (task: TaskDetail) => ({
   interactionDestination: task.interactionDestination ?? null,
   hourlyRunsLimit: task.hourlyRunsLimit ?? null,
   concurrentRunsLimit: task.concurrentRunsLimit ?? null,
+  runCostLimit: task.runCostLimit ?? null,
   changeReason: '',
 })
 const form = ref(toForm(props.task))
@@ -41,10 +42,11 @@ const version = ref(props.task.version ?? 0)
 const savedName = ref(props.task.name)
 // 個人タスクの予算を計上する部門も版の外にあり、変えたときだけ送る（design.md §9.1）
 const savedBudgetDepartment = ref(props.task.budgetDepartment ?? null)
-// 受付の上限も版の外にあり、変えたときだけ送る（design.md §9.3）
+// 実行の上限も版の外にあり、変えたときだけ送る（design.md §9.3・§9.4）
 const savedLimits = ref({
   hourlyRunsLimit: props.task.hourlyRunsLimit ?? null,
   concurrentRunsLimit: props.task.concurrentRunsLimit ?? null,
+  runCostLimit: props.task.runCostLimit ?? null,
 })
 const budgetDepartments = useBudgetDepartments()
 const budgetDepartmentItems = computed(() => {
@@ -60,6 +62,29 @@ const showBudgetDepartment = computed(
     (budgetDepartments.choosable.value || budgetDepartmentItems.value.length > budgetDepartments.items.value.length),
 )
 
+// 上限を空にしたときに従う値（基盤の既定と、計上先の予算の1回の上限）
+const limitDefaults = computed(() => props.task.limitDefaults)
+const limitHint = (lead: string, value: string | null): string =>
+  lead +
+  (value === null
+    ? t('空なら無制限です。0なら本番の実行を受け付けません')
+    : t('空なら既定（{value}）に従います。0なら本番の実行を受け付けません', { value }))
+const hourlyHint = computed(() => {
+  const value = limitDefaults.value.hourlyRuns
+  return limitHint(t('直近1時間に受け付けた数で数えます。'), value === null ? null : t('{count}回', { count: value }))
+})
+const concurrentHint = computed(() => {
+  const value = limitDefaults.value.concurrentRuns
+  return limitHint(t('確認待ちの実行は数えません。'), value === null ? null : t('{count}件', { count: value }))
+})
+const runCostHint = computed(() =>
+  limitDefaults.value.runCost === null
+    ? t('修正チャットの実行にも効きます。空なら無制限です')
+    : t('修正チャットの実行にも効きます。計上先の予算の上限（{amount}）以下にでき、空ならそれに従います', {
+        amount: formatUsd(limitDefaults.value.runCost, ''),
+      }),
+)
+
 /** 中身を入れ直す（保存の後、最新の状態を読み込んだ後） */
 const reset = (task: TaskDetail = props.task) => {
   form.value = toForm(task)
@@ -70,6 +95,7 @@ const reset = (task: TaskDetail = props.task) => {
   savedLimits.value = {
     hourlyRunsLimit: task.hourlyRunsLimit ?? null,
     concurrentRunsLimit: task.concurrentRunsLimit ?? null,
+    runCostLimit: task.runCostLimit ?? null,
   }
   errors.value = {}
   loadChoices()
@@ -186,6 +212,7 @@ const { onSubmit, loading, errors } = createSubmit({
       ...(data.concurrentRunsLimit !== savedLimits.value.concurrentRunsLimit
         ? { concurrentRunsLimit: data.concurrentRunsLimit }
         : {}),
+      ...(data.runCostLimit !== savedLimits.value.runCostLimit ? { runCostLimit: data.runCostLimit } : {}),
       description: data.description,
       promptTemplate: data.promptTemplate,
       inputs: fromInputRows(data.inputs),
@@ -398,26 +425,34 @@ defineExpose({ onSubmit, loading, canPost, dirty, reset })
     </DFormSection>
 
     <DFormSection
-      :title="$t('受付の上限')"
+      :title="$t('実行の上限')"
       :description="
         $t(
-          'このタスクの本番の実行（入口・手動実行・チャットからの起動）を受け付ける数を抑えます。達している間は受け付けを断り、動いている実行は止めません。修正チャットの実行は数えません。版の外にあり、保存するとすぐに使います',
+          'このタスクの本番の実行（入口・手動実行・チャットからの起動）を受け付ける数を抑えます。達している間は受け付けを断り、動いている実行は止めません。上限に達したら、タスクを管理できる人に1日1回知らせます。修正チャットの実行は数えません。版の外にあり、保存するとすぐに使います',
         )
       "
     >
       <DNumberField
         v-model="form.hourlyRunsLimit"
         :label="$t('1時間あたりの実行回数の上限')"
-        :hint="$t('直近1時間に受け付けた数で数えます。空なら無制限です')"
-        :min="1"
+        :hint="hourlyHint"
+        :min="0"
         :error-messages="errors.hourlyRunsLimit"
       />
       <DNumberField
         v-model="form.concurrentRunsLimit"
         :label="$t('同時実行数の上限')"
-        :hint="$t('確認待ちの実行は数えません。空なら無制限です')"
-        :min="1"
+        :hint="concurrentHint"
+        :min="0"
         :error-messages="errors.concurrentRunsLimit"
+      />
+      <DDecimalField
+        v-model="form.runCostLimit"
+        :label="$t('1回の実行の金額の上限（米ドル）')"
+        :hint="runCostHint"
+        :decimal-places="2"
+        :min="0.01"
+        :error-messages="errors.runCostLimit"
       />
     </DFormSection>
 

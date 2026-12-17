@@ -3360,9 +3360,13 @@ export interface components {
             system_concurrent_runs: number | null;
             /**
              * Format: decimal
-             * @description 1回の実行（会話の発言1回、タスクの実行1回等）のLLMの利用額の上限（米ドル）。空なら無制限
+             * @description 1回の実行（会話の発言1回、タスクの実行1回等）のLLMの利用額の上限（米ドル）。部門・タスクごとに上書きできる。空なら無制限
              */
             run_cost_limit: string | null;
+            /** @description タスクの1時間あたりの実行回数の上限の既定。タスクで値を決めていなければこれに従う。空なら無制限 */
+            task_hourly_runs: number | null;
+            /** @description タスクの同時実行数の上限の既定。タスクで値を決めていなければこれに従う。空なら無制限 */
+            task_concurrent_runs: number | null;
             /** @description システムの枠の今月の利用額・上限・残額 */
             readonly system: components["schemas"]["BudgetStatus"];
             /** Format: date-time */
@@ -4157,6 +4161,11 @@ export interface components {
             monthly_runs: number | null;
             /** @description 同時実行数の上限の上書き。空なら既定に従い、0ならこの部門では使わせない */
             concurrent_runs: number | null;
+            /**
+             * Format: decimal
+             * @description 1回の実行の利用額の上限の上書き（米ドル）。空なら既定に従う。既定より大きくもできる
+             */
+            run_cost_limit: string | null;
             /** @description 今月の利用額・上限・残額 */
             readonly status: components["schemas"]["BudgetStatus"];
         };
@@ -5192,10 +5201,11 @@ export interface components {
          *     * `run.failed` - 失敗
          *     * `run.cancelled` - 停止
          *     * `schedule.failed` - スケジュールで始められなかった
+         *     * `task.limit` - タスクの上限
          *     * `budget.alert` - 予算
          * @enum {string}
          */
-        NotificationEventTypeEnum: "run.completed" | "run.failed" | "run.cancelled" | "schedule.failed" | "budget.alert";
+        NotificationEventTypeEnum: "run.completed" | "run.failed" | "run.cancelled" | "schedule.failed" | "task.limit" | "budget.alert";
         /**
          * @description * `status` - 状態だけ
          *     * `result` - 業務結果
@@ -5929,9 +5939,13 @@ export interface components {
             system_concurrent_runs?: number | null;
             /**
              * Format: decimal
-             * @description 1回の実行（会話の発言1回、タスクの実行1回等）のLLMの利用額の上限（米ドル）。空なら無制限
+             * @description 1回の実行（会話の発言1回、タスクの実行1回等）のLLMの利用額の上限（米ドル）。部門・タスクごとに上書きできる。空なら無制限
              */
             run_cost_limit?: string | null;
+            /** @description タスクの1時間あたりの実行回数の上限の既定。タスクで値を決めていなければこれに従う。空なら無制限 */
+            task_hourly_runs?: number | null;
+            /** @description タスクの同時実行数の上限の既定。タスクで値を決めていなければこれに従う。空なら無制限 */
+            task_concurrent_runs?: number | null;
         };
         /** @description 連携の接続の変更。種類は変えられない。資格情報は送ったものだけを変える */
         PatchedChannelConnectionUpdateRequest: {
@@ -6020,6 +6034,11 @@ export interface components {
             monthly_runs?: number | null;
             /** @description 同時実行数の上限の上書き。空なら既定に従い、0ならこの部門では使わせない */
             concurrent_runs?: number | null;
+            /**
+             * Format: decimal
+             * @description 1回の実行の利用額の上限の上書き（米ドル）。空なら既定に従う。既定より大きくもできる
+             */
+            run_cost_limit?: string | null;
         };
         PatchedDepartmentRequest: {
             /** 名前 */
@@ -6267,10 +6286,15 @@ export interface components {
             name?: string;
             /** @description 個人タスクの予算を計上する部門（持ち主が所属している部門から選ぶ。作成で省くと、所属が1つならその部門。空で所属がなければシステムの枠。版の外。design.md §9.1） */
             budget_department?: string | null;
-            /** @description 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら無制限。版の外。design.md §9.3 */
+            /** @description 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md §9.3 */
             hourly_runs_limit?: number | null;
-            /** @description 同時実行数の上限（本番の実行）。空なら無制限。版の外。design.md §9.3 */
+            /** @description 同時実行数の上限（本番の実行）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md §9.3 */
             concurrent_runs_limit?: number | null;
+            /**
+             * Format: decimal
+             * @description 1回の実行の利用額の上限（米ドル。修正チャットの実行にも効く）。計上先の予算の上限より下げるだけ。空なら計上先の予算の上限に従う。版の外。design.md §9.4
+             */
+            run_cost_limit?: string | null;
             /** @description 今の版。更新では、編集を始めた時点の値を送る（作成では送らない） */
             version?: number;
             description?: string;
@@ -7488,10 +7512,15 @@ export interface components {
             /** @description 個人タスクの予算を計上する部門（持ち主が所属している部門から選ぶ。作成で省くと、所属が1つならその部門。空で所属がなければシステムの枠。版の外。design.md §9.1） */
             budget_department?: string | null;
             readonly budget_department_info: components["schemas"]["MinimumDepartment"] | null;
-            /** @description 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら無制限。版の外。design.md §9.3 */
+            /** @description 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md §9.3 */
             hourly_runs_limit?: number | null;
-            /** @description 同時実行数の上限（本番の実行）。空なら無制限。版の外。design.md §9.3 */
+            /** @description 同時実行数の上限（本番の実行）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md §9.3 */
             concurrent_runs_limit?: number | null;
+            /**
+             * Format: decimal
+             * @description 1回の実行の利用額の上限（米ドル。修正チャットの実行にも効く）。計上先の予算の上限より下げるだけ。空なら計上先の予算の上限に従う。版の外。design.md §9.4
+             */
+            run_cost_limit?: string | null;
             /** @description 今の版。更新では、編集を始めた時点の値を送る（作成では送らない） */
             version?: number;
             /** @default  */
@@ -7576,10 +7605,15 @@ export interface components {
             /** @description 個人タスクの予算を計上する部門（持ち主が所属している部門から選ぶ。作成で省くと、所属が1つならその部門。空で所属がなければシステムの枠。版の外。design.md §9.1） */
             budget_department?: string | null;
             readonly budget_department_info: components["schemas"]["MinimumDepartment"] | null;
-            /** @description 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら無制限。版の外。design.md §9.3 */
+            /** @description 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md §9.3 */
             hourly_runs_limit?: number | null;
-            /** @description 同時実行数の上限（本番の実行）。空なら無制限。版の外。design.md §9.3 */
+            /** @description 同時実行数の上限（本番の実行）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md §9.3 */
             concurrent_runs_limit?: number | null;
+            /**
+             * Format: decimal
+             * @description 1回の実行の利用額の上限（米ドル。修正チャットの実行にも効く）。計上先の予算の上限より下げるだけ。空なら計上先の予算の上限に従う。版の外。design.md §9.4
+             */
+            run_cost_limit?: string | null;
             /** @description 今の版。更新では、編集を始めた時点の値を送る（作成では送らない） */
             version?: number;
             /** @default  */
@@ -7641,6 +7675,8 @@ export interface components {
             readonly connectors_info: components["schemas"]["TaskReference"][];
             /** @description 今の版が、保存のときの検査に通らない理由（なければ空）。版を作ったときより後の変更（Skillの停止・Connectorの削除等）で生じたもので、多くは実行も断られる */
             readonly problems: string[];
+            /** @description 上限を空にしたときに従う値。design.md §9.3・§9.4 */
+            readonly limit_defaults: components["schemas"]["TaskLimitDefaults"];
         };
         /**
          * @description タスクの作成と表示（定義を管理できる人だけが見る。authorization.md §5.3）。中身は今の版の値を平らに出す。
@@ -7663,10 +7699,15 @@ export interface components {
             name: string;
             /** @description 個人タスクの予算を計上する部門（持ち主が所属している部門から選ぶ。作成で省くと、所属が1つならその部門。空で所属がなければシステムの枠。版の外。design.md §9.1） */
             budget_department?: string | null;
-            /** @description 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら無制限。版の外。design.md §9.3 */
+            /** @description 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md §9.3 */
             hourly_runs_limit?: number | null;
-            /** @description 同時実行数の上限（本番の実行）。空なら無制限。版の外。design.md §9.3 */
+            /** @description 同時実行数の上限（本番の実行）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md §9.3 */
             concurrent_runs_limit?: number | null;
+            /**
+             * Format: decimal
+             * @description 1回の実行の利用額の上限（米ドル。修正チャットの実行にも効く）。計上先の予算の上限より下げるだけ。空なら計上先の予算の上限に従う。版の外。design.md §9.4
+             */
+            run_cost_limit?: string | null;
             /** @description 今の版。更新では、編集を始めた時点の値を送る（作成では送らない） */
             version?: number;
             /** @default  */
@@ -7750,10 +7791,15 @@ export interface components {
             name?: string;
             /** @description 個人タスクの予算を計上する部門（持ち主が所属している部門から選ぶ。作成で省くと、所属が1つならその部門。空で所属がなければシステムの枠。版の外。design.md §9.1） */
             budget_department?: string | null;
-            /** @description 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら無制限。版の外。design.md §9.3 */
+            /** @description 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md §9.3 */
             hourly_runs_limit?: number | null;
-            /** @description 同時実行数の上限（本番の実行）。空なら無制限。版の外。design.md §9.3 */
+            /** @description 同時実行数の上限（本番の実行）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md §9.3 */
             concurrent_runs_limit?: number | null;
+            /**
+             * Format: decimal
+             * @description 1回の実行の利用額の上限（米ドル。修正チャットの実行にも効く）。計上先の予算の上限より下げるだけ。空なら計上先の予算の上限に従う。版の外。design.md §9.4
+             */
+            run_cost_limit?: string | null;
             /** @description 今の版。更新では、編集を始めた時点の値を送る（作成では送らない） */
             version?: number;
             description?: string;
@@ -7828,6 +7874,18 @@ export interface components {
          * @enum {string}
          */
         TaskInputTypeEnum: "string" | "number" | "integer" | "boolean" | "date" | "choice" | "file";
+        /** @description タスクの上限を空にしたときに従う値（空なら無制限） */
+        TaskLimitDefaults: {
+            /** @description 1時間あたりの実行回数の上限の既定 */
+            hourly_runs: number | null;
+            /** @description 同時実行数の上限の既定 */
+            concurrent_runs: number | null;
+            /**
+             * Format: decimal
+             * @description 計上先の予算の1回の実行の利用額の上限（米ドル）。タスクの値はこれ以下。計上先が決まらなければ空
+             */
+            run_cost: string | null;
+        };
         /** @description 版に登録したSkill・Connectorの名前（削除されたものも、登録した名前のまま出す） */
         TaskReference: {
             id: string;

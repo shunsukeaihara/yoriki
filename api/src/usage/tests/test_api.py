@@ -96,6 +96,34 @@ def test_department_override(api_client, app_user):
     assert res.json()["status"]["limit"] == "100.00"  # 空なら既定に戻る
 
 
+def test_task_limit_defaults(api_client, app_user):
+    api_client.force_login(grant(app_user, "usage.view_budget", "usage.change_budget"))
+    data = api_client.get(SETTINGS).json()
+    assert (data["task_hourly_runs"], data["task_concurrent_runs"]) == (None, None)
+    res = api_client.patch(SETTINGS, {"task_hourly_runs": 60, "task_concurrent_runs": 3}, format="json")
+    assert (res.json()["task_hourly_runs"], res.json()["task_concurrent_runs"]) == (60, 3)
+    # 既定を0にはしない（すべてのタスクが止まる）
+    assert api_client.patch(SETTINGS, {"task_hourly_runs": 0}, format="json").status_code == 400
+    assert BudgetSettings.load().task_hourly_runs == 60
+
+
+def test_department_run_cost_override(api_client, app_user):
+    api_client.force_login(grant(app_user, "usage.view_budget", "usage.change_budget"))
+    sales = DepartmentFactory.create(name="営業")
+    defaults = BudgetSettings.load()
+    defaults.run_cost_limit = Decimal(2)
+    defaults.save()
+    url = f"{DEPARTMENTS}{sales.uid}/"
+    assert api_client.patch(url, {"run_cost_limit": "0"}, format="json").status_code == 400
+    res = api_client.patch(url, {"run_cost_limit": "5"}, format="json")
+    assert (res.status_code, res.json()["run_cost_limit"]) == (200, "5.00")
+    assert Budget.for_department(sales).run_cost_limit_value() == Decimal(5)
+    rows = {r["name"]: r for r in api_client.get(DEPARTMENTS).json()["results"]}
+    assert rows["営業"]["run_cost_limit"] == "5.00"
+    res = api_client.patch(url, {"run_cost_limit": None}, format="json")
+    assert Budget.for_department(sales).run_cost_limit_value() == Decimal(2)  # 空なら既定
+
+
 # --- 利用者の一覧 ---
 
 

@@ -60,6 +60,8 @@ class NotificationEvent(models.TextChoices):
     FAILED = "run.failed", _("失敗")
     CANCELLED = "run.cancelled", _("停止")
     SCHEDULE_FAILED = "schedule.failed", _("スケジュールで始められなかった")
+    # タスク単位の上限に達したこと（design.md §9.3）。配信・Runを持たず、タスクと理由（`message`）を持つ
+    TASK_LIMIT = "task.limit", _("タスクの上限")
     # 予算・実行の上限に達したこと・近づいたこと（design.md §9.6）。タスクを持たず、`budget_alert` を指す
     BUDGET = "budget.alert", _("予算")
 

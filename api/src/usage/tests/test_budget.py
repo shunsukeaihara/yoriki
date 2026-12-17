@@ -21,7 +21,7 @@ from run.tasks import claim_run
 from skill.factories import SkillFactory
 from skill.models import SkillScope
 from task.factories import TaskDefinitionFactory
-from task.models import TaskScope
+from task.models import TaskDefinition, TaskScope
 from usage import budget as budgets
 from usage.models import Budget, BudgetReservation, BudgetSettings, UsageLedger, UsagePurpose, month_start, usage_cost
 from user.factories import DepartmentFactory, DepartmentMembershipFactory
@@ -329,6 +329,37 @@ def test_run_cost_limit_counts_only_the_run(run_limit):
     assert budgets.run_remaining(run) == Decimal("0.5")
     other = RunFactory.create(budget=budget)
     assert budgets.reserve(other, ExecutionAttempt.start(other), Decimal(2)) is not None
+
+
+@pytest.mark.django_db
+def test_run_cost_limit_is_overridden_by_the_department_and_lowered_by_the_task(run_limit):
+    run_limit("2")
+    budget = Budget.for_department(DepartmentFactory.create())
+    task = TaskDefinitionFactory.create()
+    run = RunFactory.create(budget=budget, task=task)
+    assert budgets.run_cost_limit(run) == Decimal(2)
+    # 部門の上書きは既定より大きくもできる
+    Budget.objects.filter(pk=budget.pk).update(run_cost_limit=Decimal(5))
+    run = Run.objects.select_related("budget", "task").get(pk=run.pk)
+    assert budgets.run_cost_limit(run) == Decimal(5)
+    # タスクの値は予算の上限より下げるだけ（後から予算の上限が下がれば、小さい方）
+    TaskDefinition.objects.filter(pk=task.pk).update(run_cost_limit=Decimal(3))
+    run = Run.objects.select_related("budget", "task").get(pk=run.pk)
+    assert budgets.run_cost_limit(run) == Decimal(3)
+    Budget.objects.filter(pk=budget.pk).update(run_cost_limit=Decimal(1))
+    run = Run.objects.select_related("budget", "task").get(pk=run.pk)
+    assert budgets.run_cost_limit(run) == Decimal(1)
+    # 動いているRunの計上先・タスクは古いままでも、次の判定では今の値を読む
+    TaskDefinition.objects.filter(pk=task.pk).update(run_cost_limit=Decimal("0.5"))
+    assert budgets.run_cost_limit(run) == Decimal("0.5")
+    assert budgets.run_cost_limit(run, cached=True) == Decimal(1)
+    TaskDefinition.objects.filter(pk=task.pk).update(run_cost_limit=Decimal(3))
+    # 予算の上限が無制限なら、タスクの値
+    run_limit(None)
+    Budget.objects.filter(pk=budget.pk).update(run_cost_limit=None)
+    run = Run.objects.select_related("budget", "task").get(pk=run.pk)
+    assert budgets.run_cost_limit(run) == Decimal(3)
+    assert budgets.run_remaining(run) == Decimal(3)
 
 
 @pytest.mark.django_db

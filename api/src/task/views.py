@@ -535,6 +535,7 @@ class AppTaskRunViewSet(TaskMixin, mixins.DestroyModelMixin, ReadOnlyModelViewSe
     lookup_field = "uid"
     queryset = Run.objects.select_related(
         "task",
+        "budget",
         "conversation",
         "model_version__profile",
         "task_revision__destination",

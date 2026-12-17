@@ -1,4 +1,6 @@
+import copy
 import json
+from decimal import Decimal
 from typing import Any
 
 import jsonschema
@@ -26,6 +28,7 @@ from run.models import Run, RunEndReason, RunKind, RunLaunch, RunStatus
 from run.serializers import RunSerializer
 from skill.models import Skill
 from usage import budget as budgets
+from usage.models import BudgetSettings
 from user.models import Department
 from user.serializers import MinimumDepartmentSerializer, MinimumUserSerializer
 from utils.exceptions import Conflict
@@ -135,7 +138,7 @@ class TaskTriggerSerializer(ReadOnlyModelSerializer):
 TRIGGER_EXTENSION_CHOICES = [(builtin.WEBHOOK_TRIGGER, "Webhook"), (SCHEDULE_TRIGGER, _("スケジュール"))]
 
 # タスク単位の上限（版の外。design.md §9.3）
-RUN_LIMIT_FIELDS = ("hourly_runs_limit", "concurrent_runs_limit")
+RUN_LIMIT_FIELDS = ("hourly_runs_limit", "concurrent_runs_limit", "run_cost_limit")
 MAX_RUNS_LIMIT = 100_000
 
 
@@ -275,21 +278,35 @@ class TaskDefinitionSerializer(serializers.ModelSerializer):
     )
     budget_department_info = MinimumDepartmentSerializer(source="budget_department", read_only=True, allow_null=True)
     hourly_runs_limit = serializers.IntegerField(
-        min_value=1,
+        min_value=0,
         max_value=MAX_RUNS_LIMIT,
         required=False,
         allow_null=True,
         help_text=_(
-            "1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら無制限。版の外。"
-            "design.md §9.3"
+            "1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら基盤の既定に従い、"
+            "0なら本番の実行を受け付けない。版の外。design.md §9.3"
         ),
     )
     concurrent_runs_limit = serializers.IntegerField(
-        min_value=1,
+        min_value=0,
         max_value=MAX_RUNS_LIMIT,
         required=False,
         allow_null=True,
-        help_text=_("同時実行数の上限（本番の実行）。空なら無制限。版の外。design.md §9.3"),
+        help_text=_(
+            "同時実行数の上限（本番の実行）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。"
+            "design.md §9.3"
+        ),
+    )
+    run_cost_limit = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=2,
+        min_value=Decimal("0.01"),
+        required=False,
+        allow_null=True,
+        help_text=_(
+            "1回の実行の利用額の上限（米ドル。修正チャットの実行にも効く）。計上先の予算の上限より下げるだけ。"
+            "空なら計上先の予算の上限に従う。版の外。design.md §9.4"
+        ),
     )
     change_reason = serializers.CharField(max_length=500, required=False, allow_blank=True, write_only=True)
     can_run = serializers.SerializerMethodField(help_text=_("今、手動で実行できるか（停止中でなく、版がある）"))
@@ -312,6 +329,7 @@ class TaskDefinitionSerializer(serializers.ModelSerializer):
             "budget_department_info",
             "hourly_runs_limit",
             "concurrent_runs_limit",
+            "run_cost_limit",
             "version",
             *REVISION_FIELDS,
             "model_profile_info",
@@ -403,6 +421,7 @@ class TaskDefinitionSerializer(serializers.ModelSerializer):
             attrs["name"] = attrs["name"].strip()
             self._check_unique_name(task, attrs["name"])
         self._validate_budget_department(task, attrs, user)
+        self._validate_run_cost_limit(task, attrs)
         content = self._content(attrs, task.current_revision if self.instance else None)
         if errors := checks.content_errors(task, content):
             raise serializers.ValidationError(errors)
@@ -425,6 +444,26 @@ class TaskDefinitionSerializer(serializers.ModelSerializer):
         department = attrs["budget_department"]
         if department is not None and not Department.objects.joined_by(task.owner).filter(pk=department.pk).exists():
             raise serializers.ValidationError({"budget_department": _("所属している部門を選んでください")})
+
+    @staticmethod
+    def _validate_run_cost_limit(task: TaskDefinition, attrs) -> None:
+        """タスクの1回の上限は、計上先の予算の上限（部門の上書き、なければ既定）を超えられない"""
+        value = attrs.get("run_cost_limit")
+        if value is None:
+            return
+        target = copy.copy(task)
+        if "budget_department" in attrs:
+            target.budget_department = attrs["budget_department"]
+        try:
+            budget = budgets.for_task(target)
+        except budgets.BudgetUnavailable:
+            # 計上先が決まらない（実行も断られる）。決まった後は、実行のときに小さい方を使う
+            return
+        base = budget.run_cost_limit_value()
+        if base is not None and value > base:
+            raise serializers.ValidationError(
+                {"run_cost_limit": _("計上先の予算の上限（%(limit)s米ドル）以下にしてください") % {"limit": base}}
+            )
 
     def _check_unique_name(self, task: TaskDefinition, name: str) -> None:
         others = TaskDefinition.objects.filter(scope=task.scope, name=name, deleted=False)
@@ -515,6 +554,19 @@ class TaskReferenceSerializer(serializers.Serializer):
     deleted = serializers.BooleanField()
 
 
+class TaskLimitDefaultsSerializer(serializers.Serializer):
+    """タスクの上限を空にしたときに従う値（空なら無制限）"""
+
+    hourly_runs = serializers.IntegerField(allow_null=True, help_text=_("1時間あたりの実行回数の上限の既定"))
+    concurrent_runs = serializers.IntegerField(allow_null=True, help_text=_("同時実行数の上限の既定"))
+    run_cost = serializers.DecimalField(
+        max_digits=14,
+        decimal_places=2,
+        allow_null=True,
+        help_text=_("計上先の予算の1回の実行の利用額の上限（米ドル）。タスクの値はこれ以下。計上先が決まらなければ空"),
+    )
+
+
 class TaskDefinitionDetailSerializer(TaskDefinitionSerializer):
     """タスクの詳細（編集画面）。一覧の項目に加えて、登録したSkill・Connectorの名前と、今の版が保存のときの検査に
     通らない理由（Skillの停止・Connectorの削除・範囲の外等。多くは実行も断られる）を返す"""
@@ -527,9 +579,24 @@ class TaskDefinitionDetailSerializer(TaskDefinitionSerializer):
             "Connectorの削除等）で生じたもので、多くは実行も断られる"
         )
     )
+    limit_defaults = serializers.SerializerMethodField(help_text=_("上限を空にしたときに従う値。design.md §9.3・§9.4"))
 
     class Meta(TaskDefinitionSerializer.Meta):
-        fields = [*TaskDefinitionSerializer.Meta.fields, "skills_info", "connectors_info", "problems"]
+        fields = [*TaskDefinitionSerializer.Meta.fields, "skills_info", "connectors_info", "problems", "limit_defaults"]
+
+    @extend_schema_field(TaskLimitDefaultsSerializer)
+    def get_limit_defaults(self, obj: TaskDefinition) -> dict[str, Any]:
+        defaults = BudgetSettings.load()
+        try:
+            run_cost = budgets.for_task(obj).run_cost_limit_value(defaults)
+        except budgets.BudgetUnavailable:
+            run_cost = None
+        data = {
+            "hourly_runs": defaults.task_hourly_runs,
+            "concurrent_runs": defaults.task_concurrent_runs,
+            "run_cost": run_cost,
+        }
+        return dict(TaskLimitDefaultsSerializer(data).data)
 
     @extend_schema_field(TaskReferenceSerializer(many=True))
     def get_skills_info(self, obj: TaskDefinition) -> list[dict[str, Any]]:

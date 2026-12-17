@@ -226,7 +226,7 @@ def budget_end_reason(exc: budgets.BudgetExhausted) -> RunEndReason:
 
 def budget_error(run: Run, end_reason: RunEndReason = RunEndReason.BUDGET) -> str:
     if end_reason == RunEndReason.COST_LIMIT:
-        return budgets.run_cost_error()
+        return budgets.run_cost_error(run)
     return _("「%(name)s」の今月の予算を使い切ったので、作業を止めました。") % {"name": run.budget}
 
 

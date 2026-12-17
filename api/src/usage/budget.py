@@ -137,10 +137,34 @@ def check(budget: Budget, *, runs: int = 1, lock: bool = True) -> Budget:
     return budget
 
 
+def run_cost_limit(run, defaults: BudgetSettings | None = None, *, cached: bool = False) -> Decimal | None:
+    """Runごとの金額の上限（design.md §9.4）。計上先の上限（部門の上書き、なければ既定）に、タスクのRunならタスクの
+    上書きを重ねる。タスクの上書きは計上先の上限より大きくできない（小さい方を使う）。無制限ならNone。
+
+    呼出しのたびに今の設定を読む（動いているRunの `run.budget`・`run.task` は古いままなので、DBから読み直す）。
+    `cached` なら、読み込み済みの計上先とタスクを使う（一覧の表示）"""
+    defaults = defaults or BudgetSettings.load()
+    if cached:
+        budget = run.budget
+        task = run.task.run_cost_limit if run.task_id is not None else None
+    else:
+        budget = Budget.objects.get(pk=run.budget_id)
+        task_model = run._meta.get_field("task").related_model
+        task = (
+            task_model.objects.filter(pk=run.task_id).values_list("run_cost_limit", flat=True).first()
+            if run.task_id is not None
+            else None
+        )
+    base = budget.run_cost_limit_value(defaults)
+    if task is None:
+        return base
+    return task if base is None else min(task, base)
+
+
 def run_remaining(run, defaults: BudgetSettings | None = None) -> Decimal | None:
     """そのRunで使える残額（Runごとの上限 −（そのRunの利用額＋そのRunの有効な予約））。無制限ならNone。
     サブエージェント・圧縮・評価の判定の呼出しも、同じRunに記録されている（design.md §9.4）"""
-    limit = (defaults or BudgetSettings.load()).run_cost_limit
+    limit = run_cost_limit(run, defaults)
     if limit is None:
         return None
     spent = UsageLedger.objects.filter(run=run).aggregate(t=Sum("cost"))["t"] or Decimal(0)
@@ -170,7 +194,7 @@ def reserve(run, attempt, amount: Decimal, *, margin: Decimal = Decimal(0)) -> B
     if failure is RunCostExhausted:
         # 利用額はそのRunのもの（月の利用額ではない）
         spent = UsageLedger.objects.filter(run=run).aggregate(t=Sum("cost"))["t"] or Decimal(0)
-        alerts.report(budget.pk, BudgetAlertKind.RUN_COST, amount=spent, limit=defaults.run_cost_limit)
+        alerts.report(budget.pk, BudgetAlertKind.RUN_COST, amount=spent, limit=run_cost_limit(run, defaults))
     else:
         alerts.report(budget.pk, BudgetAlertKind.BUDGET_REACHED, amount=budget.spent(), limit=budget.limit(defaults))
     raise failure()
@@ -195,16 +219,16 @@ def is_low(budget: Budget) -> bool:
 def run_is_low(run) -> bool:
     """Runごとの上限の残りが2割を切った"""
     defaults = BudgetSettings.load()
-    limit = defaults.run_cost_limit
+    limit = run_cost_limit(run, defaults)
     if not limit:
         return False
     remaining = run_remaining(run, defaults)
     return remaining is not None and remaining < limit * LOW_RATIO
 
 
-def run_cost_error() -> str:
+def run_cost_error(run) -> str:
     """Runごとの金額の上限で止めたときに、利用者に見せる理由"""
-    limit = BudgetSettings.load().run_cost_limit
+    limit = run_cost_limit(run)
     if limit is None:
         return _("1回の実行で使える金額の上限に達したので、作業を止めました。")
     return _("1回の実行で使える金額の上限（%(limit)s米ドル）に達したので、作業を止めました。") % {"limit": limit}

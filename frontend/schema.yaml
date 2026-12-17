@@ -9225,7 +9225,19 @@ components:
           format: decimal
           pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
           nullable: true
-          description: 1回の実行（会話の発言1回、タスクの実行1回等）のLLMの利用額の上限（米ドル）。空なら無制限
+          description: 1回の実行（会話の発言1回、タスクの実行1回等）のLLMの利用額の上限（米ドル）。部門・タスクごとに上書きできる。空なら無制限
+        task_hourly_runs:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+          nullable: true
+          description: タスクの1時間あたりの実行回数の上限の既定。タスクで値を決めていなければこれに従う。空なら無制限
+        task_concurrent_runs:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+          nullable: true
+          description: タスクの同時実行数の上限の既定。タスクで値を決めていなければこれに従う。空なら無制限
         system:
           allOf:
           - $ref: '#/components/schemas/BudgetStatus'
@@ -9244,6 +9256,8 @@ components:
       - system_concurrent_runs
       - system_monthly_limit
       - system_monthly_runs
+      - task_concurrent_runs
+      - task_hourly_runs
       - updated
     BudgetStatus:
       type: object
@@ -11051,6 +11065,12 @@ components:
           minimum: 0
           nullable: true
           description: 同時実行数の上限の上書き。空なら既定に従い、0ならこの部門では使わせない
+        run_cost_limit:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          nullable: true
+          description: 1回の実行の利用額の上限の上書き（米ドル）。空なら既定に従う。既定より大きくもできる
         status:
           allOf:
           - $ref: '#/components/schemas/BudgetStatus'
@@ -11062,6 +11082,7 @@ components:
       - monthly_limit
       - monthly_runs
       - name
+      - run_cost_limit
       - status
     DepartmentMembership:
       type: object
@@ -13448,6 +13469,7 @@ components:
       - run.failed
       - run.cancelled
       - schedule.failed
+      - task.limit
       - budget.alert
       type: string
       description: |-
@@ -13455,6 +13477,7 @@ components:
         * `run.failed` - 失敗
         * `run.cancelled` - 停止
         * `schedule.failed` - スケジュールで始められなかった
+        * `task.limit` - タスクの上限
         * `budget.alert` - 予算
     NotifyContentEnum:
       enum:
@@ -14602,7 +14625,19 @@ components:
           format: decimal
           pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
           nullable: true
-          description: 1回の実行（会話の発言1回、タスクの実行1回等）のLLMの利用額の上限（米ドル）。空なら無制限
+          description: 1回の実行（会話の発言1回、タスクの実行1回等）のLLMの利用額の上限（米ドル）。部門・タスクごとに上書きできる。空なら無制限
+        task_hourly_runs:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+          nullable: true
+          description: タスクの1時間あたりの実行回数の上限の既定。タスクで値を決めていなければこれに従う。空なら無制限
+        task_concurrent_runs:
+          type: integer
+          maximum: 2147483647
+          minimum: 1
+          nullable: true
+          description: タスクの同時実行数の上限の既定。タスクで値を決めていなければこれに従う。空なら無制限
     PatchedChannelConnectionUpdateRequest:
       type: object
       description: 連携の接続の変更。種類は変えられない。資格情報は送ったものだけを変える
@@ -14778,6 +14813,12 @@ components:
           minimum: 0
           nullable: true
           description: 同時実行数の上限の上書き。空なら既定に従い、0ならこの部門では使わせない
+        run_cost_limit:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          nullable: true
+          description: 1回の実行の利用額の上限の上書き（米ドル）。空なら既定に従う。既定より大きくもできる
     PatchedDepartmentRequest:
       type: object
       properties:
@@ -15273,15 +15314,23 @@ components:
         hourly_runs_limit:
           type: integer
           maximum: 100000
-          minimum: 1
+          minimum: 0
           nullable: true
-          description: 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら無制限。版の外。design.md §9.3
+          description: 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md
+            §9.3
         concurrent_runs_limit:
           type: integer
           maximum: 100000
-          minimum: 1
+          minimum: 0
           nullable: true
-          description: 同時実行数の上限（本番の実行）。空なら無制限。版の外。design.md §9.3
+          description: 同時実行数の上限（本番の実行）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md §9.3
+        run_cost_limit:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          nullable: true
+          description: 1回の実行の利用額の上限（米ドル。修正チャットの実行にも効く）。計上先の予算の上限より下げるだけ。空なら計上先の予算の上限に従う。版の外。design.md
+            §9.4
         version:
           type: integer
           minimum: 0
@@ -18291,15 +18340,23 @@ components:
         hourly_runs_limit:
           type: integer
           maximum: 100000
-          minimum: 1
+          minimum: 0
           nullable: true
-          description: 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら無制限。版の外。design.md §9.3
+          description: 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md
+            §9.3
         concurrent_runs_limit:
           type: integer
           maximum: 100000
-          minimum: 1
+          minimum: 0
           nullable: true
-          description: 同時実行数の上限（本番の実行）。空なら無制限。版の外。design.md §9.3
+          description: 同時実行数の上限（本番の実行）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md §9.3
+        run_cost_limit:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          nullable: true
+          description: 1回の実行の利用額の上限（米ドル。修正チャットの実行にも効く）。計上先の予算の上限より下げるだけ。空なら計上先の予算の上限に従う。版の外。design.md
+            §9.4
         version:
           type: integer
           minimum: 0
@@ -18487,15 +18544,23 @@ components:
         hourly_runs_limit:
           type: integer
           maximum: 100000
-          minimum: 1
+          minimum: 0
           nullable: true
-          description: 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら無制限。版の外。design.md §9.3
+          description: 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md
+            §9.3
         concurrent_runs_limit:
           type: integer
           maximum: 100000
-          minimum: 1
+          minimum: 0
           nullable: true
-          description: 同時実行数の上限（本番の実行）。空なら無制限。版の外。design.md §9.3
+          description: 同時実行数の上限（本番の実行）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md §9.3
+        run_cost_limit:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          nullable: true
+          description: 1回の実行の利用額の上限（米ドル。修正チャットの実行にも効く）。計上先の予算の上限より下げるだけ。空なら計上先の予算の上限に従う。版の外。design.md
+            §9.4
         version:
           type: integer
           minimum: 0
@@ -18621,6 +18686,11 @@ components:
             type: string
           readOnly: true
           description: 今の版が、保存のときの検査に通らない理由（なければ空）。版を作ったときより後の変更（Skillの停止・Connectorの削除等）で生じたもので、多くは実行も断られる
+        limit_defaults:
+          allOf:
+          - $ref: '#/components/schemas/TaskLimitDefaults'
+          readOnly: true
+          description: 上限を空にしたときに従う値。design.md §9.3・§9.4
       required:
       - budget_department_info
       - can_run
@@ -18632,6 +18702,7 @@ components:
       - destination_info
       - id
       - interaction_destination_info
+      - limit_defaults
       - model_profile
       - model_profile_info
       - name
@@ -18680,15 +18751,23 @@ components:
         hourly_runs_limit:
           type: integer
           maximum: 100000
-          minimum: 1
+          minimum: 0
           nullable: true
-          description: 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら無制限。版の外。design.md §9.3
+          description: 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md
+            §9.3
         concurrent_runs_limit:
           type: integer
           maximum: 100000
-          minimum: 1
+          minimum: 0
           nullable: true
-          description: 同時実行数の上限（本番の実行）。空なら無制限。版の外。design.md §9.3
+          description: 同時実行数の上限（本番の実行）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md §9.3
+        run_cost_limit:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          nullable: true
+          description: 1回の実行の利用額の上限（米ドル。修正チャットの実行にも効く）。計上先の予算の上限より下げるだけ。空なら計上先の予算の上限に従う。版の外。design.md
+            §9.4
         version:
           type: integer
           minimum: 0
@@ -18901,15 +18980,23 @@ components:
         hourly_runs_limit:
           type: integer
           maximum: 100000
-          minimum: 1
+          minimum: 0
           nullable: true
-          description: 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら無制限。版の外。design.md §9.3
+          description: 1時間あたりの実行回数の上限（本番の実行。修正チャットの実行は数えない）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md
+            §9.3
         concurrent_runs_limit:
           type: integer
           maximum: 100000
-          minimum: 1
+          minimum: 0
           nullable: true
-          description: 同時実行数の上限（本番の実行）。空なら無制限。版の外。design.md §9.3
+          description: 同時実行数の上限（本番の実行）。空なら基盤の既定に従い、0なら本番の実行を受け付けない。版の外。design.md §9.3
+        run_cost_limit:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          nullable: true
+          description: 1回の実行の利用額の上限（米ドル。修正チャットの実行にも効く）。計上先の予算の上限より下げるだけ。空なら計上先の予算の上限に従う。版の外。design.md
+            §9.4
         version:
           type: integer
           minimum: 0
@@ -19079,6 +19166,28 @@ components:
         * `date` - 日付
         * `choice` - 選択肢
         * `file` - ファイル
+    TaskLimitDefaults:
+      type: object
+      description: タスクの上限を空にしたときに従う値（空なら無制限）
+      properties:
+        hourly_runs:
+          type: integer
+          nullable: true
+          description: 1時間あたりの実行回数の上限の既定
+        concurrent_runs:
+          type: integer
+          nullable: true
+          description: 同時実行数の上限の既定
+        run_cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          nullable: true
+          description: 計上先の予算の1回の実行の利用額の上限（米ドル）。タスクの値はこれ以下。計上先が決まらなければ空
+      required:
+      - concurrent_runs
+      - hourly_runs
+      - run_cost
     TaskReference:
       type: object
       description: 版に登録したSkill・Connectorの名前（削除されたものも、登録した名前のまま出す）

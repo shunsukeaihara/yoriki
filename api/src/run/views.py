@@ -60,6 +60,8 @@ class AppRunViewSet(ReadOnlyModelViewSet):
     lookup_field = "uid"
     queryset = Run.objects.select_related(
         "conversation",
+        "budget",
+        "task",
         "model_version__profile",
         "task_revision__destination",
         "interaction_revision__destination",

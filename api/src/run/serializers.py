@@ -11,6 +11,7 @@ from rest_framework import serializers
 from connector.models import Operation
 from delivery.models import ThreadStatus
 from skill.serializers import AssetDiffCountSerializer, asset_diff_items
+from usage import budget as budgets
 from usage.models import BudgetSettings
 from utils.exceptions import Conflict
 
@@ -339,11 +340,11 @@ class RunSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(serializers.DecimalField(max_digits=14, decimal_places=2, allow_null=True))
     def get_cost_limit(self, obj: Run) -> str | None:
-        # 一覧ではRunごとに設定を読み直さないよう、いちばん外側のserializerに持たせる
+        # 計上先・タスクの上書きを重ねた今の上限。一覧では既定を読み直さないよう、いちばん外側のserializerに持たせる
         root = self.root
-        if not hasattr(root, "_run_cost_limit"):
-            root._run_cost_limit = BudgetSettings.load().run_cost_limit  # type: ignore[attr-defined]
-        limit = root._run_cost_limit  # type: ignore[attr-defined]
+        if not hasattr(root, "_budget_defaults"):
+            root._budget_defaults = BudgetSettings.load()  # type: ignore[attr-defined]
+        limit = budgets.run_cost_limit(obj, root._budget_defaults, cached=True)  # type: ignore[attr-defined]
         return f"{limit:.2f}" if limit is not None else None
 
     @extend_schema_field(TodoSerializer(many=True))

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 予算の既定の上限（金額は design.md §9.1、実行回数・同時実行数は §9.2、1回の実行の金額は §9.4）。空なら無制限。部門の上限は部門ごとに上書きできる */
+/** 予算の既定の上限（金額は design.md §9.1、実行回数・同時実行数は §9.2、タスク単位の上限は §9.3、1回の実行の金額は §9.4）。空なら無制限。部門の上限は部門ごとに、タスクの上限はタスクごとに上書きできる */
 const props = defineProps<{ settings: BudgetSettings; readonly?: boolean }>()
 const emit = defineEmits<{ updated: [value: BudgetSettings] }>()
 const api = useAPI()
@@ -14,6 +14,8 @@ const toForm = (value: BudgetSettings) => ({
   systemMonthlyRuns: value.systemMonthlyRuns,
   systemConcurrentRuns: value.systemConcurrentRuns,
   runCostLimit: value.runCostLimit,
+  taskHourlyRuns: value.taskHourlyRuns,
+  taskConcurrentRuns: value.taskConcurrentRuns,
 })
 const form = ref(toForm(props.settings))
 const saved = ref(JSON.stringify(form.value))
@@ -93,11 +95,31 @@ const { onSubmit, loading, errors } = createSubmit({
     <DDecimalField
       v-model="form.runCostLimit"
       :label="$t('1回の実行の金額の上限（米ドル）')"
-      :hint="$t('会話の発言1回・タスクの実行1回ごとの、LLMの利用額の上限です。空なら無制限です')"
+      :hint="
+        $t(
+          '会話の発言1回・タスクの実行1回ごとの、LLMの利用額の上限です。部門ごとに上書きでき、タスクではさらに下げられます。空なら無制限です',
+        )
+      "
       :decimal-places="2"
       :min="0.01"
       :disabled="readonly"
       :error-messages="errors.runCostLimit"
+    />
+    <DNumberField
+      v-model="form.taskHourlyRuns"
+      :label="$t('タスクの1時間あたりの実行回数の上限')"
+      :hint="$t('タスクの本番の実行の既定です。タスクで値を決めていなければこれに従います。空なら無制限です')"
+      :min="1"
+      :disabled="readonly"
+      :error-messages="errors.taskHourlyRuns"
+    />
+    <DNumberField
+      v-model="form.taskConcurrentRuns"
+      :label="$t('タスクの同時実行数の上限')"
+      :hint="$t('タスクの本番の実行の既定です。タスクで値を決めていなければこれに従います。空なら無制限です')"
+      :min="1"
+      :disabled="readonly"
+      :error-messages="errors.taskConcurrentRuns"
     />
     <div v-if="!readonly">
       <DBtn :disabled="!dirty" :loading="loading" @click="onSubmit">{{ $t('保存') }}</DBtn>

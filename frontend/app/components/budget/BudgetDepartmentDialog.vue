@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 部門の上限（金額・月の実行回数・同時実行数）の上書き。空なら既定に従い、0ならこの部門では使わせない（design.md §9.1・§9.2） */
+/** 部門の上限（金額・月の実行回数・同時実行数・1回の実行の金額）の上書き。空なら既定に従い、0ならこの部門では使わせない（design.md §9.1・§9.2・§9.4） */
 import DDialog from '../common/DDialog.vue'
 
 const props = defineProps<{ budget: DepartmentBudget }>()
@@ -13,6 +13,7 @@ const form = ref({
   monthlyLimit: null as string | null,
   monthlyRuns: null as number | null,
   concurrentRuns: null as number | null,
+  runCostLimit: null as string | null,
 })
 const onOpen = (open: boolean) => {
   if (!open) return
@@ -21,6 +22,7 @@ const onOpen = (open: boolean) => {
     monthlyLimit: props.budget.monthlyLimit,
     monthlyRuns: props.budget.monthlyRuns,
     concurrentRuns: props.budget.concurrentRuns,
+    runCostLimit: props.budget.runCostLimit,
   }
 }
 
@@ -66,6 +68,14 @@ const { onSubmit, loading, errors } = createSubmit({
           :hint="$t('空なら既定に従います。0ならこの部門では使わせません')"
           :min="0"
           :error-messages="errors.concurrentRuns"
+        />
+        <DDecimalField
+          v-model="form.runCostLimit"
+          :label="$t('1回の実行の金額の上限（米ドル）')"
+          :hint="$t('空なら既定に従います。既定より大きくもできます')"
+          :decimal-places="2"
+          :min="0.01"
+          :error-messages="errors.runCostLimit"
         />
       </DFormStack>
     </template>

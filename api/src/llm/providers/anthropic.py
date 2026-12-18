@@ -256,12 +256,12 @@ def _errors() -> Iterator[None]:
     try:
         yield
     except anthropic.APITimeoutError as exc:
-        raise timeout_error() from exc
+        raise timeout_error(exc) from exc
     except anthropic.APIConnectionError as exc:
         raise connection_error() from exc
     # 応答の途中で切れたとき、SDKはHTTPクライアントの例外をそのまま出す
     except httpx2.TimeoutException as exc:
-        raise timeout_error() from exc
+        raise timeout_error(exc) from exc
     except httpx2.TransportError as exc:
         raise connection_error() from exc
     except anthropic.APIStatusError as exc:

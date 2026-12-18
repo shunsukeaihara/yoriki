@@ -11,6 +11,7 @@ import json
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import timedelta
 from functools import partial
 from typing import Any
@@ -28,7 +29,17 @@ from harness.untrusted import untrusted
 from llm import limits
 from llm.models import ModelProfileVersion
 from llm.providers import get_adapter
-from llm.providers.base import ChatRequest, Completed, Message, ProviderError, ToolCallRequested, ToolDefinition, Usage
+from llm.providers.base import (
+    ChatRequest,
+    Completed,
+    Message,
+    ProviderError,
+    ToolCall,
+    ToolCallRequested,
+    ToolDefinition,
+    Usage,
+    UsageProgress,
+)
 from run.dispatch import enqueue_run
 from run.errors import AlreadyAnswered, InvalidTransition
 from run.models import (
@@ -457,6 +468,34 @@ def _judge_slot(
             yield
 
 
+@dataclass
+class _JudgeResponse:
+    """判定の応答。送った後に失敗した呼出しも課金されうるので、利用量を見積もりで残す（design.md §9.5）"""
+
+    call: ToolCall | None = None
+    usage: Usage | None = None
+    estimated: bool = False
+    request_id: str = ""
+    received: bool = False
+
+    def add(self, event) -> None:
+        self.received = True
+        match event:
+            case UsageProgress(usage=progress):
+                self.usage, self.estimated = progress, True
+            case ToolCallRequested(call=requested) if requested.name == JUDGE_TOOL and self.call is None:
+                self.call = requested
+            case Usage():
+                self.usage, self.estimated = event, False
+            case Completed(request_id=rid):
+                self.request_id = rid
+
+    def failed(self, exc: ProviderError, input_tokens: int) -> None:
+        if self.usage is None and (self.received or exc.maybe_processed):
+            self.usage, self.estimated = Usage(input_tokens, 0), True
+        self.request_id = self.request_id or exc.request_id
+
+
 def _judge(evaluation: SkillEvaluation, result: SkillEvaluationResult) -> tuple[int | None, str, str]:
     """LLMの判定（参考。公開の条件には使わない）。判定しなければ (None, "", 理由)"""
     version = evaluation.model_version
@@ -464,11 +503,10 @@ def _judge(evaluation: SkillEvaluation, result: SkillEvaluationResult) -> tuple[
         return None, "", skipped
     assert result.draft_run is not None  # 完了を確かめた
     judge_input = _judge_input(result)
+    input_tokens = len(JUDGE_SYSTEM) + len(judge_input)
     # 評価のRunの計上先に予約する（Runが終わった後なのでAttemptを持たない予約。design.md §9.1）
     try:
-        reservation = budgets.reserve(
-            result.draft_run, None, estimate_cost(version, len(JUDGE_SYSTEM) + len(judge_input))
-        )
+        reservation = budgets.reserve(result.draft_run, None, estimate_cost(version, input_tokens))
     except budgets.RunCostExhausted:
         return None, "", _("1回の実行で使える金額の上限に達したので、判定していません。")
     except budgets.BudgetExhausted:
@@ -482,30 +520,27 @@ def _judge(evaluation: SkillEvaluation, result: SkillEvaluationResult) -> tuple[
         forced_tool=JUDGE_TOOL,
         reasoning=version.supports_reasoning,
     )
-    call, usage, request_id = None, None, ""
+    judged = _JudgeResponse()
     try:
         with _judge_slot(evaluation, result, version):
             for event in get_adapter(version.connection).stream(request):
-                match event:
-                    case ToolCallRequested(call=requested) if requested.name == JUDGE_TOOL and call is None:
-                        call = requested
-                    case Usage():
-                        usage = event
-                    case Completed(request_id=rid):
-                        request_id = rid
+                judged.add(event)
     except ProviderError as exc:
         logger.warning("evaluation %s: judge failed: %s", evaluation.uid, exc.message)
+        judged.failed(exc, input_tokens)
         return None, "", _("判定に失敗しました：%(error)s") % {"error": exc.message}
     finally:
-        if usage is not None:
+        if judged.usage is not None:
             UsageLedger.record(
                 run=result.draft_run,
                 model_version=version,
                 purpose=UsagePurpose.EVALUATION_JUDGE,
-                usage=usage,
-                request_id=request_id,
+                usage=judged.usage,
+                request_id=judged.request_id,
+                is_estimated=judged.estimated,
             )
         budgets.settle(reservation)
+    call = judged.call
     verdict = VERDICTS.get(str((call.arguments if call else {}).get("verdict", "")))
     reason = str((call.arguments if call else {}).get("reason", "")).strip()
     if verdict is None:

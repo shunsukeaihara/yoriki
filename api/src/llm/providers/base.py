@@ -206,6 +206,9 @@ class ProviderError(Exception):
     retryable: bool = False
     # 入力が文脈の上限を超えた。Runnerは圧縮してからやり直す（harness.md §9.2）
     context_overflow: bool = False
+    # 送った要求をプロバイダが処理したかもしれない（応答の待ちのタイムアウト・途切れ）。課金されうるので、呼び出し側は
+    # 利用量を見積もりで記録する（design.md §9.5）
+    maybe_processed: bool = False
     status_code: int | None = None
     request_id: str = ""
     details: dict[str, Any] = field(default_factory=dict)
@@ -307,13 +310,29 @@ def unsupported_budget_error(provider: str) -> ProviderError:
     )
 
 
-def timeout_error() -> ProviderError:
-    return ProviderError(_("プロバイダの応答がタイムアウトしました。"), retryable=True)
+# 要求を送る前のタイムアウト（接続・接続の空きの待ち）。httpx と、それを写した httpx2 で同じ名前
+UNSENT_TIMEOUTS = frozenset({"ConnectTimeout", "PoolTimeout"})
+
+
+def timeout_error(exc: BaseException | None = None) -> ProviderError:
+    """タイムアウト。`exc` はSDKの例外で、元をたどって送る前のタイムアウトなら、処理されていないとみなす"""
+    return ProviderError(
+        _("プロバイダの応答がタイムアウトしました。"), retryable=True, maybe_processed=not _unsent_timeout(exc)
+    )
+
+
+def _unsent_timeout(exc: BaseException | None) -> bool:
+    seen = 0
+    while exc is not None and seen < 10:
+        if type(exc).__name__ in UNSENT_TIMEOUTS:
+            return True
+        exc, seen = exc.__cause__ or exc.__context__, seen + 1
+    return False
 
 
 def incomplete_stream_error() -> ProviderError:
     """応答が終わりの合図（停止の理由と利用量）なしに途切れた。途中までの文を完了として扱わない"""
-    return ProviderError(_("プロバイダの応答が途中で切れました。"), retryable=True)
+    return ProviderError(_("プロバイダの応答が途中で切れました。"), retryable=True, maybe_processed=True)
 
 
 def connection_error() -> ProviderError:

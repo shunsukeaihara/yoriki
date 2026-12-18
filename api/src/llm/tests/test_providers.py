@@ -942,3 +942,26 @@ def test_anthropic_disconnection_in_the_middle_is_retryable():
     with pytest.raises(ProviderError) as info:
         list(get_adapter(connection, http_client=client).stream(REQUEST))
     assert info.value.retryable
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("kind", [ProviderKind.OPENAI, ProviderKind.LOCAL, ProviderKind.ANTHROPIC, ProviderKind.GEMINI])
+@pytest.mark.parametrize(
+    ("timeout", "processed"), [("ConnectTimeout", False), ("PoolTimeout", False), ("ReadTimeout", True)]
+)
+def test_only_timeouts_after_sending_may_be_billed(kind, timeout, processed):
+    """送る前のタイムアウト（接続・接続の空きの待ち）は処理されていない。応答を待つ間のタイムアウトは課金されうる
+    （design.md §9.5）"""
+    module = httpx if kind == ProviderKind.GEMINI else httpx2
+
+    def handle(request):
+        raise getattr(module, timeout)("timed out", request=request)
+
+    client = module.Client(transport=module.MockTransport(handle))
+    connection = LLMConnectionFactory.create(
+        kind=kind, base_url="http://llm.internal/v1" if kind == ProviderKind.LOCAL else ""
+    )
+    with pytest.raises(ProviderError) as info:
+        list(get_adapter(connection, http_client=client).stream(REQUEST))
+    assert info.value.retryable
+    assert info.value.maybe_processed is processed

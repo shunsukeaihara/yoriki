@@ -247,9 +247,12 @@ class ModelResponse:
     completed: Completed | None = None
     # 途中で分かった利用量。打ち切ったときだけ使う
     progress: Usage | None = None
+    # 何か届いた（プロバイダが要求を処理し始めた）
+    received: bool = False
 
     def add(self, event: ChatEvent) -> str:
         """届いたものを足す。文の差分なら、その文を返す"""
+        self.received = True
         match event:
             case TextDelta(text=text):
                 self.text += text
@@ -1091,6 +1094,9 @@ class Runner:
             if sent and canceller.cancelled:
                 self._record_stopped(response, step, input_tokens, purpose)
                 raise WaitInterrupted() from exc
+            if sent and (response.received or exc.maybe_processed):
+                # 送った後に失敗した呼出しも課金されうるので、見積もりで記録する（design.md §9.5）
+                self._record_usage(response, input_tokens, purpose, request_id=exc.request_id)
             if response.text or response.calls:
                 # 途中まで届いた応答は、モデルに見せる履歴には入れない（harness.md §11.2）
                 self._record(RunEventKind.ASSISTANT_ATTEMPT, {"step": step, "text": response.text})
@@ -1107,17 +1113,24 @@ class Runner:
             self._notify_delta(step, pending)
         return response
 
-    def _record_stopped(self, response: ModelResponse, step: int, input_tokens: int, purpose: UsagePurpose) -> None:
-        """応答を途中で打ち切った。利用量は、書く権利を失っていても（止められたサブエージェント等）記録する。
-        途中までの文は、会話に残して次のRunの文脈にも入れる（Tool呼出しと推論の途中経過は捨てる。harness.md §11.2）"""
+    def _record_usage(
+        self, response: ModelResponse, input_tokens: int, purpose: UsagePurpose, *, request_id: str = ""
+    ) -> None:
+        """確定しなかった応答（打ち切った・失敗した）の利用量。届いた利用量がなければ見積もりで記録する"""
         UsageLedger.record(
             run=self.run_obj,
             model_version=self.run_obj.model_version,
             purpose=purpose,
             usage=response.stopped_usage(input_tokens),
+            request_id=request_id,
             subagent=self.subagent,
             is_estimated=response.usage is None,
         )
+
+    def _record_stopped(self, response: ModelResponse, step: int, input_tokens: int, purpose: UsagePurpose) -> None:
+        """応答を途中で打ち切った。利用量は、書く権利を失っていても（止められたサブエージェント等）記録する。
+        途中までの文は、会話に残して次のRunの文脈にも入れる（Tool呼出しと推論の途中経過は捨てる。harness.md §11.2）"""
+        self._record_usage(response, input_tokens, purpose)
         if purpose != UsagePurpose.STEP or not response.text.strip():
             return
         with self.run_obj.fenced(self.attempt) as run:

@@ -11,7 +11,15 @@ from conversation.models import ConversationMessage, InstructionState, MessageRo
 from harness import runner as runner_module
 from harness.context import build_items, provider_key
 from harness.runner import Runner
-from llm.providers.base import ProviderError, StopReason, ToolChoice
+from llm.providers.base import (
+    ProviderError,
+    StopReason,
+    TextDelta,
+    ToolChoice,
+    connection_error,
+    incomplete_stream_error,
+    timeout_error,
+)
 from run.models import (
     ClarificationKind,
     ClarificationRequest,
@@ -289,6 +297,26 @@ def test_provider_failure_asks_to_switch_models(conversation):
     question = clarification.questions[0]
     assert [o["label"] for o in question["options"]] == ["同じモデルでもう一度試す"]
     assert question["question"].endswith("もう一度試しますか。")
+
+
+@pytest.mark.django_db
+def test_failed_calls_after_sending_are_recorded_as_estimates(conversation):
+    run = start(conversation)
+    script: list = [
+        [TextDelta("途中まで"), incomplete_stream_error()],  # 途中まで届いて途切れた
+        timeout_error(),  # 送った後に応答を待つ間のタイムアウト
+        ProviderError("混雑", retryable=True, status_code=529),  # 受け付けられなかった
+        connection_error(),  # つながらなかった
+        reply("完了しました。"),
+    ]
+    run = execute(run, FakeAdapter(script))
+    assert run.status == RunStatus.COMPLETED
+    rows = list(UsageLedger.objects.filter(run=run).order_by("pk"))
+    assert [r.is_estimated for r in rows] == [True, True, False]
+    # 入力は予約のときの見積もり、出力は届いた本文の長さ（1文字を1 token）
+    assert rows[0].input_tokens == rows[1].input_tokens > 0
+    assert (rows[0].output_tokens, rows[1].output_tokens) == (len("途中まで"), 0)
+    assert {r.purpose for r in rows} == {UsagePurpose.STEP}
 
 
 @pytest.mark.django_db

@@ -22,6 +22,7 @@ from harness.tools.test_skill_draft import _case_lines
 from llm import limits
 from llm.factories import LLMConnectionFactory, ModelProfileFactory
 from llm.models import LLMConnection, LLMConnectionLease, ProviderKind
+from llm.providers.base import ProviderError, timeout_error
 from resources.factories import ResourceVersionFactory
 from run.models import (
     ClarificationKind,
@@ -827,3 +828,32 @@ def test_judge_keeps_its_claim_while_waiting_and_stops_with_the_evaluation(app_u
         evaluation_module._judge_slot(evaluation, result, model.current_version),
     ):
         raise AssertionError("not reached")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("error", "recorded"),
+    [
+        (timeout_error(), True),  # 送った後のタイムアウトは課金されうる
+        (ProviderError("overloaded", retryable=True, status_code=529), False),  # 受け付けられなかった
+    ],
+)
+def test_a_failed_judge_call_is_recorded_as_an_estimate_when_it_may_be_billed(
+    app_user, model, monkeypatch, error, recorded
+):
+    skill = skill_with_draft(app_user)
+    evaluation = start_evaluation(skill, cases=[case(skill)], actor=app_user, model_version=model.current_version)
+    result = evaluation.results.get()
+    execute(result.base_run, submit(True))
+    execute(result.draft_run, submit(True))
+    monkeypatch.setattr(evaluation_module, "get_adapter", FakeAdapter([error]))
+
+    progress_evaluation(evaluation.pk)
+
+    result.refresh_from_db()
+    assert result.verdict is None and "判定に失敗しました" in result.judge_note
+    rows = UsageLedger.objects.filter(run=result.draft_run, purpose=UsagePurpose.EVALUATION_JUDGE)
+    assert [(r.is_estimated, r.input_tokens > 0, r.output_tokens) for r in rows] == (
+        [(True, True, 0)] if recorded else []
+    )
+    assert not BudgetReservation.objects.exists()

@@ -1,6 +1,6 @@
 """テスト用のProvider Adapter。決めた応答を順に返し、送られた要求を記録する"""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 from llm.providers.base import (
@@ -32,7 +32,7 @@ def calls(*items: tuple[str, str, dict[str, Any]], text: str = "") -> list[ChatE
 
 
 class FakeAdapter(ProviderAdapter):
-    def __init__(self, script: list[list[ChatEvent] | ProviderError]):
+    def __init__(self, script: Sequence[Sequence[ChatEvent | ProviderError] | ProviderError]):
         self.script = list(script)
         self.requests: list[ChatRequest] = []
 
@@ -47,7 +47,11 @@ class FakeAdapter(ProviderAdapter):
         item = self.script.pop(0)
         if isinstance(item, ProviderError):
             raise item
-        yield from item
+        for event in item:
+            # 途中まで届いてから失敗する応答
+            if isinstance(event, ProviderError):
+                raise event
+            yield event
 
     def list_models(self) -> list[str]:
         return []

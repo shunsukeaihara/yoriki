@@ -212,7 +212,7 @@ def errors() -> Iterator[None]:
     try:
         yield
     except openai.APITimeoutError as exc:
-        raise timeout_error() from exc
+        raise timeout_error(exc) from exc
     except openai.APIConnectionError as exc:
         raise connection_error() from exc
     except openai.APIStatusError as exc:

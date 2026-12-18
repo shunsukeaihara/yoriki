@@ -314,7 +314,7 @@ def _errors() -> Iterator[None]:
     try:
         yield
     except httpx.TimeoutException as exc:
-        raise timeout_error() from exc
+        raise timeout_error(exc) from exc
     except httpx.TransportError as exc:
         raise connection_error() from exc
     except errors.APIError as exc:

@@ -9,6 +9,7 @@ import json
 import logging
 from contextlib import contextmanager
 from datetime import timedelta
+from functools import partial
 from typing import Any
 
 from django.conf import settings
@@ -33,6 +34,8 @@ class RunStatus(models.IntegerChoices):
     RETRY_WAIT = 4, _("再試行待ち")
     CANCELLING = 5, _("停止中")
     WAITING_BACKGROUND = 6, _("裏で作業を待っています")
+    # 同時実行数の上限に達しているタスクの実行。空いたら順番待ちにする（design.md §9.8）
+    WAITING_SLOT = 7, _("空き待ち")
     COMPLETED = 10, _("完了")
     FAILED = 20, _("失敗")
     CANCELLED = 30, _("停止済み")
@@ -69,6 +72,8 @@ ALLOWED_TRANSITIONS: dict[int, set[int]] = {
     },
     RunStatus.RETRY_WAIT: {RunStatus.QUEUED, RunStatus.CANCELLING, RunStatus.CANCELLED, RunStatus.FAILED},
     RunStatus.CANCELLING: {RunStatus.CANCELLED, RunStatus.FAILED},
+    # まだ何も動いていないので、停止はすぐに停止済みにする。期限を過ぎたら失敗（design.md §9.8）
+    RunStatus.WAITING_SLOT: {RunStatus.QUEUED, RunStatus.CANCELLED, RunStatus.FAILED},
 }
 
 CANCELLABLE_STATUSES = (
@@ -77,9 +82,18 @@ CANCELLABLE_STATUSES = (
     RunStatus.WAITING_USER,
     RunStatus.WAITING_BACKGROUND,
     RunStatus.RETRY_WAIT,
+    RunStatus.WAITING_SLOT,
 )
 ACTIVE_STATUSES = (*CANCELLABLE_STATUSES, RunStatus.CANCELLING)
 TERMINAL_STATUSES = (RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED)
+# 同時実行数に数える状態。確認待ちと空き待ちは数えない（design.md §9.2・§9.8）
+CONCURRENT_STATUSES = (
+    RunStatus.QUEUED,
+    RunStatus.RUNNING,
+    RunStatus.RETRY_WAIT,
+    RunStatus.CANCELLING,
+    RunStatus.WAITING_BACKGROUND,
+)
 
 # drainの印を書く側（排他）と、claimで印を確かめる側（shared）のlockの名前
 WORKER_DRAIN_LOCK = "worker-drain"
@@ -135,6 +149,7 @@ class RunEndReason(models.IntegerChoices):
     TASK = 20, _("タスクを続けられない")
     TIME_LIMIT = 21, _("実行時間の上限")
     COST_LIMIT = 22, _("1回の実行の金額の上限")
+    WAIT_EXPIRED = 23, _("空き待ちの期限切れ")
     INTERNAL = 99, _("内部のエラー")
 
 
@@ -423,6 +438,9 @@ class Run(models.Model):
             self.error = error
             fields += ["finished", "end_reason", "error"]
         self.save(update_fields=fields)
+        if current.status in CONCURRENT_STATUSES and status not in CONCURRENT_STATUSES:
+            # 同時実行数の枠が空いた。計上先の空き待ちのタスクの実行を始める（design.md §9.8）
+            self._start_waiting()
         if status in TERMINAL_STATUSES:
             self._close_subagents()
         event = RunEvent.record(
@@ -470,6 +488,16 @@ class Run(models.Model):
                 conversation_id = self.conversation_id
                 transaction.on_commit(lambda: Checkpoint.discard_closed(conversation_id))
         return event
+
+    def _start_waiting(self) -> None:
+        if (
+            self.budget_id is None
+            or not Run.objects.filter(budget_id=self.budget_id, status=RunStatus.WAITING_SLOT).exists()
+        ):
+            return
+        from django_q.tasks import async_task  # noqa: PLC0415
+
+        transaction.on_commit(partial(async_task, "task.waiting.start_waiting_runs", self.budget_id))
 
     def _close_subagents(self) -> None:
         """Runが終わる。親が受け取っていない子の結果と、止めることになる子を記録に書き、次のRunの文脈に入れる

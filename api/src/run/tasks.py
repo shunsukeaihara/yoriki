@@ -149,7 +149,7 @@ def cleanup_evaluation_sessions() -> None:
 
 
 def reconcile_runs() -> None:
-    """leaseの切れたRunを復旧し、送れずに残った通知を送り直す。Q2のScheduleで1分ごとに呼ぶ"""
+    """leaseの切れたRunを復旧し、送れずに残った通知を送り直し、空き待ちのRunを確かめる。Q2のScheduleで1分ごとに呼ぶ"""
     now = timezone.now()
     stale = ExecutionAttempt.objects.filter(ended__isnull=True, lease_expires__lt=now).values_list("pk", flat=True)
     for attempt_id in list(stale[:100]):
@@ -165,6 +165,10 @@ def reconcile_runs() -> None:
     from conversation.evaluation import reconcile_evaluations  # noqa: PLC0415  conversationがrunをimportするため
 
     reconcile_evaluations()
+    # 空き待ちのタスクの実行の期限切れと、取りこぼした開始（design.md §9.8）
+    from task.waiting import reconcile_waiting_runs  # noqa: PLC0415  taskがrunをimportするため
+
+    reconcile_waiting_runs()
 
 
 @transaction.atomic

@@ -38,7 +38,7 @@ from user.models import system_user
 from . import checks
 from .errors import CannotRun, VersionConflict
 from .inputs import InputFile, clean_inputs, render
-from .limits import check_run_limits
+from .limits import WAITING_COMMENT, check_run_limits, check_waiting
 from .models import (
     TaskAction,
     TaskDefinition,
@@ -236,6 +236,7 @@ class RunPlan:
     destination_revision: DestinationRevision | None
     interaction_revision: DestinationRevision | None  # 対話の出口（design.md §4.6）
     budget: Budget  # 予算の計上先（design.md §9.1）
+    waiting: bool = False  # 同時実行数の上限に達しているので空き待ちにする（design.md §9.8）
 
 
 def plan_run(
@@ -265,14 +266,7 @@ def plan_run(
     if sensitive and not version.is_local:
         raise CannotRun(_("個人情報や機密情報を扱うタスクでは、ローカルLLMのモデルを選んでください。"))
     effort = revision.effort if revision.effort in version.effort_values else version.default_effort
-    if deliver:
-        # 試すだけ（lock が偽。入口のプレビュー）では、上限に達した通知を送らない
-        check_run_limits(task, notify=lock)
-    # 予算の計上先はタスクの範囲で決め、起動のしかたによらない（design.md §9.1）
-    try:
-        budget = budgets.check(budgets.for_task(task), lock=lock)
-    except budgets.BudgetUnavailable as exc:
-        raise CannotRun(str(exc)) from exc
+    budget, waiting = _check_limits(task, deliver=deliver, lock=lock)
     runtime_version = RuntimeProfile.default_version()
     if runtime_version is None:
         raise CannotRun(
@@ -335,7 +329,29 @@ def plan_run(
         # 修正チャット（出口へ送らないRun）は、画面で答える人がいるので、対話の出口を使わない
         interaction_revision=_interaction_revision(task, revision, lock=lock) if deliver else None,
         budget=budget,
+        waiting=waiting,
     )
+
+
+def _check_limits(task: TaskDefinition, *, deliver: bool, lock: bool) -> tuple[Budget, bool]:
+    """タスク単位（design.md §9.3）と計上先（§9.1・§9.2）の上限を確かめる。（計上先、空き待ちにするか）。
+
+    本番の実行（`deliver`。出口へ送るRun）は、同時実行数の上限に達していれば断らずに空き待ちにする（§9.8）。修正
+    チャットの実行はタスク単位の上限を確かめず、計上先の上限で断る。試すだけ（`lock` が偽。入口のプレビュー）では、
+    上限に達した通知を送らない"""
+    waiting = check_run_limits(task, notify=lock, wait=True) if deliver else False
+    # 予算の計上先はタスクの範囲で決め、起動のしかたによらない（design.md §9.1）
+    try:
+        budget = budgets.for_task(task)
+        if not deliver:
+            budgets.check(budget, lock=lock)
+        # タスクの上限で空き待ちにするなら、同時実行数に数えないので計上先の同時実行数は確かめない
+        elif budgets.check_waitable(budget, lock=lock, concurrent=not waiting):
+            check_waiting(task)
+            waiting = True
+    except budgets.BudgetUnavailable as exc:
+        raise CannotRun(str(exc)) from exc
+    return budget, waiting
 
 
 def _start(
@@ -444,6 +460,7 @@ def _start(
         task_department=task.department,
         destination_revision=plan.destination_revision,
         interaction_revision=plan.interaction_revision,
+        status=RunStatus.WAITING_SLOT if plan.waiting else RunStatus.QUEUED,
     )
     message.run = run
     message.save(update_fields=["run"])
@@ -451,7 +468,16 @@ def _start(
         # Runの結果とログを見られる人（タスクを管理できる人）が、Runのファイルのapiで取得できるようにする
         Artifact.objects.filter(pk__in=[a.pk for a in attachments]).update(run=run)
         message.attachments.set(attachments)
-    RunEvent.record(run, RunEventKind.STATUS, {"status": RunStatus.QUEUED}, actor=actor)
+    if plan.waiting:
+        RunEvent.record(
+            run,
+            RunEventKind.STATUS,
+            {"status": RunStatus.WAITING_SLOT},
+            comment=str(WAITING_COMMENT),
+            actor=actor,
+        )
+    else:
+        RunEvent.record(run, RunEventKind.STATUS, {"status": RunStatus.QUEUED}, actor=actor)
     RunEvent.record(
         run,
         RunEventKind.USER_MESSAGE,
@@ -472,7 +498,8 @@ def _start(
         ),
         actor=actor,
     )
-    enqueue_run(run)
+    if not plan.waiting:
+        enqueue_run(run)
     return run
 
 

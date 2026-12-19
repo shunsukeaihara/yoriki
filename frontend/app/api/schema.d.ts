@@ -4475,7 +4475,7 @@ export interface components {
         HookReceived: {
             /** @description 前に受け付けた要求の実行を削除していれば空（状態は deleted） */
             run_id: string | null;
-            /** @description queued・running・waiting_user・retry_wait・cancelling・completed・failed・cancelled・deleted（deleted は前に受け付けた要求の実行を削除した） */
+            /** @description waiting_slot・queued・running・waiting_user・waiting_background・retry_wait・cancelling・completed・failed・cancelled・deleted（deleted は前に受け付けた要求の実行を削除した） */
             readonly status: string;
             /** @description 失敗・停止したときの終わり方（例：step_limit） */
             readonly failure_code: string | null;
@@ -4488,7 +4488,7 @@ export interface components {
          */
         HookRun: {
             run_id: string;
-            /** @description queued・running・waiting_user・retry_wait・cancelling・completed・failed・cancelled */
+            /** @description waiting_slot・queued・running・waiting_user・waiting_background・retry_wait・cancelling・completed・failed・cancelled */
             readonly status: string;
             /** @description 失敗・停止したときの終わり方（例：step_limit） */
             readonly failure_code: string | null;
@@ -6582,10 +6582,11 @@ export interface components {
          *     * `20` - タスクを続けられない
          *     * `21` - 実行時間の上限
          *     * `22` - 1回の実行の金額の上限
+         *     * `23` - 空き待ちの期限切れ
          *     * `99` - 内部のエラー
          * @enum {integer}
          */
-        RunEndReasonEnum: 1 | 2 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 99;
+        RunEndReasonEnum: 1 | 2 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 99;
         /**
          * @description * `1` - 状態の遷移
          *     * `10` - 利用者の発言
@@ -6712,12 +6713,13 @@ export interface components {
          *     * `4` - 再試行待ち
          *     * `5` - 停止中
          *     * `6` - 裏で作業を待っています
+         *     * `7` - 空き待ち
          *     * `10` - 完了
          *     * `20` - 失敗
          *     * `30` - 停止済み
          * @enum {integer}
          */
-        RunStatusEnum: 1 | 2 | 3 | 4 | 5 | 6 | 10 | 20 | 30;
+        RunStatusEnum: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 10 | 20 | 30;
         /** @description Runの状態の変更 */
         RunStatusEvent: {
             /**
@@ -9713,11 +9715,12 @@ export interface operations {
                  *     * `4` - 再試行待ち
                  *     * `5` - 停止中
                  *     * `6` - 裏で作業を待っています
+                 *     * `7` - 空き待ち
                  *     * `10` - 完了
                  *     * `20` - 失敗
                  *     * `30` - 停止済み
                  */
-                status?: 1 | 10 | 2 | 20 | 3 | 30 | 4 | 5 | 6;
+                status?: 1 | 10 | 2 | 20 | 3 | 30 | 4 | 5 | 6 | 7;
             };
             header?: never;
             path?: never;
@@ -11151,11 +11154,12 @@ export interface operations {
                  *     * `4` - 再試行待ち
                  *     * `5` - 停止中
                  *     * `6` - 裏で作業を待っています
+                 *     * `7` - 空き待ち
                  *     * `10` - 完了
                  *     * `20` - 失敗
                  *     * `30` - 停止済み
                  */
-                status?: 1 | 10 | 2 | 20 | 3 | 30 | 4 | 5 | 6;
+                status?: 1 | 10 | 2 | 20 | 3 | 30 | 4 | 5 | 6 | 7;
                 /** @description タスクの名前（受付時のもの） */
                 task_name?: string;
             };
@@ -11420,11 +11424,12 @@ export interface operations {
                  *     * `4` - 再試行待ち
                  *     * `5` - 停止中
                  *     * `6` - 裏で作業を待っています
+                 *     * `7` - 空き待ち
                  *     * `10` - 完了
                  *     * `20` - 失敗
                  *     * `30` - 停止済み
                  */
-                status?: 1 | 10 | 2 | 20 | 3 | 30 | 4 | 5 | 6;
+                status?: 1 | 10 | 2 | 20 | 3 | 30 | 4 | 5 | 6 | 7;
             };
             header?: never;
             path: {

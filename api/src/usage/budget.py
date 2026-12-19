@@ -81,16 +81,10 @@ def for_skill(skill, user, department: Department | None) -> Budget:
 
 
 def counted_statuses() -> list[int]:
-    """同時実行数に数えるRunの状態。確認待ちは数えない（design.md §9.2）"""
-    from run.models import RunStatus  # noqa: PLC0415  runがusageをimportするため
+    """同時実行数に数えるRunの状態。確認待ち・空き待ちは数えない（design.md §9.2・§9.8）"""
+    from run.models import CONCURRENT_STATUSES  # noqa: PLC0415  runがusageをimportするため
 
-    return [
-        RunStatus.QUEUED,
-        RunStatus.RUNNING,
-        RunStatus.RETRY_WAIT,
-        RunStatus.CANCELLING,
-        RunStatus.WAITING_BACKGROUND,
-    ]
+    return list(CONCURRENT_STATUSES)
 
 
 def check(budget: Budget, *, runs: int = 1, lock: bool = True) -> Budget:
@@ -98,6 +92,18 @@ def check(budget: Budget, *, runs: int = 1, lock: bool = True) -> Budget:
 
     Runを作るtransactionの中で呼ぶ。実行回数・同時実行数の上限がある計上先は、行をロックしてから数えるので、
     同時に受け付けても上限を超えない（design.md §9.2）。`lock` が偽なら読むだけ（受付と同じ判定を見せるとき）"""
+    _check(budget, runs=runs, lock=lock, wait=False)
+    return budget
+
+
+def check_waitable(budget: Budget, *, lock: bool = True, concurrent: bool = True) -> bool:
+    """空き待ちにできるRun（タスクの本番の実行）の受付の確認（design.md §9.8）。`check()` と同じだが、同時実行数の上限に
+    達しているときは断らずに真を返す（空き待ちにする）。`concurrent` が偽なら同時実行数を確かめない（タスクの上限で
+    空き待ちにすると決まっていて、同時実行数に数えないため）"""
+    return _check(budget, runs=1, lock=lock, wait=True, concurrent=concurrent)
+
+
+def _check(budget: Budget, *, runs: int, lock: bool, wait: bool, concurrent: bool = True) -> bool:
     from run.models import Run  # noqa: PLC0415  runがusageをimportするため
 
     defaults = BudgetSettings.load()
@@ -107,9 +113,9 @@ def check(budget: Budget, *, runs: int = 1, lock: bool = True) -> Budget:
             _("「%(name)s」の今月の予算を使い切りました。予算の管理者に問い合わせてください。") % {"name": budget}
         )
     monthly = budget.monthly_runs_limit(defaults)
-    concurrent = budget.concurrent_runs_limit(defaults)
-    if monthly is None and concurrent is None:
-        return budget
+    concurrent_limit = budget.concurrent_runs_limit(defaults) if concurrent else None
+    if monthly is None and concurrent_limit is None:
+        return False
     if lock:
         Budget.objects.select_for_update().get(pk=budget.pk)
     if monthly is not None:
@@ -122,19 +128,21 @@ def check(budget: Budget, *, runs: int = 1, lock: bool = True) -> Budget:
         if lock and count + runs == monthly:
             # 受け付けたRunで上限に達した。受付が確定したら知らせる（design.md §9.6）
             alerts.report(budget.pk, BudgetAlertKind.MONTHLY_RUNS, count=monthly, limit=monthly)
-    if concurrent is not None:
+    if concurrent_limit is not None:
         count = Run.objects.filter(budget=budget, status__in=counted_statuses()).count()
-        if count + runs > concurrent:
+        if count + runs > concurrent_limit:
+            if wait and concurrent_limit > 0:
+                return True
             raise BudgetUnavailable(
                 _(
                     "「%(name)s」で同時に動かせる数の上限（%(limit)s件）に達しています。"
                     "動いている作業が終わってから、もう一度試してください。"
                 )
-                % {"name": budget, "limit": concurrent}
+                % {"name": budget, "limit": concurrent_limit}
             )
-        if lock and count + runs == concurrent:
-            alerts.report(budget.pk, BudgetAlertKind.CONCURRENT_RUNS, count=concurrent, limit=concurrent)
-    return budget
+        if lock and count + runs == concurrent_limit:
+            alerts.report(budget.pk, BudgetAlertKind.CONCURRENT_RUNS, count=concurrent_limit, limit=concurrent_limit)
+    return False
 
 
 def run_cost_limit(run, defaults: BudgetSettings | None = None, *, cached: bool = False) -> Decimal | None:

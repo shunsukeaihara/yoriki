@@ -1727,7 +1727,10 @@ class HookRunSerializer(serializers.Serializer):
 
     run_id = serializers.CharField(source="uid")
     status = serializers.SerializerMethodField(
-        help_text=_("queued・running・waiting_user・retry_wait・cancelling・completed・failed・cancelled")
+        help_text=_(
+            "waiting_slot・queued・running・waiting_user・waiting_background・retry_wait・cancelling・completed・failed・"
+            "cancelled"
+        )
     )
     failure_code = serializers.SerializerMethodField(help_text=_("失敗・停止したときの終わり方（例：step_limit）"))
 
@@ -1746,7 +1749,8 @@ class HookReceivedSerializer(HookRunSerializer):
     )
     status = serializers.SerializerMethodField(
         help_text=_(
-            "queued・running・waiting_user・retry_wait・cancelling・completed・failed・cancelled・deleted"
+            "waiting_slot・queued・running・waiting_user・waiting_background・retry_wait・cancelling・completed・failed・"
+            "cancelled・deleted"
             "（deleted は前に受け付けた要求の実行を削除した）"
         )
     )

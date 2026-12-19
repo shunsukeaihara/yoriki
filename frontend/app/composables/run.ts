@@ -6,6 +6,8 @@ export const RunStatus = {
   RETRY_WAIT: 4,
   CANCELLING: 5,
   WAITING_BACKGROUND: 6,
+  // 同時実行数の上限に達しているタスクの実行（design.md §9.8）
+  WAITING_SLOT: 7,
   COMPLETED: 10,
   FAILED: 20,
   CANCELLED: 30,
@@ -40,6 +42,7 @@ type T = (key: string, params?: Record<string, unknown>) => string
 
 /** 状態の検索条件の選択肢（run.models.RunStatus の表示名と同じ。design.md §11.5）。一覧の表示はサーバーの statusDisplay を使う */
 export const runStatusItems = (t: T) => [
+  { value: RunStatus.WAITING_SLOT, title: t('空き待ち') },
   { value: RunStatus.QUEUED, title: t('順番待ち') },
   { value: RunStatus.RUNNING, title: t('作業中') },
   { value: RunStatus.WAITING_USER, title: t('確認待ち') },
@@ -66,6 +69,7 @@ const CANCELLABLE: RunStatusEnum[] = [
   RunStatus.WAITING_USER,
   RunStatus.WAITING_BACKGROUND,
   RunStatus.RETRY_WAIT,
+  RunStatus.WAITING_SLOT,
 ]
 const ACTIVE: RunStatusEnum[] = [...CANCELLABLE, RunStatus.CANCELLING]
 

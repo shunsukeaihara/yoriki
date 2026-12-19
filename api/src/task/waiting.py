@@ -54,19 +54,29 @@ def start_waiting_runs(budget_id: int) -> int:
     return started
 
 
-@transaction.atomic
-def _start(run_id: int) -> Outcome:
-    # ロックの順序は受付と同じ（タスク → 計上先 → 会話 → Run）。同時の受付・始める処理と数え違えない
+def _lock(run_id: int) -> tuple[Run, TaskDefinition, Budget] | None:
+    """空き待ちのRunとそのタスク・計上先をロックして読む。もう空き待ちでなければ None。ロックの順序は受付と同じ
+    （タスク → 計上先 → 会話 → Run）にし、同時の受付・始める処理と数え違えない"""
     row = Run.objects.filter(pk=run_id).values("task_id", "budget_id").first()
     if row is None:
-        return Outcome.GONE
+        return None
     task = TaskDefinition.objects.select_for_update(of=("self",)).filter(pk=row["task_id"]).first()
     budget = Budget.objects.select_for_update().filter(pk=row["budget_id"]).first()
-    if task is None or budget is None:
-        return Outcome.GONE
     run = Run.locked(run_id)
-    if run.status != RunStatus.WAITING_SLOT:
+    if task is None or budget is None or run.status != RunStatus.WAITING_SLOT:
+        return None
+    if run.created < timezone.now() - WAITING_EXPIRES:
+        # 期限を過ぎてから、Reconcilerより先に枠が空いた
+        _fail(run)
+        return None
+    return run, task, budget
+
+
+@transaction.atomic
+def _start(run_id: int) -> Outcome:
+    if (locked := _lock(run_id)) is None:
         return Outcome.GONE
+    run, task, budget = locked
     counted = budgets.counted_statuses()
     defaults = BudgetSettings.load()
     task_limit = effective_limits(task, defaults)[1]
@@ -108,8 +118,11 @@ def reconcile_waiting_runs() -> None:
 @transaction.atomic
 def _expire(run_id: int) -> None:
     run = Run.locked(run_id)
-    if run.status != RunStatus.WAITING_SLOT:
-        return
+    if run.status == RunStatus.WAITING_SLOT:
+        _fail(run)
+
+
+def _fail(run: Run) -> None:
     run.set_status(
         RunStatus.FAILED,
         end_reason=RunEndReason.WAIT_EXPIRED,

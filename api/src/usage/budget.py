@@ -96,14 +96,15 @@ def check(budget: Budget, *, runs: int = 1, lock: bool = True) -> Budget:
     return budget
 
 
-def check_waitable(budget: Budget, *, lock: bool = True, concurrent: bool = True) -> bool:
+def check_waitable(budget: Budget, *, lock: bool = True, waiting: bool = False) -> bool:
     """空き待ちにできるRun（タスクの本番の実行）の受付の確認（design.md §9.8）。`check()` と同じだが、同時実行数の上限に
-    達しているときは断らずに真を返す（空き待ちにする）。`concurrent` が偽なら同時実行数を確かめない（タスクの上限で
-    空き待ちにすると決まっていて、同時実行数に数えないため）"""
-    return _check(budget, runs=1, lock=lock, wait=True, concurrent=concurrent)
+    達しているときは断らずに真を返す（空き待ちにする）。`waiting` が真（ほかの理由で空き待ちにすると決まっている）なら、
+    同時実行数は数えずに真を返す（同時実行数に数えないので、上限に達した通知も送らない）。上限が0（その計上先では
+    使わせない）なら、どちらでも断る"""
+    return _check(budget, runs=1, lock=lock, wait=True, waiting=waiting)
 
 
-def _check(budget: Budget, *, runs: int, lock: bool, wait: bool, concurrent: bool = True) -> bool:
+def _check(budget: Budget, *, runs: int, lock: bool, wait: bool, waiting: bool = False) -> bool:
     from run.models import Run  # noqa: PLC0415  runがusageをimportするため
 
     defaults = BudgetSettings.load()
@@ -113,9 +114,9 @@ def _check(budget: Budget, *, runs: int, lock: bool, wait: bool, concurrent: boo
             _("「%(name)s」の今月の予算を使い切りました。予算の管理者に問い合わせてください。") % {"name": budget}
         )
     monthly = budget.monthly_runs_limit(defaults)
-    concurrent_limit = budget.concurrent_runs_limit(defaults) if concurrent else None
+    concurrent_limit = budget.concurrent_runs_limit(defaults)
     if monthly is None and concurrent_limit is None:
-        return False
+        return waiting
     if lock:
         Budget.objects.select_for_update().get(pk=budget.pk)
     if monthly is not None:
@@ -129,6 +130,8 @@ def _check(budget: Budget, *, runs: int, lock: bool, wait: bool, concurrent: boo
             # 受け付けたRunで上限に達した。受付が確定したら知らせる（design.md §9.6）
             alerts.report(budget.pk, BudgetAlertKind.MONTHLY_RUNS, count=monthly, limit=monthly)
     if concurrent_limit is not None:
+        if wait and waiting and concurrent_limit > 0:
+            return True
         count = Run.objects.filter(budget=budget, status__in=counted_statuses()).count()
         if count + runs > concurrent_limit:
             if wait and concurrent_limit > 0:

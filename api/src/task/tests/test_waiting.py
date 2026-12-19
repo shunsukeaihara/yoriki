@@ -253,3 +253,52 @@ def test_stopping_the_task_cancels_waiting_runs(task, manager):
     run = _start(task, manager)
     task.stop_runs("停止しました", actor=manager)
     assert _statuses(run) == [RunStatus.CANCELLED]
+
+
+# --- 受付と始める処理の食い違い（Codexの指摘） ---
+
+
+def test_a_budget_with_zero_concurrency_refuses_even_when_the_task_is_full(task, manager):
+    _limit(task, concurrent_runs_limit=1)
+    _start(task, manager)
+    _system_limit(system_concurrent_runs=0)
+    with pytest.raises(CannotRun, match="同時に動かせる数の上限（0件）"):
+        _start(task, manager)
+
+
+def test_a_new_run_does_not_overtake_waiting_runs(task, manager, django_capture_on_commit_callbacks):
+    _system_limit(system_concurrent_runs=1)
+    first = _start(task, manager)
+    earlier = _start(task, manager)
+    _finish(first)  # 枠は空いたが、まだ空き待ちを始めていない
+    with (
+        mock.patch("task.dispatch.async_task") as async_task,
+        django_capture_on_commit_callbacks(execute=True),
+    ):
+        later = _start(task, manager)
+    assert later.status == RunStatus.WAITING_SLOT
+    async_task.assert_called_once_with("task.waiting.start_waiting_runs", later.budget_id)
+    assert start_waiting_runs(later.budget_id) == 1
+    assert _statuses(earlier, later) == [RunStatus.QUEUED, RunStatus.WAITING_SLOT]
+
+
+def test_a_run_waiting_for_the_budget_does_not_notify_the_task_limit(task, manager, django_capture_on_commit_callbacks):
+    _limit(task, concurrent_runs_limit=2)
+    _system_limit(system_concurrent_runs=1)
+    _start(task, manager)
+    TaskLimitAlert.objects.all().delete()
+    with django_capture_on_commit_callbacks(execute=True):
+        run = _start(task, manager)
+    assert run.status == RunStatus.WAITING_SLOT
+    assert not TaskLimitAlert.objects.exists()
+
+
+def test_an_expired_run_is_not_started(task, manager):
+    _limit(task, concurrent_runs_limit=1)
+    first = _start(task, manager)
+    old = _start(task, manager)
+    Run.objects.filter(pk=old.pk).update(created=timezone.now() - timedelta(hours=25))
+    _finish(first)
+    assert start_waiting_runs(old.budget_id) == 0
+    old.refresh_from_db()
+    assert (old.status, old.end_reason) == (RunStatus.FAILED, RunEndReason.WAIT_EXPIRED)

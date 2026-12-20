@@ -34,7 +34,7 @@ const columns: TableColumn<TriggerBindingListItem>[] = [
   { accessorKey: 'keyPrefix', header: t('鍵・署名') },
   { accessorKey: 'suspended', header: t('状態') },
   { accessorKey: 'created', header: t('作成') },
-  { accessorKey: 'keyRotated', header: t('鍵の作成') },
+  { accessorKey: 'keyRotated', header: t('鍵・秘密の作成') },
 ]
 </script>
 

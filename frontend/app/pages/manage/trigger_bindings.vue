@@ -10,7 +10,15 @@ const { t } = useI18n()
 const reloadKey = ref(0)
 const reload = () => (reloadKey.value = Date.now())
 
-const emptyParams = (): TriggerBindingListParams => ({ search: undefined, suspended: undefined })
+const emptyParams = (): TriggerBindingListParams => ({
+  search: undefined,
+  suspended: undefined,
+  keyNeedsRotation: undefined,
+})
+const warningItems = computed(() => [
+  { value: true, title: t('鍵・秘密の確認が要るものだけ') },
+  { value: false, title: t('警告のないものだけ') },
+])
 const params = ref<TriggerBindingListParams>(emptyParams())
 const clearParams = () => {
   params.value = emptyParams()
@@ -23,7 +31,7 @@ const columns: TableColumn<TriggerBindingListItem>[] = [
   { accessorKey: 'name', header: t('名前') },
   { accessorKey: 'extensionName', header: t('種類') },
   { accessorKey: 'taskInfo', header: t('起動するタスク') },
-  { accessorKey: 'keyPrefix', header: t('鍵') },
+  { accessorKey: 'keyPrefix', header: t('鍵・署名') },
   { accessorKey: 'suspended', header: t('状態') },
   { accessorKey: 'created', header: t('作成') },
   { accessorKey: 'keyRotated', header: t('鍵の作成') },
@@ -37,7 +45,7 @@ const columns: TableColumn<TriggerBindingListItem>[] = [
         :title="$t('入口（Webhook）')"
         :description="
           $t(
-            '発行済みの入口の一覧です。入口は、そのタスクを管理できる人がタスクの画面で作り、設定します。鍵を作った人がタスクを管理できなくなった入口には警告を出します',
+            '発行済みの入口の一覧です。入口は、そのタスクを管理できる人がタスクの画面で作り、設定します。鍵・署名の秘密を作った人がタスクを管理できなくなった入口には警告を出します',
           )
         "
       />
@@ -45,6 +53,13 @@ const columns: TableColumn<TriggerBindingListItem>[] = [
       <TableSearchForm :reload="reload" :clear="clearParams">
         <DTextField v-model="params.search" :label="$t('名前・タスクの名前')" />
         <DSelect v-model="params.suspended" :label="$t('状態')" :items="suspendedItems(t)" clearable />
+        <DSelect
+          v-model="params.keyNeedsRotation"
+          :label="$t('警告')"
+          :items="warningItems"
+          clearable
+          data-testid="trigger-warning-filter"
+        />
       </TableSearchForm>
 
       <DDataTable
@@ -61,10 +76,15 @@ const columns: TableColumn<TriggerBindingListItem>[] = [
           </div>
         </template>
         <template #keyPrefix-cell="{ row }">
-          <span v-if="!row.original.keyPrefix" class="text-muted">—</span>
+          <span
+            v-if="row.original.extension !== TriggerExtension.SCHEDULE && isSignatureAuth(row.original.auth)"
+            class="text-xs text-muted"
+            >{{ row.original.authDisplay }}</span
+          >
+          <span v-else-if="!row.original.keyPrefix" class="text-muted">—</span>
           <code v-else class="text-xs text-muted">{{ row.original.keyPrefix }}…</code>
           <UBadge v-if="row.original.keyNeedsRotation" color="warning" variant="subtle" size="sm" class="ml-2">
-            {{ $t('鍵の確認') }}
+            {{ isSignatureAuth(row.original.auth) ? $t('秘密の確認') : $t('鍵の確認') }}
           </UBadge>
         </template>
         <template #suspended-cell="{ row }">

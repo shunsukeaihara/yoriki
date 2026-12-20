@@ -4103,7 +4103,7 @@ paths:
   /api/app/v1/tasks/{task}/triggers/{uid}/rotate_key/:
     post:
       operationId: app_v1_tasks_triggers_rotate_key_create
-      description: 鍵を作り直す。前の鍵はすぐに使えなくなる。新しい鍵は応答で一度だけ返す
+      description: 鍵（署名の入口では秘密）を作り直す。前の鍵・秘密はすぐに使えなくなる。新しい鍵・Yorikiが作った秘密は応答で一度だけ返す。署名の入口では、送り元が作った秘密を送れる
       parameters:
       - in: path
         name: task
@@ -4118,6 +4118,17 @@ paths:
         required: true
       tags:
       - app/task/trigger
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TriggerBindingStateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TriggerBindingStateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TriggerBindingStateRequest'
       security:
       - cookieAuth: []
       responses:
@@ -4665,7 +4676,7 @@ paths:
             schema:
               type: string
       security:
-      - hookKey: []
+      - hookKeyOrSignature: []
       responses:
         '202':
           content:
@@ -4686,7 +4697,7 @@ paths:
                 $ref: '#/components/schemas/HookError'
           description: payloadの形・項目の誤り（Runは作らない）
         '401':
-          description: 鍵がないか、正しくない
+          description: 鍵・署名がないか、正しくない
         '403':
           content:
             application/json:
@@ -4710,7 +4721,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HookError'
-          description: タスク単位の受付頻度・同時実行数の上限に達している（design.md §9.3。しばらくしてから送り直す）
+          description: 入口ごと・タスク単位の受付頻度の上限に達している（design.md §4.2・§9.3。しばらくしてから送り直す）
         '415':
           content:
             application/json:
@@ -8228,6 +8239,11 @@ paths:
         description: The pagination cursor value.
         schema:
           type: string
+      - in: query
+        name: key_needs_rotation
+        schema:
+          type: boolean
+        description: 真なら、鍵・署名の秘密を作った人がタスクを管理できない入口（警告のあるもの）だけ
       - name: ordering
         required: false
         in: query
@@ -15427,6 +15443,25 @@ components:
           type: string
           minLength: 1
           maxLength: 100
+        auth:
+          allOf:
+          - $ref: '#/components/schemas/TriggerAuthEnum'
+          description: |-
+            Webhookの認証（鍵か署名。design.md §4.2）。作成のときだけ決め、変えない。スケジュールの入口では使わない
+
+            * `key` - 鍵（Bearer）
+            * `hmac` - 本文の署名
+            * `standard_webhooks` - Standard Webhooks
+        secret:
+          type: string
+          writeOnly: true
+          description: 署名の入口の作成：送り元が作った秘密。空ならYorikiが作り、応答で一度だけ返す
+          maxLength: 500
+        hourly_receipts_limit:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Webhook：1時間あたりの受付回数の上限（版の外。空なら無制限。超えたら429）
         version:
           type: integer
           minimum: 0
@@ -15446,6 +15481,20 @@ components:
           maximum: 10485760
           minimum: 1024
           description: payloadの大きさの上限（バイト。既定1MiB、最大10MiB）
+        signature_header:
+          type: string
+          description: 本文の署名：署名を入れるヘッダーの名前（例 X-Hub-Signature-256）
+          maxLength: 100
+        signature_encoding:
+          description: "本文の署名：署名の書き方（hex・base64。空ならhex）\n\n* `` - \n* `hex` - 16進数（hex）\n*
+            `base64` - base64"
+          oneOf:
+          - $ref: '#/components/schemas/SignatureEncodingEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        signature_prefix:
+          type: string
+          description: 本文の署名：署名の前に付く文字（例 sha256=。なければ空）
+          maxLength: 50
         schedule:
           type: string
           description: スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する）
@@ -17142,6 +17191,12 @@ components:
           readOnly: true
       required:
       - is_authenticated
+    SignatureEncodingEnum:
+      enum:
+      - hex
+      - base64
+      type: string
+      description: "* `` - \n* `hex` - 16進数（hex）\n* `base64` - base64"
     Skill:
       type: object
       description: Skillと公開中の版の概要。中身は版（versions）とDraft（drafts）で扱う
@@ -19624,7 +19679,7 @@ components:
         key_needs_rotation:
           type: boolean
           readOnly: true
-          description: 鍵を作った人がタスクを管理できない（手元に鍵が残っているおそれがあるので、鍵の作り直しを確かめる）。鍵を作り直すと消える
+          description: 鍵・署名の秘密を作った人がタスクを管理できない（手元に残っているおそれがあるので、作り直しを確かめる）。作り直すと消える
         next_fire_at:
           type: string
           format: date-time
@@ -19783,6 +19838,16 @@ components:
         * `files_search` - files_search
         * `files_list` - files_list
         * `files_download` - files_download
+    TriggerAuthEnum:
+      enum:
+      - key
+      - hmac
+      - standard_webhooks
+      type: string
+      description: |-
+        * `key` - 鍵（Bearer）
+        * `hmac` - 本文の署名
+        * `standard_webhooks` - Standard Webhooks
     TriggerBinding:
       type: object
       description: |-
@@ -19817,6 +19882,24 @@ components:
         name:
           type: string
           maxLength: 100
+        auth:
+          allOf:
+          - $ref: '#/components/schemas/TriggerAuthEnum'
+          default: key
+          description: |-
+            Webhookの認証（鍵か署名。design.md §4.2）。作成のときだけ決め、変えない。スケジュールの入口では使わない
+
+            * `key` - 鍵（Bearer）
+            * `hmac` - 本文の署名
+            * `standard_webhooks` - Standard Webhooks
+        auth_display:
+          type: string
+          readOnly: true
+        hourly_receipts_limit:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Webhook：1時間あたりの受付回数の上限（版の外。空なら無制限。超えたら429）
         suspended:
           type: boolean
           readOnly: true
@@ -19842,6 +19925,23 @@ components:
           minimum: 1024
           default: 1048576
           description: payloadの大きさの上限（バイト。既定1MiB、最大10MiB）
+        signature_header:
+          type: string
+          default: ''
+          description: 本文の署名：署名を入れるヘッダーの名前（例 X-Hub-Signature-256）
+          maxLength: 100
+        signature_encoding:
+          default: ''
+          description: "本文の署名：署名の書き方（hex・base64。空ならhex）\n\n* `` - \n* `hex` - 16進数（hex）\n*
+            `base64` - base64"
+          oneOf:
+          - $ref: '#/components/schemas/SignatureEncodingEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        signature_prefix:
+          type: string
+          default: ''
+          description: 本文の署名：署名の前に付く文字（例 sha256=。なければ空）
+          maxLength: 50
         schedule:
           type: string
           default: ''
@@ -19891,7 +19991,7 @@ components:
         key_needs_rotation:
           type: boolean
           readOnly: true
-          description: 鍵を作った人がタスクを管理できない（手元に鍵が残っているおそれがあるので、鍵の作り直しを確かめる）。鍵を作り直すと消える
+          description: 鍵・署名の秘密を作った人がタスクを管理できない（手元に残っているおそれがあるので、作り直しを確かめる）。作り直すと消える
         created_by:
           allOf:
           - $ref: '#/components/schemas/MinimumUser'
@@ -19905,6 +20005,7 @@ components:
           format: date-time
           readOnly: true
       required:
+      - auth_display
       - created
       - created_by
       - extension_name
@@ -19950,6 +20051,24 @@ components:
         name:
           type: string
           maxLength: 100
+        auth:
+          allOf:
+          - $ref: '#/components/schemas/TriggerAuthEnum'
+          default: key
+          description: |-
+            Webhookの認証（鍵か署名。design.md §4.2）。作成のときだけ決め、変えない。スケジュールの入口では使わない
+
+            * `key` - 鍵（Bearer）
+            * `hmac` - 本文の署名
+            * `standard_webhooks` - Standard Webhooks
+        auth_display:
+          type: string
+          readOnly: true
+        hourly_receipts_limit:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Webhook：1時間あたりの受付回数の上限（版の外。空なら無制限。超えたら429）
         suspended:
           type: boolean
           readOnly: true
@@ -19975,6 +20094,23 @@ components:
           minimum: 1024
           default: 1048576
           description: payloadの大きさの上限（バイト。既定1MiB、最大10MiB）
+        signature_header:
+          type: string
+          default: ''
+          description: 本文の署名：署名を入れるヘッダーの名前（例 X-Hub-Signature-256）
+          maxLength: 100
+        signature_encoding:
+          default: ''
+          description: "本文の署名：署名の書き方（hex・base64。空ならhex）\n\n* `` - \n* `hex` - 16進数（hex）\n*
+            `base64` - base64"
+          oneOf:
+          - $ref: '#/components/schemas/SignatureEncodingEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        signature_prefix:
+          type: string
+          default: ''
+          description: 本文の署名：署名の前に付く文字（例 sha256=。なければ空）
+          maxLength: 50
         schedule:
           type: string
           default: ''
@@ -20024,7 +20160,7 @@ components:
         key_needs_rotation:
           type: boolean
           readOnly: true
-          description: 鍵を作った人がタスクを管理できない（手元に鍵が残っているおそれがあるので、鍵の作り直しを確かめる）。鍵を作り直すと消える
+          description: 鍵・署名の秘密を作った人がタスクを管理できない（手元に残っているおそれがあるので、作り直しを確かめる）。作り直すと消える
         created_by:
           allOf:
           - $ref: '#/components/schemas/MinimumUser'
@@ -20041,8 +20177,9 @@ components:
           type: string
           readOnly: true
           nullable: true
-          description: 入口の鍵。いま一度だけ表示する（鍵のないスケジュールの入口では空）
+          description: 入口の鍵か、Yorikiが作った署名の秘密。いま一度だけ表示する（スケジュールの入口と、秘密を貼った署名の入口では空）
       required:
+      - auth_display
       - created
       - created_by
       - extension_name
@@ -20092,6 +20229,14 @@ components:
           readOnly: true
           nullable: true
           title: 次の予定時刻
+        auth:
+          allOf:
+          - $ref: '#/components/schemas/TriggerAuthEnum'
+          readOnly: true
+          title: 認証
+        auth_display:
+          type: string
+          readOnly: true
         key_prefix:
           type: string
           readOnly: true
@@ -20122,8 +20267,10 @@ components:
         key_needs_rotation:
           type: boolean
           readOnly: true
-          description: 鍵を作った人がタスクを管理できない（手元に鍵が残っているおそれがあるので、鍵の作り直しを確かめる）。鍵を作り直すと消える
+          description: 鍵・署名の秘密を作った人がタスクを管理できない（手元に残っているおそれがあるので、作り直しを確かめる）。作り直すと消える
       required:
+      - auth
+      - auth_display
       - created
       - created_by
       - extension
@@ -20188,6 +20335,26 @@ components:
           type: string
           minLength: 1
           maxLength: 100
+        auth:
+          allOf:
+          - $ref: '#/components/schemas/TriggerAuthEnum'
+          default: key
+          description: |-
+            Webhookの認証（鍵か署名。design.md §4.2）。作成のときだけ決め、変えない。スケジュールの入口では使わない
+
+            * `key` - 鍵（Bearer）
+            * `hmac` - 本文の署名
+            * `standard_webhooks` - Standard Webhooks
+        secret:
+          type: string
+          writeOnly: true
+          description: 署名の入口の作成：送り元が作った秘密。空ならYorikiが作り、応答で一度だけ返す
+          maxLength: 500
+        hourly_receipts_limit:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Webhook：1時間あたりの受付回数の上限（版の外。空なら無制限。超えたら429）
         version:
           type: integer
           minimum: 0
@@ -20209,6 +20376,23 @@ components:
           minimum: 1024
           default: 1048576
           description: payloadの大きさの上限（バイト。既定1MiB、最大10MiB）
+        signature_header:
+          type: string
+          default: ''
+          description: 本文の署名：署名を入れるヘッダーの名前（例 X-Hub-Signature-256）
+          maxLength: 100
+        signature_encoding:
+          default: ''
+          description: "本文の署名：署名の書き方（hex・base64。空ならhex）\n\n* `` - \n* `hex` - 16進数（hex）\n*
+            `base64` - base64"
+          oneOf:
+          - $ref: '#/components/schemas/SignatureEncodingEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        signature_prefix:
+          type: string
+          default: ''
+          description: 本文の署名：署名の前に付く文字（例 sha256=。なければ空）
+          maxLength: 50
         schedule:
           type: string
           default: ''
@@ -20258,6 +20442,22 @@ components:
           minimum: 0
           readOnly: true
           title: Payloadの大きさの上限
+        signature_header:
+          type: string
+          readOnly: true
+          title: 署名のヘッダー
+          maxLength: 100
+        signature_encoding:
+          readOnly: true
+          title: 署名の書き方
+          oneOf:
+          - $ref: '#/components/schemas/SignatureEncodingEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        signature_prefix:
+          type: string
+          readOnly: true
+          title: 署名の前に付く文字
+          maxLength: 50
         schedule:
           type: string
           readOnly: true
@@ -20294,7 +20494,19 @@ components:
       - max_payload_bytes
       - number
       - schedule
+      - signature_encoding
+      - signature_header
+      - signature_prefix
       - unattended_connectors
+    TriggerBindingStateRequest:
+      type: object
+      description: 停止・再開・鍵の作り直し（本文なし。署名の入口の秘密の作り直しでは、送り元が作った秘密を送れる）
+      properties:
+        secret:
+          type: string
+          writeOnly: true
+          description: 署名の入口：送り元が作った秘密。空ならYorikiが作り、応答で一度だけ返す
+          maxLength: 500
     TriggerBindingUpdateRequest:
       type: object
       description: 入口の更新
@@ -20311,6 +20523,25 @@ components:
           type: string
           minLength: 1
           maxLength: 100
+        auth:
+          allOf:
+          - $ref: '#/components/schemas/TriggerAuthEnum'
+          description: |-
+            Webhookの認証（鍵か署名。design.md §4.2）。作成のときだけ決め、変えない。スケジュールの入口では使わない
+
+            * `key` - 鍵（Bearer）
+            * `hmac` - 本文の署名
+            * `standard_webhooks` - Standard Webhooks
+        secret:
+          type: string
+          writeOnly: true
+          description: 署名の入口の作成：送り元が作った秘密。空ならYorikiが作り、応答で一度だけ返す
+          maxLength: 500
+        hourly_receipts_limit:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Webhook：1時間あたりの受付回数の上限（版の外。空なら無制限。超えたら429）
         version:
           type: integer
           minimum: 0
@@ -20330,6 +20561,20 @@ components:
           maximum: 10485760
           minimum: 1024
           description: payloadの大きさの上限（バイト。既定1MiB、最大10MiB）
+        signature_header:
+          type: string
+          description: 本文の署名：署名を入れるヘッダーの名前（例 X-Hub-Signature-256）
+          maxLength: 100
+        signature_encoding:
+          description: "本文の署名：署名の書き方（hex・base64。空ならhex）\n\n* `` - \n* `hex` - 16進数（hex）\n*
+            `base64` - base64"
+          oneOf:
+          - $ref: '#/components/schemas/SignatureEncodingEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        signature_prefix:
+          type: string
+          description: 本文の署名：署名の前に付く文字（例 sha256=。なければ空）
+          maxLength: 50
         schedule:
           type: string
           description: スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する）
@@ -20842,3 +21087,7 @@ components:
       type: http
       scheme: bearer
       description: 入口の鍵（作成時・作り直したときに一度だけ表示）
+    hookKeyOrSignature:
+      type: http
+      scheme: bearer
+      description: 入口の鍵。署名の入口では Authorization を付けず、署名のヘッダーを付ける（design.md §4.2）

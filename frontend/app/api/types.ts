@@ -311,7 +311,13 @@ export type TriggerReceipt = Api<'TriggerReceipt'>
 export type TriggerPreview = Api<'TriggerPreview'>
 export type TriggerPreviewOutcomeEnum = Schemas['TriggerPreviewOutcomeEnum']
 export type TriggerPreviewRequest = Api<'TriggerPreviewRequest'>
-export type TriggerBindingListParams = ListParams & { search?: string; suspended?: boolean }
+export type TriggerBindingListParams = ListParams & {
+  search?: string
+  suspended?: boolean
+  keyNeedsRotation?: boolean
+}
+export type TriggerAuthEnum = Schemas['TriggerAuthEnum']
+export type SignatureEncodingEnum = Schemas['SignatureEncodingEnum']
 export type TriggerTaskInput = Api<'TriggerTaskInput'>
 export type TriggerExtensionEnum = Schemas['TriggerExtensionEnum']
 // スケジュールの入口のcron式から、これから動く時刻を出す（保存しない）

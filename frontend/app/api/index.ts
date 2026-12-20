@@ -255,7 +255,7 @@ const createAPI = () => {
         ...readOnlyResource<Delivery, DeliveryListParams>(http, `app/v1/tasks/${id}/deliveries`, did),
         retry: () => http.post<Delivery, Delivery>(`app/v1/tasks/${id}/deliveries/${did}/retry/`),
       }),
-      // タスクの入口（Webhook）。作成と鍵の作り直しの応答にだけ、鍵（key）が入る
+      // タスクの入口（Webhook）。作成と鍵の作り直しの応答にだけ、鍵か、Yorikiが作った署名の秘密（key）が入る
       triggers: (triggerId?: string) => ({
         ...readOnlyResource<TriggerBinding, ListParams>(http, `app/v1/tasks/${id}/triggers`, triggerId),
         create: (data: TriggerBindingWrite) =>
@@ -265,8 +265,12 @@ const createAPI = () => {
         delete: () => http.delete<undefined, undefined>(`app/v1/tasks/${id}/triggers/${triggerId}/`),
         suspend: () => http.post<TriggerBinding, TriggerBinding>(`app/v1/tasks/${id}/triggers/${triggerId}/suspend/`),
         resume: () => http.post<TriggerBinding, TriggerBinding>(`app/v1/tasks/${id}/triggers/${triggerId}/resume/`),
-        rotateKey: () =>
-          http.post<TriggerBindingKey, TriggerBindingKey>(`app/v1/tasks/${id}/triggers/${triggerId}/rotate_key/`),
+        // 署名の入口では、送り元が作った秘密を送れる（送らなければYorikiが作り、応答の key で一度だけ返す）
+        rotateKey: (data?: { secret?: string }) =>
+          http.post<TriggerBindingKey, TriggerBindingKey>(
+            `app/v1/tasks/${id}/triggers/${triggerId}/rotate_key/`,
+            data ?? {},
+          ),
         // スケジュールのcron式から、これから動く時刻を出す（保存しない。triggerId は使わない）
         schedulePreview: (schedule: string) =>
           http.post<SchedulePreview, SchedulePreview>(`app/v1/tasks/${id}/triggers/schedule_preview/`, { schedule }),

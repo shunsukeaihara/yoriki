@@ -22,7 +22,7 @@ const onSaved = () => {
 const columns: TableColumn<TriggerBinding>[] = [
   { accessorKey: 'name', header: t('名前') },
   { accessorKey: 'extensionName', header: t('種類') },
-  { accessorKey: 'keyPrefix', header: t('鍵・次の予定') },
+  { accessorKey: 'keyPrefix', header: t('鍵・署名・次の予定') },
   { accessorKey: 'version', header: t('版') },
   { accessorKey: 'suspended', header: t('状態') },
   { accessorKey: 'updated', header: t('更新日時') },
@@ -55,9 +55,12 @@ const columns: TableColumn<TriggerBinding>[] = [
           {{ row.original.nextFireAt && !row.original.suspended ? formatDatetime(row.original.nextFireAt) : '—' }}
         </div>
       </template>
+      <span v-else-if="isSignatureAuth(row.original.auth)" class="text-xs text-muted">{{
+        row.original.authDisplay
+      }}</span>
       <code v-else class="text-xs text-muted">{{ row.original.keyPrefix }}…</code>
       <UBadge v-if="row.original.keyNeedsRotation" color="warning" variant="subtle" size="sm" class="ml-2">
-        {{ $t('鍵の確認') }}
+        {{ isSignatureAuth(row.original.auth) ? $t('秘密の確認') : $t('鍵の確認') }}
       </UBadge>
     </template>
     <template #suspended-cell="{ row }">

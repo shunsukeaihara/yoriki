@@ -2,6 +2,7 @@
 
 from django.contrib.auth.models import AnonymousUser
 from django.utils.translation import gettext as _
+from drf_spectacular.extensions import OpenApiAuthenticationExtension
 from rest_framework import exceptions
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import BasePermission
@@ -71,6 +72,21 @@ class WebhookAuthentication(WebhookKeyAuthentication):
 
     def authenticate_header(self, request: Request) -> str:
         return 'Bearer realm="hooks", Signature realm="hooks"'
+
+
+class WebhookAuthenticationScheme(OpenApiAuthenticationExtension):
+    """OpenAPIのスキーマで、受け口の認証（鍵か署名）を示す"""
+
+    target_class = "task.authentication.WebhookAuthentication"
+    name = "hookKeyOrSignature"
+    priority = 1  # 鍵の認証の土台（HookKeyScheme。子のクラスにも当たる）より先に使う
+
+    def get_security_definition(self, auto_schema):
+        return {
+            "type": "http",
+            "scheme": "bearer",
+            "description": "入口の鍵。署名の入口では Authorization を付けず、署名のヘッダーを付ける（design.md §4.2）",
+        }
 
 
 def read_body(request: Request, limit: int) -> bytes | None:

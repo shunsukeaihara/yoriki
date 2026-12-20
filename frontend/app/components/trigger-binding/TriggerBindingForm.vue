@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * 入口（Webhook）の受け取り方の編集（design.md §4.2）。イベントIDの場所・項目の取り出し・payloadの上限を変えて保存すると
- * 新しい版になる。名前は版の外。項目の取り出しは、タスクの今の版の入力の項目の名前と、payloadの中の場所（JSONのpath）。
+ * 入口（Webhook）の受け取り方の編集（design.md §4.2）。イベントIDの場所・項目の取り出し・payloadの上限・本文の署名の
+ * 形を変えて保存すると新しい版になる。名前と1時間あたりの受付回数の上限は版の外。項目の取り出しは、タスクの今の版の入力の項目の名前と、payloadの中の場所（JSONのpath）。
  * 型と必須かはタスクの入力の項目で決まる。編集中の受け取り方は settings で公開し、サンプルのpayloadで試すのに使う
  */
 const api = useAPI()
@@ -14,7 +14,11 @@ const toForm = (value: TriggerBinding | null | undefined) => ({
   // 編集を始めた時点の版。その間に他の人が版を作っていたら、サーバーが409で断る
   version: value?.version ?? 0,
   name: value?.name ?? '',
+  hourlyReceiptsLimit: value?.hourlyReceiptsLimit ?? null,
   eventIdPath: value?.eventIdPath ?? '',
+  signatureHeader: value?.signatureHeader ?? '',
+  signatureEncoding: (value?.signatureEncoding || SignatureEncoding.HEX) as SignatureEncodingEnum,
+  signaturePrefix: value?.signaturePrefix ?? '',
   inputs: toTriggerInputRows(value?.inputs),
   maxPayloadKib: value?.maxPayloadBytes ? Math.round(value.maxPayloadBytes / 1024) : DEFAULT_MAX_PAYLOAD_KIB,
   changeReason: '',
@@ -41,6 +45,9 @@ const inputItems = computed(() =>
 const inputOf = (name: string | null) => taskInputs.value.find((i) => i.name === name)
 // タスクから項目を消した後も、保存済みの取り出しは残る（受付時には使わない）
 const isMissing = (name: string | null) => Boolean(name) && !inputOf(name)
+
+const isHmac = computed(() => modelValue.value?.auth === TriggerAuth.HMAC)
+const encodingItems = computed(() => signatureEncodingItems(t))
 
 const addRow = () => form.value.inputs.push({ name: null, path: '' })
 const removeRow = (index: number) => form.value.inputs.splice(index, 1)
@@ -69,15 +76,26 @@ const { onSubmit, loading, errors } = createSubmit({
   form,
   fn: (f) => {
     const { id, task } = modelValue.value!
-    // 名前は版の外なので、変えたときだけ送る（古い画面からの保存で、別の人が変えた名前を戻さない）
-    const name = f.name.trim() !== modelValue.value?.name ? f.name.trim() : undefined
+    // 名前と受付回数の上限は版の外なので、変えたときだけ送る（古い画面からの保存で、別の人が変えた値を戻さない）
+    const saved = modelValue.value
+    const name = f.name.trim() !== saved?.name ? f.name.trim() : undefined
+    const limit = f.hourlyReceiptsLimit ?? null
+    const signature = isHmac.value
+      ? {
+          signatureHeader: f.signatureHeader.trim(),
+          signatureEncoding: f.signatureEncoding,
+          signaturePrefix: f.signaturePrefix,
+        }
+      : {}
     return api
       .tasks(task)
       .triggers(id)
       .patch({
         version: f.version,
         name,
+        hourlyReceiptsLimit: limit !== (saved?.hourlyReceiptsLimit ?? null) ? limit : undefined,
         ...settings.value,
+        ...signature,
         changeReason: f.changeReason || undefined,
       })
   },
@@ -109,18 +127,55 @@ defineExpose({ onSubmit, loading, canPost, reset, settings })
   <DFormStack>
     <DFormAlert :errors="errors" />
     <DTextField v-model="form.name" :label="$t('名前')" required :error-messages="errors.name" />
+    <DNumberField
+      v-model="form.hourlyReceiptsLimit"
+      :label="$t('1時間あたりの受付回数の上限')"
+      :min="1"
+      :hint="
+        $t(
+          'この入口が1時間に受け付ける要求の数です。超えた要求は429で断ります（再送で前の実行を返すものは数えません）。空なら上限はありません。変えても版は増えません',
+        )
+      "
+      :error-messages="errors.hourlyReceiptsLimit"
+      data-testid="trigger-hourly-limit"
+    />
 
     <DFormSection
       :title="$t('受け取り方')"
       :description="$t('この欄から下を変えて保存すると、新しい版になり、次に受け付ける要求から使います')"
     >
+      <template v-if="isHmac">
+        <DTextField
+          v-model="form.signatureHeader"
+          :label="$t('署名のヘッダー')"
+          required
+          placeholder="X-Hub-Signature-256"
+          :hint="$t('送り元が本文のHMAC-SHA256の署名を入れるヘッダーの名前です')"
+          :error-messages="errors.signatureHeader"
+        />
+        <div class="grid grid-cols-2 gap-4">
+          <DSelect
+            v-model="form.signatureEncoding"
+            :label="$t('署名の書き方')"
+            :items="encodingItems"
+            :error-messages="errors.signatureEncoding"
+          />
+          <DTextField
+            v-model="form.signaturePrefix"
+            :label="$t('署名の前に付く文字')"
+            placeholder="sha256="
+            :hint="$t('なければ空にします')"
+            :error-messages="errors.signaturePrefix"
+          />
+        </div>
+      </template>
       <DTextField
         v-model="form.eventIdPath"
         :label="$t('イベントIDの場所')"
         placeholder="$.event.id"
         :hint="
           $t(
-            '重複の判定に使う、送り元のイベントIDの場所（JSONのpath）。空なら Idempotency-Key ヘッダーか、推奨の形式の event_id を使います。どれもなければ、送り元が再送すると二重に実行します',
+            '重複の判定に使う、送り元のイベントIDの場所（JSONのpath）。空なら Idempotency-Key ヘッダー（Standard Webhooksでは webhook-id ヘッダーも）か、推奨の形式の event_id を使います。どれもなければ、送り元が再送すると二重に実行します。受けてから30日を過ぎたイベントIDは、重複の判定に使いません',
           )
         "
         :error-messages="errors.eventIdPath"

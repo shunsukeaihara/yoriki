@@ -239,9 +239,10 @@ def test_schedule_preview_shows_upcoming_times_or_the_reason(api_client, manager
 
 
 def make_schedule(task: TaskDefinition, actor, *, schedule="0 9 * * *", values=None, unattended=False):
+    # 1つのタスクの中で入口の名前は重ねられない
     binding, _key = TriggerBinding.create_with_revision(
         task=task,
-        name="毎朝",
+        name=f"毎朝{TriggerBinding.objects.filter(task=task).count() + 1}",
         actor=actor,
         extension=SCHEDULE_TRIGGER,
         content={

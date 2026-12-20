@@ -10,12 +10,14 @@ import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 from auditlog.context import set_actor
 from django.db import transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
+from django_q.tasks import async_task
 
 from artifact.models import Artifact, ArtifactKind, BlobLocation, BlobObject, clean_filename, guess_content_type
 from artifact.storage import get_storage
@@ -38,7 +40,7 @@ from user.models import system_user
 from . import checks
 from .errors import CannotRun, VersionConflict
 from .inputs import InputFile, clean_inputs, render
-from .limits import check_run_limits
+from .limits import WAITING_COMMENT, check_run_limits, check_waiting, report_concurrent
 from .models import (
     TaskAction,
     TaskDefinition,
@@ -236,6 +238,8 @@ class RunPlan:
     destination_revision: DestinationRevision | None
     interaction_revision: DestinationRevision | None  # 対話の出口（design.md §4.6）
     budget: Budget  # 予算の計上先（design.md §9.1）
+    waiting: bool = False  # 同時実行数の上限に達しているので空き待ちにする（design.md §9.8）
+    behind: bool = False  # タスクの上限には達していないが、先に受け付けた空き待ちがあるので後ろに並ぶ
 
 
 def plan_run(
@@ -265,14 +269,7 @@ def plan_run(
     if sensitive and not version.is_local:
         raise CannotRun(_("個人情報や機密情報を扱うタスクでは、ローカルLLMのモデルを選んでください。"))
     effort = revision.effort if revision.effort in version.effort_values else version.default_effort
-    if deliver:
-        # 試すだけ（lock が偽。入口のプレビュー）では、上限に達した通知を送らない
-        check_run_limits(task, notify=lock)
-    # 予算の計上先はタスクの範囲で決め、起動のしかたによらない（design.md §9.1）
-    try:
-        budget = budgets.check(budgets.for_task(task), lock=lock)
-    except budgets.BudgetUnavailable as exc:
-        raise CannotRun(str(exc)) from exc
+    budget, waiting, behind = _check_limits(task, deliver=deliver, lock=lock)
     runtime_version = RuntimeProfile.default_version()
     if runtime_version is None:
         raise CannotRun(
@@ -335,7 +332,44 @@ def plan_run(
         # 修正チャット（出口へ送らないRun）は、画面で答える人がいるので、対話の出口を使わない
         interaction_revision=_interaction_revision(task, revision, lock=lock) if deliver else None,
         budget=budget,
+        waiting=waiting,
+        behind=behind,
     )
+
+
+def _check_limits(task: TaskDefinition, *, deliver: bool, lock: bool) -> tuple[Budget, bool, bool]:
+    """タスク単位（design.md §9.3）と計上先（§9.1・§9.2）の上限を確かめる。（計上先、空き待ちにするか、タスクの
+    上限には達していないが先の空き待ちの後ろに並ぶか）。
+
+    本番の実行（`deliver`。出口へ送るRun）は、同時実行数の上限に達していれば断らずに空き待ちにする（§9.8）。同じ
+    計上先・タスクに先に受け付けた空き待ちがあれば、それを追い越さないよう空き待ちにする。修正チャットの実行は
+    タスク単位の上限を確かめず、計上先の上限で断る。試すだけ（`lock` が偽。入口のプレビュー）では、上限に達した
+    通知を送らない"""
+    # 予算の計上先はタスクの範囲で決め、起動のしかたによらない（design.md §9.1）
+    try:
+        budget = budgets.for_task(task)
+        if not deliver:
+            budgets.check(budget, lock=lock)
+            return budget, False, False
+    except budgets.BudgetUnavailable as exc:
+        raise CannotRun(str(exc)) from exc
+    task_full = check_run_limits(task, notify=lock, wait=True)
+    if lock:
+        # 空き待ちを始める処理（task.waiting）と同じ順（タスク → 計上先）でロックしてから、先の空き待ちを数える
+        Budget.objects.select_for_update().filter(pk=budget.pk).first()
+    queued = Run.objects.filter(status=RunStatus.WAITING_SLOT)
+    behind = queued.filter(budget=budget).exists() or queued.filter(task=task).exists()
+    try:
+        budget_full = budgets.check_waitable(budget, lock=lock, waiting=task_full or behind)
+    except budgets.BudgetUnavailable as exc:
+        raise CannotRun(str(exc)) from exc
+    waiting = task_full or behind or budget_full
+    if waiting:
+        check_waiting(task)
+    elif lock:
+        report_concurrent(task)
+    # 先の空き待ちの後ろに並んだ。計上先が空いていれば、始める処理が受け付けた順に始める
+    return budget, waiting, behind and not task_full
 
 
 def _start(
@@ -444,6 +478,7 @@ def _start(
         task_department=task.department,
         destination_revision=plan.destination_revision,
         interaction_revision=plan.interaction_revision,
+        status=RunStatus.WAITING_SLOT if plan.waiting else RunStatus.QUEUED,
     )
     message.run = run
     message.save(update_fields=["run"])
@@ -451,7 +486,16 @@ def _start(
         # Runの結果とログを見られる人（タスクを管理できる人）が、Runのファイルのapiで取得できるようにする
         Artifact.objects.filter(pk__in=[a.pk for a in attachments]).update(run=run)
         message.attachments.set(attachments)
-    RunEvent.record(run, RunEventKind.STATUS, {"status": RunStatus.QUEUED}, actor=actor)
+    if plan.waiting:
+        RunEvent.record(
+            run,
+            RunEventKind.STATUS,
+            {"status": RunStatus.WAITING_SLOT},
+            comment=str(WAITING_COMMENT),
+            actor=actor,
+        )
+    else:
+        RunEvent.record(run, RunEventKind.STATUS, {"status": RunStatus.QUEUED}, actor=actor)
     RunEvent.record(
         run,
         RunEventKind.USER_MESSAGE,
@@ -472,7 +516,11 @@ def _start(
         ),
         actor=actor,
     )
-    enqueue_run(run)
+    if not plan.waiting:
+        enqueue_run(run)
+    elif plan.behind:
+        # 上限には達していないので、先の空き待ちと一緒に、受け付けた順に始める
+        transaction.on_commit(partial(async_task, "task.waiting.start_waiting_runs", plan.budget.pk))
     return run
 
 

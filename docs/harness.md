@@ -135,6 +135,7 @@ RunnerはQClusterのプロセスの中で動き、Provider Adapter・Connector�
 | `skill` | 機密でない編集のRunで、編集の対象のSkillが機密になった（§10.9） | FAILED |
 | `attempts` | 復旧できる障害の再試行が上限に達した | FAILED |
 | `expired` | 確認の回答期限が切れた | FAILED |
+| `wait_expired` | 空き待ちのタスクの実行が、受け付けてから24時間始まらなかった（design.md §9.8。Reconcilerが記録する） | FAILED |
 | `sandbox` | 実行環境（Runtime Profile・Sandbox）を使えない。Sandboxを繰り返し失って再試行の上限に達したときもこれ | FAILED |
 | `task` | タスクのRunを続けられない（部門の無効化、個人のタスクの持ち主・チャットから起動した人の無効化、起動できる立場を外れた、修正チャットの持ち主が管理できなくなった等。authorization.md §6。タスクの停止・削除は停止の依頼なので `cancelled`） | FAILED |
 | `internal` | 想定していない例外 | FAILED |

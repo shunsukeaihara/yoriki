@@ -172,19 +172,14 @@ def test_a_personal_task_notifies_its_owner(app_user):
 # --- 受付 ---
 
 
-def test_manual_runs_are_refused_at_the_limit_and_accepted_when_a_run_ends(api_client, manager, task):
+def test_manual_runs_wait_at_the_concurrent_limit_and_are_refused_at_the_hourly_limit(api_client, manager, task):
     _limit(task, concurrent_runs_limit=1)
     first = _manual(api_client, manager, task)
     assert first.status_code == 201, first.json()
+    # 同時実行数の上限では断らず、空き待ちにする（design.md §9.8）
     res = _manual(api_client, manager, task)
-    assert res.status_code == 400
-    assert "同時に動かせる数の上限（1件）" in res.json()["non_field_errors"][0]
-    assert Run.objects.count() == 1
-
-    # 動いているRunは止めない。終われば次を受け付ける
-    assert Run.objects.get().status == RunStatus.QUEUED
-    Run.objects.update(status=RunStatus.COMPLETED)
-    assert _manual(api_client, manager, task).status_code == 201
+    assert res.status_code == 201, res.json()
+    assert [r.status for r in Run.objects.order_by("pk")] == [RunStatus.QUEUED, RunStatus.WAITING_SLOT]
 
     _limit(task, concurrent_runs_limit=None, hourly_runs_limit=2)
     res = _manual(api_client, manager, task)
@@ -216,9 +211,14 @@ def test_the_limits_of_the_budget_also_apply(manager, task):
     _limit(task, concurrent_runs_limit=10)
     settings = BudgetSettings.load()
     settings.system_concurrent_runs = 1
+    settings.system_monthly_runs = 3
     settings.save()
     start_task_run(task, inputs={"vendor": "A商事"}, actor=manager, launch=RunLaunch.MANUAL)
-    with pytest.raises(CannotRun, match=r"「.+」で同時に動かせる数の上限（1件）"):
+    # 計上先の同時実行数でも空き待ちにする。月の実行回数には数える（design.md §9.8）
+    run = start_task_run(task, inputs={"vendor": "A商事"}, actor=manager, launch=RunLaunch.MANUAL)
+    assert run.status == RunStatus.WAITING_SLOT
+    start_task_run(task, inputs={"vendor": "A商事"}, actor=manager, launch=RunLaunch.MANUAL)
+    with pytest.raises(CannotRun, match=r"「.+」の今月の実行回数の上限（3回）"):
         start_task_run(task, inputs={"vendor": "A商事"}, actor=manager, launch=RunLaunch.MANUAL)
 
 
@@ -264,12 +264,26 @@ def test_preview_does_not_notify(api_client, manager, task, webhook, django_capt
 
 def test_preview_reports_the_limit(api_client, manager, task, webhook):
     binding, _key = webhook
-    _limit(task, concurrent_runs_limit=1)
-    _run(task, status=RunStatus.RUNNING)
+    _limit(task, hourly_runs_limit=1)
+    _run(task, status=RunStatus.COMPLETED)
     api_client.force_login(manager)
     body = _preview(api_client, binding, _payload()).json()
     assert body["outcome"] == "refused"
-    assert "同時に動かせる数の上限（1件）" in body["run_problems"][0]
+    assert "1時間あたりの実行回数の上限（1回）" in body["run_problems"][0]
+
+
+def test_preview_accepts_a_request_that_would_wait(api_client, manager, task, webhook, monkeypatch):
+    binding, _key = webhook
+    _limit(task, concurrent_runs_limit=1)
+    _run(task, status=RunStatus.RUNNING)
+    api_client.force_login(manager)
+    assert _preview(api_client, binding, _payload()).json()["outcome"] == "accepted"
+    # 空き待ちにできる数を超えるなら断る
+    monkeypatch.setattr("task.limits.MAX_WAITING_RUNS", 1)
+    _run(task, RunLaunch.WEBHOOK, status=RunStatus.WAITING_SLOT)
+    body = _preview(api_client, binding, _payload()).json()
+    assert body["outcome"] == "refused"
+    assert "空きを待っている実行が上限（1件）" in body["run_problems"][0]
 
 
 # --- 設定（タスクを管理できる人。版の外） ---

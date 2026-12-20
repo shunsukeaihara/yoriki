@@ -10,9 +10,10 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from delivery.models import Notification, NotificationEvent
-from run.models import Run, RunLaunch, RunTrigger
+from run.models import Run, RunLaunch, RunStatus, RunTrigger
 from stream.notifier import notify_notification
 from usage import budget as budgets
 from usage.models import BudgetSettings
@@ -21,6 +22,11 @@ from .errors import RunLimitReached
 from .models import SCOPE_PERMISSIONS, TaskDefinition, TaskLimitAlert, TaskLimitKind, TaskScope, can_manage
 
 logger = logging.getLogger(__name__)
+
+# 1つのタスクで空き待ちにできる本番の実行の数と、待てる時間（design.md §9.8）
+MAX_WAITING_RUNS = 100
+WAITING_EXPIRES = timedelta(hours=24)
+WAITING_COMMENT = gettext_lazy("同時に動かせる数の上限に達しているため、空きを待っています。")
 
 # 候補はDjango標準の形（Group・本人・superuser）で探し、所属は can_manage() で判定する（delivery/in_app.py と同じ）
 PERMISSION_BACKEND = "utils.backends.PasswordBackend"
@@ -39,10 +45,14 @@ def effective_limits(task: TaskDefinition, defaults: BudgetSettings | None = Non
     return hourly, concurrent
 
 
-def check_run_limits(task: TaskDefinition, *, notify: bool = True) -> None:
+def check_run_limits(task: TaskDefinition, *, notify: bool = True, wait: bool = False) -> bool:
     """本番の実行を1つ受け付けると上限を超えるなら RunLimitReached。受け付けて上限の数になるなら、受付が確定した後に
     知らせる（`notify` が偽なら知らせない。受け付けずに試すとき）。受付はタスクの行をロックしてから呼ぶので、
-    同じタスクを同時に受け付けても上限を超えない"""
+    同じタスクを同時に受け付けても上限を超えない。
+
+    `wait` が真なら、同時実行数の上限に達しているときは断らずに真を返す（空き待ちにする。design.md §9.8）。そのときは
+    同時実行数の通知を送らない（計上先の上限で空き待ちになるかもしれないので、呼び出し側が始めると決まってから
+    `report_concurrent()` で送る）"""
     hourly, concurrent = effective_limits(task)
     if hourly == 0 or concurrent == 0:
         raise RunLimitReached(_("このタスクは、実行を受け付けない設定になっています。"))
@@ -60,6 +70,8 @@ def check_run_limits(task: TaskDefinition, *, notify: bool = True) -> None:
     if concurrent is not None:
         running = production_runs(task).filter(status__in=budgets.counted_statuses()).count()
         if running >= concurrent:
+            if wait:
+                return True
             raise RunLimitReached(
                 _(
                     "このタスクで同時に動かせる数の上限（%(limit)s件）に達しています。"
@@ -67,8 +79,25 @@ def check_run_limits(task: TaskDefinition, *, notify: bool = True) -> None:
                 )
                 % {"limit": concurrent}
             )
-        if notify and running + 1 == concurrent:
+        if notify and not wait and running + 1 == concurrent:
             report(task, TaskLimitKind.CONCURRENT_RUNS, concurrent)
+    return False
+
+
+def report_concurrent(task: TaskDefinition) -> None:
+    """本番の実行を1つ始めて同時実行数の上限の数になるなら、受付が確定した後に知らせる（タスクの行のロックの中で呼ぶ）"""
+    concurrent = effective_limits(task)[1]
+    if concurrent and production_runs(task).filter(status__in=budgets.counted_statuses()).count() + 1 == concurrent:
+        report(task, TaskLimitKind.CONCURRENT_RUNS, concurrent)
+
+
+def check_waiting(task: TaskDefinition) -> None:
+    """空き待ちにできる数を超えるなら RunLimitReached（入口は429。design.md §9.8）"""
+    if production_runs(task).filter(status=RunStatus.WAITING_SLOT).count() >= MAX_WAITING_RUNS:
+        raise RunLimitReached(
+            _("このタスクで空きを待っている実行が上限（%(limit)s件）に達しています。しばらくしてから試してください。")
+            % {"limit": MAX_WAITING_RUNS}
+        )
 
 
 def report(task: TaskDefinition, kind: TaskLimitKind, limit: int) -> None:

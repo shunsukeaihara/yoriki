@@ -299,3 +299,43 @@ def test_the_list_filters_triggers_that_need_attention(api_client, manager, task
     rows = api_client.get(BINDING_LIST, {"key_needs_rotation": "false"}).json()["results"]
     assert [row["id"] for row in rows] == [binding.uid]
     assert len(api_client.get(BINDING_LIST).json()["results"]) == 2
+
+
+def test_signature_edge_cases(api_client, manager, task):
+    # Authorization は署名のヘッダーにできない（その要求は鍵で認証する）
+    res = _create_binding(
+        api_client, manager, task, name="署名", auth=TriggerAuth.HMAC, secret=SECRET, signature_header="authorization"
+    )
+    assert (res.status_code, list(res.json())) == (400, ["signature_header"])
+    # 貼った秘密は前後の空白も含めてそのまま使う
+    spaced = f" {SECRET} "
+    binding, _created = _github(api_client, manager, task, secret=spaced)
+    assert binding.signing_secret.reveal() == spaced
+    body = json.dumps(_payload()).encode()
+    assert _signed(api_client, task, body).status_code == 401
+    assert _signed(api_client, task, body, spaced).status_code == 202
+
+
+def test_a_long_timestamp_is_refused_without_an_error(api_client, manager, task):
+    res = _create_binding(api_client, manager, task, name="Svix", auth=TriggerAuth.STANDARD_WEBHOOKS)
+    secret = res.json()["key"]
+    api_client.logout()
+    body = b"{}"
+    headers = _standard_headers(secret, body)
+    headers["HTTP_WEBHOOK_TIMESTAMP"] = "9" * 5000
+    assert _post(api_client, task, body, **headers).status_code == 401
+
+
+def test_a_signature_checked_with_an_old_revision_cannot_start_a_run(api_client, manager, task):
+    binding, _created = _github(api_client, manager, task)
+    authenticated = TriggerBinding.objects.select_related("current_revision").get(pk=binding.pk)
+    # 照らした後に署名の形を変えた（新しい版）
+    api_client.force_login(manager)
+    res = api_client.patch(f"{_bindings(task)}{binding.uid}/", {"version": 1, "signature_prefix": ""}, format="json")
+    assert res.json()["version"] == 2
+    with pytest.raises(PayloadError) as exc:
+        receive_webhook(
+            authenticated, body=json.dumps(_payload()).encode(), content_type="application/json", idempotency_key=None
+        )
+    assert exc.value.status == 401
+    assert not Run.objects.exists()

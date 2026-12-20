@@ -15455,7 +15455,7 @@ components:
         secret:
           type: string
           writeOnly: true
-          description: 署名の入口の作成：送り元が作った秘密。空ならYorikiが作り、応答で一度だけ返す
+          description: 署名の入口の作成：送り元が作った秘密（前後の空白も含めてそのまま使う）。空ならYorikiが作り、応答で一度だけ返す
           maxLength: 500
         hourly_receipts_limit:
           type: integer
@@ -20348,7 +20348,7 @@ components:
         secret:
           type: string
           writeOnly: true
-          description: 署名の入口の作成：送り元が作った秘密。空ならYorikiが作り、応答で一度だけ返す
+          description: 署名の入口の作成：送り元が作った秘密（前後の空白も含めてそのまま使う）。空ならYorikiが作り、応答で一度だけ返す
           maxLength: 500
         hourly_receipts_limit:
           type: integer
@@ -20505,7 +20505,7 @@ components:
         secret:
           type: string
           writeOnly: true
-          description: 署名の入口：送り元が作った秘密。空ならYorikiが作り、応答で一度だけ返す
+          description: 署名の入口：送り元が作った秘密（そのまま使う）。空ならYorikiが作り、応答で一度だけ返す
           maxLength: 500
     TriggerBindingUpdateRequest:
       type: object
@@ -20535,7 +20535,7 @@ components:
         secret:
           type: string
           writeOnly: true
-          description: 署名の入口の作成：送り元が作った秘密。空ならYorikiが作り、応答で一度だけ返す
+          description: 署名の入口の作成：送り元が作った秘密（前後の空白も含めてそのまま使う）。空ならYorikiが作り、応答で一度だけ返す
           maxLength: 500
         hourly_receipts_limit:
           type: integer

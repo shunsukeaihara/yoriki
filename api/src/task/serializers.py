@@ -916,8 +916,10 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
         required=False,
         allow_blank=True,
         write_only=True,
-        trim_whitespace=True,
-        help_text=_("署名の入口の作成：送り元が作った秘密。空ならYorikiが作り、応答で一度だけ返す"),
+        trim_whitespace=False,
+        help_text=_(
+            "署名の入口の作成：送り元が作った秘密（前後の空白も含めてそのまま使う）。空ならYorikiが作り、応答で一度だけ返す"
+        ),
     )
     hourly_receipts_limit = serializers.IntegerField(
         min_value=1,
@@ -1206,6 +1208,9 @@ def _signature_content(auth: str, content: dict[str, Any]) -> dict[str, str]:
         raise serializers.ValidationError({"signature_header": _("署名を入れるヘッダーの名前を入力してください")})
     if not all(33 <= ord(c) <= 126 and c not in '()<>@,;:\\"/[]?={}' for c in header):
         raise serializers.ValidationError({"signature_header": _("ヘッダーの名前に使えない文字があります")})
+    # Authorization のある要求は鍵で認証する（署名を照らさない）ので、署名のヘッダーにできない
+    if header.lower() == "authorization":
+        raise serializers.ValidationError({"signature_header": _("Authorization は署名のヘッダーにできません")})
     return {
         "signature_header": header,
         "signature_encoding": content.get("signature_encoding") or SignatureEncoding.HEX,
@@ -1600,7 +1605,8 @@ class TriggerBindingStateSerializer(serializers.Serializer):
         required=False,
         allow_blank=True,
         write_only=True,
-        help_text=_("署名の入口：送り元が作った秘密。空ならYorikiが作り、応答で一度だけ返す"),
+        trim_whitespace=False,
+        help_text=_("署名の入口：送り元が作った秘密（そのまま使う）。空ならYorikiが作り、応答で一度だけ返す"),
     )
 
     def validate_secret(self, value: str) -> str:

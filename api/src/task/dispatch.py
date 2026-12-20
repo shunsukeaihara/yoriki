@@ -931,12 +931,14 @@ def _current_binding(
         .filter(pk=binding.pk)
         .first()
     )
-    # 認証の後に鍵・署名の秘密を作り直していたら断る（署名の入口は鍵のハッシュを持たないので、作った日時で見る）
+    # 認証の後に鍵・署名の秘密を作り直していたら断る（署名の入口は鍵のハッシュを持たないので、作った日時で見る）。
+    # 署名の入口は、署名の形（ヘッダー等）を照らした版から変わっていても断る（今の版の形では確かめていないため）
     if (
         current is None
         or current.deleted
         or current.key_hash != binding.key_hash
         or current.key_rotated != binding.key_rotated
+        or (current.is_signature and current.current_revision_id != binding.current_revision_id)
     ):
         raise PayloadError("invalid_key", _("鍵が正しくありません"), status=401)
     revision = current.current_revision

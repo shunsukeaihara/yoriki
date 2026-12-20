@@ -28,6 +28,7 @@ MIN_SECRET_LENGTH = 16
 MAX_SECRET_LENGTH = 500
 # 照らすヘッダーの値の長さの上限（長すぎるものは比べずに断る）
 MAX_HEADER_LENGTH = 2000
+MAX_TIMESTAMP_DIGITS = 20
 
 
 def new_secret(auth: str) -> str:
@@ -106,7 +107,8 @@ def _verify_standard(secret: str, headers: Mapping[str, str], body: bytes, now: 
     signatures = headers.get("webhook-signature") or ""
     if key is None or not message_id or not (timestamp.isascii() and timestamp.isdigit()) or not signatures:
         return False
-    if max(len(message_id), len(signatures)) > MAX_HEADER_LENGTH:
+    # 時刻は秒の整数（長すぎる数字は整数にしない）
+    if max(len(message_id), len(signatures)) > MAX_HEADER_LENGTH or len(timestamp) > MAX_TIMESTAMP_DIGITS:
         return False
     if abs(now - int(timestamp)) > TIMESTAMP_TOLERANCE:
         return False

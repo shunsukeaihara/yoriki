@@ -6346,7 +6346,7 @@ export interface components {
              *     * `standard_webhooks` - Standard Webhooks
              */
             auth?: components["schemas"]["TriggerAuthEnum"];
-            /** @description 署名の入口の作成：送り元が作った秘密。空ならYorikiが作り、応答で一度だけ返す */
+            /** @description 署名の入口の作成：送り元が作った秘密（前後の空白も含めてそのまま使う）。空ならYorikiが作り、応答で一度だけ返す */
             secret?: string;
             /** @description Webhook：1時間あたりの受付回数の上限（版の外。空なら無制限。超えたら429） */
             hourly_receipts_limit?: number | null;
@@ -8444,7 +8444,7 @@ export interface components {
              * @default key
              */
             auth: components["schemas"]["TriggerAuthEnum"];
-            /** @description 署名の入口の作成：送り元が作った秘密。空ならYorikiが作り、応答で一度だけ返す */
+            /** @description 署名の入口の作成：送り元が作った秘密（前後の空白も含めてそのまま使う）。空ならYorikiが作り、応答で一度だけ返す */
             secret?: string;
             /** @description Webhook：1時間あたりの受付回数の上限（版の外。空なら無制限。超えたら429） */
             hourly_receipts_limit?: number | null;
@@ -8527,7 +8527,7 @@ export interface components {
         };
         /** @description 停止・再開・鍵の作り直し（本文なし。署名の入口の秘密の作り直しでは、送り元が作った秘密を送れる） */
         TriggerBindingStateRequest: {
-            /** @description 署名の入口：送り元が作った秘密。空ならYorikiが作り、応答で一度だけ返す */
+            /** @description 署名の入口：送り元が作った秘密（そのまま使う）。空ならYorikiが作り、応答で一度だけ返す */
             secret?: string;
         };
         /** @description 入口の更新 */
@@ -8548,7 +8548,7 @@ export interface components {
              *     * `standard_webhooks` - Standard Webhooks
              */
             auth?: components["schemas"]["TriggerAuthEnum"];
-            /** @description 署名の入口の作成：送り元が作った秘密。空ならYorikiが作り、応答で一度だけ返す */
+            /** @description 署名の入口の作成：送り元が作った秘密（前後の空白も含めてそのまま使う）。空ならYorikiが作り、応答で一度だけ返す */
             secret?: string;
             /** @description Webhook：1時間あたりの受付回数の上限（版の外。空なら無制限。超えたら429） */
             hourly_receipts_limit?: number | null;

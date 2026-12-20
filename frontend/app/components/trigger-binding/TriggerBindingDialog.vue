@@ -68,7 +68,8 @@ const { onSubmit, loading, errors } = createSubmit({
         name: f.name.trim(),
         extension: TriggerExtension.WEBHOOK,
         auth: f.auth,
-        secret: isSignatureAuth(f.auth) ? f.secret.trim() || undefined : undefined,
+        // 送り元が決めた秘密は前後の空白も含めてそのまま送る
+        secret: isSignatureAuth(f.auth) && f.secret ? f.secret : undefined,
         // 本文の署名の形は、本文の署名の入口だけが使う（ほかでは空で送り、サーバーも空にする）
         signatureHeader: f.auth === TriggerAuth.HMAC ? f.signatureHeader.trim() : '',
         signatureEncoding: f.auth === TriggerAuth.HMAC ? f.signatureEncoding : '',

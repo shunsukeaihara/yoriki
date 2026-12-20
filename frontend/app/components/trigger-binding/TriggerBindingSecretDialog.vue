@@ -27,7 +27,7 @@ const { onSubmit, loading, errors } = createSubmit({
     api
       .tasks(props.binding.task)
       .triggers(props.binding.id)
-      .rotateKey({ secret: f.secret.trim() || undefined }),
+      .rotateKey({ secret: f.secret || undefined }), // 秘密は前後の空白も含めてそのまま送る
   onSuccess: (result) => {
     emit('rotated', result)
     toast.add({ title: t('署名の秘密を作り直しました'), color: 'success' })

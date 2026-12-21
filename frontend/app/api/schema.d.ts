@@ -1505,7 +1505,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description 鍵を作り直す。前の鍵はすぐに使えなくなる。新しい鍵は応答で一度だけ返す */
+        /** @description 鍵（署名の入口では秘密）を作り直す。前の鍵・秘密はすぐに使えなくなる。新しい鍵・Yorikiが作った秘密は応答で一度だけ返す。署名の入口では、送り元が作った秘密を送れる */
         post: operations["app_v1_tasks_triggers_rotate_key_create"];
         delete?: never;
         options?: never;
@@ -6338,6 +6338,18 @@ export interface components {
              */
             extension?: components["schemas"]["TriggerExtensionEnum"];
             name?: string;
+            /**
+             * @description Webhookの認証（鍵か署名。design.md §4.2）。作成のときだけ決め、変えない。スケジュールの入口では使わない
+             *
+             *     * `key` - 鍵（Bearer）
+             *     * `hmac` - 本文の署名
+             *     * `standard_webhooks` - Standard Webhooks
+             */
+            auth?: components["schemas"]["TriggerAuthEnum"];
+            /** @description 署名の入口の作成：送り元が作った秘密（前後の空白も含めてそのまま使う）。空ならYorikiが作り、応答で一度だけ返す */
+            secret?: string;
+            /** @description Webhook：1時間あたりの受付回数の上限（版の外。空なら無制限。超えたら429） */
+            hourly_receipts_limit?: number | null;
             /** @description 今の版。更新では、編集を始めた時点の値を送る（作成では送らない） */
             version?: number;
             /** @description 重複の判定に使う送り元のイベントIDの場所（JSONのpath）。空なら Idempotency-Key ヘッダーか、推奨の形式の event_id。どれもなければ重複を判定せず、送り元が再送すると二重に実行する */
@@ -6346,6 +6358,18 @@ export interface components {
             inputs?: components["schemas"]["TriggerInputRequest"][];
             /** @description payloadの大きさの上限（バイト。既定1MiB、最大10MiB） */
             max_payload_bytes?: number;
+            /** @description 本文の署名：署名を入れるヘッダーの名前（例 X-Hub-Signature-256） */
+            signature_header?: string;
+            /**
+             * @description 本文の署名：署名の書き方（hex・base64。空ならhex）
+             *
+             *     * `` -
+             *     * `hex` - 16進数（hex）
+             *     * `base64` - base64
+             */
+            signature_encoding?: components["schemas"]["SignatureEncodingEnum"] | components["schemas"]["BlankEnum"];
+            /** @description 本文の署名：署名の前に付く文字（例 sha256=。なければ空） */
+            signature_prefix?: string;
             /** @description スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する） */
             schedule?: string;
             /** @description スケジュール：タスクの入力の項目ごとの固定の値（ファイルの項目には渡せない） */
@@ -7038,6 +7062,13 @@ export interface components {
         Session: {
             readonly is_authenticated: boolean;
         };
+        /**
+         * @description * `` -
+         *     * `hex` - 16進数（hex）
+         *     * `base64` - base64
+         * @enum {string}
+         */
+        SignatureEncodingEnum: "hex" | "base64";
         /** @description Skillと公開中の版の概要。中身は版（versions）とDraft（drafts）で扱う */
         Skill: {
             readonly id: string;
@@ -8048,7 +8079,7 @@ export interface components {
             readonly suspended: boolean;
             /** 鍵の先頭 */
             readonly key_prefix: string;
-            /** @description 鍵を作った人がタスクを管理できない（手元に鍵が残っているおそれがあるので、鍵の作り直しを確かめる）。鍵を作り直すと消える */
+            /** @description 鍵・署名の秘密を作った人がタスクを管理できない（手元に残っているおそれがあるので、作り直しを確かめる）。作り直すと消える */
             readonly key_needs_rotation: boolean;
             /**
              * 次の予定時刻
@@ -8126,6 +8157,13 @@ export interface components {
          */
         ToolsEnum: "read" | "write" | "edit" | "glob" | "grep" | "shell" | "job_output" | "job_kill" | "install_python_packages" | "ask_user" | "todo_write" | "datasource_describe" | "datasource_query" | "files_search" | "files_list" | "files_download";
         /**
+         * @description * `key` - 鍵（Bearer）
+         *     * `hmac` - 本文の署名
+         *     * `standard_webhooks` - Standard Webhooks
+         * @enum {string}
+         */
+        TriggerAuthEnum: "key" | "hmac" | "standard_webhooks";
+        /**
          * @description 入口の作成と表示（タスクを管理できる人。authorization.md §5.5）。受け取り方は今の版の値を平らに出す。
          *
          *     タスクはURLで決まり、変えない（付け替えるときは入口を作り直す。作成ではビューが `context["task"]` に入れる）。
@@ -8146,6 +8184,18 @@ export interface components {
             readonly task: string;
             readonly task_info: components["schemas"]["TriggerTask"];
             name: string;
+            /**
+             * @description Webhookの認証（鍵か署名。design.md §4.2）。作成のときだけ決め、変えない。スケジュールの入口では使わない
+             *
+             *     * `key` - 鍵（Bearer）
+             *     * `hmac` - 本文の署名
+             *     * `standard_webhooks` - Standard Webhooks
+             * @default key
+             */
+            auth: components["schemas"]["TriggerAuthEnum"];
+            readonly auth_display: string;
+            /** @description Webhook：1時間あたりの受付回数の上限（版の外。空なら無制限。超えたら429） */
+            hourly_receipts_limit?: number | null;
             /** 停止中 */
             readonly suspended: boolean;
             /** @description 今の版。更新では、編集を始めた時点の値を送る（作成では送らない） */
@@ -8162,6 +8212,25 @@ export interface components {
              * @default 1048576
              */
             max_payload_bytes: number;
+            /**
+             * @description 本文の署名：署名を入れるヘッダーの名前（例 X-Hub-Signature-256）
+             * @default
+             */
+            signature_header: string;
+            /**
+             * @description 本文の署名：署名の書き方（hex・base64。空ならhex）
+             *
+             *     * `` -
+             *     * `hex` - 16進数（hex）
+             *     * `base64` - base64
+             * @default
+             */
+            signature_encoding: components["schemas"]["SignatureEncodingEnum"] | components["schemas"]["BlankEnum"];
+            /**
+             * @description 本文の署名：署名の前に付く文字（例 sha256=。なければ空）
+             * @default
+             */
+            signature_prefix: string;
             /**
              * @description スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する）
              * @default
@@ -8193,7 +8262,7 @@ export interface components {
              */
             readonly key_rotated: string | null;
             readonly key_created_by: components["schemas"]["MinimumUser"] | null;
-            /** @description 鍵を作った人がタスクを管理できない（手元に鍵が残っているおそれがあるので、鍵の作り直しを確かめる）。鍵を作り直すと消える */
+            /** @description 鍵・署名の秘密を作った人がタスクを管理できない（手元に残っているおそれがあるので、作り直しを確かめる）。作り直すと消える */
             readonly key_needs_rotation: boolean;
             readonly created_by: components["schemas"]["MinimumUser"];
             /** Format: date-time */
@@ -8216,6 +8285,18 @@ export interface components {
             readonly task: string;
             readonly task_info: components["schemas"]["TriggerTask"];
             name: string;
+            /**
+             * @description Webhookの認証（鍵か署名。design.md §4.2）。作成のときだけ決め、変えない。スケジュールの入口では使わない
+             *
+             *     * `key` - 鍵（Bearer）
+             *     * `hmac` - 本文の署名
+             *     * `standard_webhooks` - Standard Webhooks
+             * @default key
+             */
+            auth: components["schemas"]["TriggerAuthEnum"];
+            readonly auth_display: string;
+            /** @description Webhook：1時間あたりの受付回数の上限（版の外。空なら無制限。超えたら429） */
+            hourly_receipts_limit?: number | null;
             /** 停止中 */
             readonly suspended: boolean;
             /** @description 今の版。更新では、編集を始めた時点の値を送る（作成では送らない） */
@@ -8232,6 +8313,25 @@ export interface components {
              * @default 1048576
              */
             max_payload_bytes: number;
+            /**
+             * @description 本文の署名：署名を入れるヘッダーの名前（例 X-Hub-Signature-256）
+             * @default
+             */
+            signature_header: string;
+            /**
+             * @description 本文の署名：署名の書き方（hex・base64。空ならhex）
+             *
+             *     * `` -
+             *     * `hex` - 16進数（hex）
+             *     * `base64` - base64
+             * @default
+             */
+            signature_encoding: components["schemas"]["SignatureEncodingEnum"] | components["schemas"]["BlankEnum"];
+            /**
+             * @description 本文の署名：署名の前に付く文字（例 sha256=。なければ空）
+             * @default
+             */
+            signature_prefix: string;
             /**
              * @description スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する）
              * @default
@@ -8263,14 +8363,14 @@ export interface components {
              */
             readonly key_rotated: string | null;
             readonly key_created_by: components["schemas"]["MinimumUser"] | null;
-            /** @description 鍵を作った人がタスクを管理できない（手元に鍵が残っているおそれがあるので、鍵の作り直しを確かめる）。鍵を作り直すと消える */
+            /** @description 鍵・署名の秘密を作った人がタスクを管理できない（手元に残っているおそれがあるので、作り直しを確かめる）。作り直すと消える */
             readonly key_needs_rotation: boolean;
             readonly created_by: components["schemas"]["MinimumUser"];
             /** Format: date-time */
             readonly created: string;
             /** Format: date-time */
             readonly updated: string;
-            /** @description 入口の鍵。いま一度だけ表示する（鍵のないスケジュールの入口では空） */
+            /** @description 入口の鍵か、Yorikiが作った署名の秘密。いま一度だけ表示する（スケジュールの入口と、秘密を貼った署名の入口では空） */
             readonly key: string | null;
         };
         /**
@@ -8290,6 +8390,9 @@ export interface components {
              * Format: date-time
              */
             readonly next_fire_at: string | null;
+            /** 認証 */
+            readonly auth: components["schemas"]["TriggerAuthEnum"];
+            readonly auth_display: string;
             /** 鍵の先頭 */
             readonly key_prefix: string;
             /** 停止中 */
@@ -8303,7 +8406,7 @@ export interface components {
              * Format: date-time
              */
             readonly key_rotated: string | null;
-            /** @description 鍵を作った人がタスクを管理できない（手元に鍵が残っているおそれがあるので、鍵の作り直しを確かめる）。鍵を作り直すと消える */
+            /** @description 鍵・署名の秘密を作った人がタスクを管理できない（手元に残っているおそれがあるので、作り直しを確かめる）。作り直すと消える */
             readonly key_needs_rotation: boolean;
         };
         /** @description 入口の一覧に出すタスク（名前・範囲・部門だけ。定義は返さない） */
@@ -8332,6 +8435,19 @@ export interface components {
              */
             extension: components["schemas"]["TriggerExtensionEnum"];
             name: string;
+            /**
+             * @description Webhookの認証（鍵か署名。design.md §4.2）。作成のときだけ決め、変えない。スケジュールの入口では使わない
+             *
+             *     * `key` - 鍵（Bearer）
+             *     * `hmac` - 本文の署名
+             *     * `standard_webhooks` - Standard Webhooks
+             * @default key
+             */
+            auth: components["schemas"]["TriggerAuthEnum"];
+            /** @description 署名の入口の作成：送り元が作った秘密（前後の空白も含めてそのまま使う）。空ならYorikiが作り、応答で一度だけ返す */
+            secret?: string;
+            /** @description Webhook：1時間あたりの受付回数の上限（版の外。空なら無制限。超えたら429） */
+            hourly_receipts_limit?: number | null;
             /** @description 今の版。更新では、編集を始めた時点の値を送る（作成では送らない） */
             version?: number;
             /**
@@ -8346,6 +8462,25 @@ export interface components {
              * @default 1048576
              */
             max_payload_bytes: number;
+            /**
+             * @description 本文の署名：署名を入れるヘッダーの名前（例 X-Hub-Signature-256）
+             * @default
+             */
+            signature_header: string;
+            /**
+             * @description 本文の署名：署名の書き方（hex・base64。空ならhex）
+             *
+             *     * `` -
+             *     * `hex` - 16進数（hex）
+             *     * `base64` - base64
+             * @default
+             */
+            signature_encoding: components["schemas"]["SignatureEncodingEnum"] | components["schemas"]["BlankEnum"];
+            /**
+             * @description 本文の署名：署名の前に付く文字（例 sha256=。なければ空）
+             * @default
+             */
+            signature_prefix: string;
             /**
              * @description スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する）
              * @default
@@ -8372,6 +8507,12 @@ export interface components {
             readonly inputs: components["schemas"]["TriggerInput"][];
             /** Payloadの大きさの上限 */
             readonly max_payload_bytes: number;
+            /** 署名のヘッダー */
+            readonly signature_header: string;
+            /** 署名の書き方 */
+            readonly signature_encoding: components["schemas"]["SignatureEncodingEnum"] | components["schemas"]["BlankEnum"];
+            /** 署名の前に付く文字 */
+            readonly signature_prefix: string;
             /** Cron式 */
             readonly schedule: string;
             /** 入力の値 */
@@ -8384,6 +8525,11 @@ export interface components {
             /** Format: date-time */
             readonly created: string;
         };
+        /** @description 停止・再開・鍵の作り直し（本文なし。署名の入口の秘密の作り直しでは、送り元が作った秘密を送れる） */
+        TriggerBindingStateRequest: {
+            /** @description 署名の入口：送り元が作った秘密（そのまま使う）。空ならYorikiが作り、応答で一度だけ返す */
+            secret?: string;
+        };
         /** @description 入口の更新 */
         TriggerBindingUpdateRequest: {
             /**
@@ -8394,6 +8540,18 @@ export interface components {
              */
             extension?: components["schemas"]["TriggerExtensionEnum"];
             name?: string;
+            /**
+             * @description Webhookの認証（鍵か署名。design.md §4.2）。作成のときだけ決め、変えない。スケジュールの入口では使わない
+             *
+             *     * `key` - 鍵（Bearer）
+             *     * `hmac` - 本文の署名
+             *     * `standard_webhooks` - Standard Webhooks
+             */
+            auth?: components["schemas"]["TriggerAuthEnum"];
+            /** @description 署名の入口の作成：送り元が作った秘密（前後の空白も含めてそのまま使う）。空ならYorikiが作り、応答で一度だけ返す */
+            secret?: string;
+            /** @description Webhook：1時間あたりの受付回数の上限（版の外。空なら無制限。超えたら429） */
+            hourly_receipts_limit?: number | null;
             /** @description 今の版。更新では、編集を始めた時点の値を送る（作成では送らない） */
             version?: number;
             /** @description 重複の判定に使う送り元のイベントIDの場所（JSONのpath）。空なら Idempotency-Key ヘッダーか、推奨の形式の event_id。どれもなければ重複を判定せず、送り元が再送すると二重に実行する */
@@ -8402,6 +8560,18 @@ export interface components {
             inputs?: components["schemas"]["TriggerInputRequest"][];
             /** @description payloadの大きさの上限（バイト。既定1MiB、最大10MiB） */
             max_payload_bytes?: number;
+            /** @description 本文の署名：署名を入れるヘッダーの名前（例 X-Hub-Signature-256） */
+            signature_header?: string;
+            /**
+             * @description 本文の署名：署名の書き方（hex・base64。空ならhex）
+             *
+             *     * `` -
+             *     * `hex` - 16進数（hex）
+             *     * `base64` - base64
+             */
+            signature_encoding?: components["schemas"]["SignatureEncodingEnum"] | components["schemas"]["BlankEnum"];
+            /** @description 本文の署名：署名の前に付く文字（例 sha256=。なければ空） */
+            signature_prefix?: string;
             /** @description スケジュール：cron式（分・時・日・月・曜日。基盤のタイムゾーンで解釈する） */
             schedule?: string;
             /** @description スケジュール：タスクの入力の項目ごとの固定の値（ファイルの項目には渡せない） */
@@ -11873,7 +12043,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TriggerBindingStateRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["TriggerBindingStateRequest"];
+                "multipart/form-data": components["schemas"]["TriggerBindingStateRequest"];
+            };
+        };
         responses: {
             200: {
                 headers: {
@@ -12379,7 +12555,7 @@ export interface operations {
                     "application/json": components["schemas"]["HookError"];
                 };
             };
-            /** @description 鍵がないか、正しくない */
+            /** @description 鍵・署名がないか、正しくない */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -12422,7 +12598,7 @@ export interface operations {
                     "application/json": components["schemas"]["HookError"];
                 };
             };
-            /** @description タスク単位の受付頻度・同時実行数の上限に達している（design.md §9.3。しばらくしてから送り直す） */
+            /** @description 入口ごと・タスク単位の受付頻度の上限に達している（design.md §4.2・§9.3。しばらくしてから送り直す） */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -15427,6 +15603,8 @@ export interface operations {
             query?: {
                 /** @description The pagination cursor value. */
                 cursor?: string;
+                /** @description 真なら、鍵・署名の秘密を作った人がタスクを管理できない入口（警告のあるもの）だけ */
+                key_needs_rotation?: boolean;
                 /** @description Which field to use when ordering the results. */
                 ordering?: string;
                 /** @description Number of results to return per page. */

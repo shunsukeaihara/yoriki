@@ -12,6 +12,7 @@
 
 import operator
 import secrets
+from datetime import timedelta
 from decimal import Decimal
 from enum import Enum
 from functools import reduce
@@ -28,7 +29,7 @@ from django.utils.translation import gettext_lazy as _
 
 from plugin import builtin, registry
 from user.models import Department, manageable_department_ids
-from utils.fields import NanoidField
+from utils.fields import EncryptedSecretField, NanoidField
 from utils.permissions import AppPermission
 
 from .errors import VersionConflict
@@ -457,6 +458,27 @@ MAX_PAYLOAD_BYTES = 10 * 1024 * 1024
 # 鍵の形。見分け用に先頭の数文字（KEY_PREFIX_LENGTH）だけを保存して画面に出す
 WEBHOOK_KEY_PREFIX = "yrk_wh_"
 KEY_PREFIX_LENGTH = len(WEBHOOK_KEY_PREFIX) + 6
+# Webhookの重複のキーを判定に使う期間（受けてから。固定。design.md §4.2）
+DEDUP_KEY_TTL = timedelta(days=30)
+
+
+class TriggerAuth(models.TextChoices):
+    """Webhookの入口の認証（design.md §4.2）。作成のときに決め、変えない"""
+
+    KEY = "key", _("鍵（Bearer）")
+    # 本文のHMAC-SHA256を、入口の版で決めたヘッダーに入れる形（GitHub・Shopify等）
+    HMAC = "hmac", _("本文の署名")
+    STANDARD_WEBHOOKS = "standard_webhooks", _("Standard Webhooks")
+
+
+SIGNATURE_AUTHS = (TriggerAuth.HMAC, TriggerAuth.STANDARD_WEBHOOKS)
+
+
+class SignatureEncoding(models.TextChoices):
+    """本文の署名の書き方"""
+
+    HEX = "hex", _("16進数（hex）")
+    BASE64 = "base64", _("base64")
 
 
 class TriggerBindingQuerySet(models.QuerySet):
@@ -481,7 +503,9 @@ class TriggerBinding(models.Model):
         TaskDefinition, on_delete=models.PROTECT, related_name="triggers", verbose_name=_("タスク")
     )
     name = models.CharField(_("名前"), max_length=100)
-    # スケジュールの入口は鍵を持たない（空）
+    # 認証の方法（Webhook。作成のときに決めて変えない）。スケジュールの入口では使わない
+    auth = models.CharField(_("認証"), max_length=30, choices=TriggerAuth.choices, default=TriggerAuth.KEY)
+    # スケジュールの入口と署名の入口は鍵を持たない（空）
     key_hash = models.CharField(_("鍵のハッシュ"), max_length=64, unique=True, null=True, blank=True, editable=False)
     key_prefix = models.CharField(_("鍵の先頭"), max_length=20, blank=True, default="", editable=False)
     current_revision = models.ForeignKey(
@@ -497,8 +521,12 @@ class TriggerBinding(models.Model):
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", verbose_name=_("作成者")
     )
+    # 署名の入口の秘密（design.md §4.2）。暗号化して保存し、画面・APIには出さない
+    signing_secret = EncryptedSecretField(_("署名の秘密"), default="")
+    # 鍵・署名の秘密を作った（貼った）日時。受付ではこれが変わっていないか確かめる（作り直した後に古い鍵・秘密で
+    # 認証した要求でRunを作らない）
     key_rotated = models.DateTimeField(_("鍵を作った日時"), null=True, blank=True)
-    # 鍵を最後に作った人。空なら、誰の手元に鍵があるか分からない（この項目を足す前に作った鍵）
+    # 鍵・署名の秘密を最後に作った人。空なら、誰の手元に鍵があるか分からない（この項目を足す前に作った鍵）
     key_created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -511,6 +539,10 @@ class TriggerBinding(models.Model):
     # スケジュールの入口の次の予定時刻（design.md §4.2）。版の保存・停止を解いたときに今から計算し直す。
     # 実行される日がなくなった（式に合う日がない）ときと、Webhookの入口では空
     next_fire_at = models.DateTimeField(_("次の予定時刻"), null=True, blank=True, db_index=True)
+    # Webhookの入口の1時間あたりの受付回数の上限（design.md §4.2）。版の外に持つ。空なら無制限
+    hourly_receipts_limit = models.PositiveIntegerField(
+        _("1時間あたりの受付回数の上限"), null=True, blank=True, validators=[MinValueValidator(1)]
+    )
 
     created = models.DateTimeField(auto_now_add=True, db_index=True)
     updated = models.DateTimeField(auto_now=True)
@@ -521,6 +553,10 @@ class TriggerBinding(models.Model):
     class Meta:
         verbose_name = _("タスクの入口")
         verbose_name_plural = verbose_name
+        constraints = [
+            # 1つのタスクの中で名前を重ねない（消した入口は除く。design.md §4.2）
+            models.UniqueConstraint(fields=["task", "name"], condition=Q(deleted=False), name="uniq_trigger_name"),
+        ]
 
     def __str__(self):
         return self.name
@@ -545,9 +581,14 @@ class TriggerBinding(models.Model):
         return registry.display_name(self.extension)
 
     @property
+    def is_signature(self) -> bool:
+        """署名で認証するWebhookの入口"""
+        return not self.is_schedule and self.auth in SIGNATURE_AUTHS
+
+    @property
     def key_needs_rotation(self) -> bool:
-        """鍵を作った人がタスクを管理できない（手元に鍵が残っているおそれがある）。表示のときに今の権限で判定し、
-        鍵を作り直すと消える。自動では止めない（authorization.md §5.5）。鍵のないスケジュールの入口は偽"""
+        """鍵・署名の秘密を作った人がタスクを管理できない（手元に残っているおそれがある）。表示のときに今の権限で
+        判定し、鍵・秘密を作り直すと消える。自動では止めない（authorization.md §5.5）。スケジュールの入口は偽"""
         if self.is_schedule:
             return False
         return self.key_created_by is None or not self.task.can(self.key_created_by, TaskAction.MANAGE)
@@ -575,6 +616,13 @@ class TriggerBinding(models.Model):
         key = WEBHOOK_KEY_PREFIX + secrets.token_urlsafe(32)
         return key, hash_hook_key(key), key[:KEY_PREFIX_LENGTH]
 
+    @staticmethod
+    def new_secret(auth: str) -> str:
+        """署名の秘密を作る（Standard Webhooksは `whsec_` とbase64の形）"""
+        from .signature import new_secret  # noqa: PLC0415  循環しないよう使うときに読む
+
+        return new_secret(auth)
+
     @classmethod
     @transaction.atomic
     def create_with_revision(
@@ -586,11 +634,28 @@ class TriggerBinding(models.Model):
         change_reason: str = "",
         content: dict[str, Any],
         extension: str = builtin.WEBHOOK_TRIGGER,
+        auth: str = TriggerAuth.KEY,
+        secret: str = "",
+        hourly_receipts_limit: int | None = None,
     ) -> tuple["TriggerBinding", str]:
-        """入口と最初の版を作る。（入口、鍵）。鍵はここでだけ返す（スケジュールの入口は鍵を持たず、空文字）"""
+        """入口と最初の版を作る。（入口、鍵か作った署名の秘密）。鍵・作った秘密はここでだけ返す（スケジュールの
+        入口と、秘密を貼った署名の入口では空文字）"""
         if extension == SCHEDULE_TRIGGER:
             binding = cls.objects.create(task=task, name=name, extension=extension, created_by=actor)
             key = ""
+        elif auth in SIGNATURE_AUTHS:
+            key = "" if secret else cls.new_secret(auth)
+            binding = cls.objects.create(
+                task=task,
+                name=name,
+                extension=extension,
+                auth=auth,
+                signing_secret=secret or key,
+                key_rotated=timezone.now(),
+                key_created_by=actor,
+                created_by=actor,
+                hourly_receipts_limit=hourly_receipts_limit,
+            )
         else:
             key, key_hash, prefix = cls.new_key()
             binding = cls.objects.create(
@@ -602,6 +667,7 @@ class TriggerBinding(models.Model):
                 key_rotated=timezone.now(),
                 key_created_by=actor,
                 created_by=actor,
+                hourly_receipts_limit=hourly_receipts_limit,
             )
         binding.revise(actor=actor, expected_version=0, change_reason=change_reason, **content)
         return binding, key
@@ -636,20 +702,33 @@ class TriggerBinding(models.Model):
         return revision
 
     @transaction.atomic
-    def rotate_key(self, *, actor) -> str:
-        """鍵を作り直す。前の鍵はすぐに使えなくなる。新しい鍵はここでだけ返す"""
-        key, key_hash, prefix = self.new_key()
+    def rotate_key(self, *, actor, secret: str = "") -> str:
+        """鍵（署名の入口では秘密）を作り直す。前の鍵・秘密はすぐに使えなくなる。新しい鍵・作った秘密はここでだけ
+        返す（署名の秘密を貼ったときは空文字）"""
         current = TriggerBinding.objects.select_for_update(of=("self",)).get(pk=self.pk)
-        current.key_hash, current.key_prefix, current.key_rotated = key_hash, prefix, timezone.now()
-        current.key_created_by = actor
-        current.save(update_fields=["key_hash", "key_prefix", "key_rotated", "key_created_by", "updated"])
-        self.key_hash, self.key_prefix, self.key_rotated = key_hash, prefix, current.key_rotated
-        self.key_created_by = actor
+        current.key_rotated, current.key_created_by = timezone.now(), actor
+        if current.is_signature:
+            key = "" if secret else self.new_secret(current.auth)
+            current.signing_secret = secret or key
+            current.save(update_fields=["signing_secret", "key_rotated", "key_created_by", "updated"])
+            self.signing_secret = current.signing_secret
+        else:
+            key, current.key_hash, current.key_prefix = self.new_key()
+            current.save(update_fields=["key_hash", "key_prefix", "key_rotated", "key_created_by", "updated"])
+            self.key_hash, self.key_prefix = current.key_hash, current.key_prefix
+        self.key_rotated, self.key_created_by = current.key_rotated, actor
         return key
 
 
 # 入口の版に入れる項目。変えると新しい版になる（Webhook、スケジュール）
-WEBHOOK_REVISION_FIELDS = ("event_id_path", "inputs", "max_payload_bytes")
+WEBHOOK_REVISION_FIELDS = (
+    "event_id_path",
+    "inputs",
+    "max_payload_bytes",
+    "signature_header",
+    "signature_encoding",
+    "signature_prefix",
+)
 SCHEDULE_REVISION_FIELDS = ("schedule", "input_values", "unattended_connectors")
 TRIGGER_REVISION_FIELDS = (*WEBHOOK_REVISION_FIELDS, *SCHEDULE_REVISION_FIELDS)
 
@@ -659,6 +738,8 @@ class TriggerBindingRevision(models.Model):
 
     - `event_id_path`：重複の判定に使う送り元のイベントIDの場所（JSONのpath。例 `$.event.id`）。空なら
       `Idempotency-Key` ヘッダーか、推奨の形式の `event_id`（どれもなければ判定しない）
+    - `signature_header`・`signature_encoding`・`signature_prefix`（本文の署名の入口）：署名を入れるヘッダーの名前、
+      署名の書き方（hex・base64）、署名の前に付く文字（例 `sha256=`）。ほかの入口では空
     - `inputs`：項目の取り出し。`[{"name": "vendor", "path": "$.data.vendor_name"}]`。型と必須かどうかは、
       タスクの版の入力の項目の定義で決める。空なら、推奨の形式の `inputs` をそのまま入力の値にする
     - `schedule`（スケジュール）：cron式（5項目。基盤のタイムゾーンで解釈する。task/cron.py）
@@ -674,6 +755,11 @@ class TriggerBindingRevision(models.Model):
     event_id_path = models.CharField(_("イベントIDの場所"), max_length=200, blank=True)
     inputs = models.JSONField(_("項目の取り出し"), default=list)
     max_payload_bytes = models.PositiveIntegerField(_("payloadの大きさの上限"), default=DEFAULT_MAX_PAYLOAD_BYTES)
+    signature_header = models.CharField(_("署名のヘッダー"), max_length=100, blank=True, default="")
+    signature_encoding = models.CharField(
+        _("署名の書き方"), max_length=10, choices=SignatureEncoding.choices, blank=True, default=""
+    )
+    signature_prefix = models.CharField(_("署名の前に付く文字"), max_length=50, blank=True, default="")
     schedule = models.CharField(_("cron式"), max_length=100, blank=True, default="")
     input_values = models.JSONField(_("入力の値"), default=dict, blank=True)
     unattended_connectors = models.BooleanField(_("個人Connectorを無人で使う"), default=False)
@@ -698,7 +784,9 @@ class TriggerReceipt(models.Model):
 
     重複のキー（送り元のイベントIDか `Idempotency-Key`）があれば、入口ごとに一意にする。同じキーと同じ入力の再送には
     既存のRunを返し、同じキーで違う入力は断る。入口の版が変わっても、同じ受信の再送で新しいRunを作らない。
-    キーがなければ重複の判定をせず、届くたびに新しいRunを作る。キーは今は消さずに持ち続ける
+    キーがなければ重複の判定をせず、届くたびに新しいRunを作る。Webhookのキーは受けてから30日（DEDUP_KEY_TTL）で
+    判定に使わなくなる。同じキーが後で届いたら、前の受付の `dedup_expired` を立ててから新しい受付を作る（キーは
+    消さずに残し、受付の履歴に出す）
 
     スケジュールの入口では、重複のキーは予定時刻（`schedule:` と時刻）。始められなかった予定も、Runを空にして
     理由（`failure`）を残す（design.md §4.2）
@@ -714,6 +802,8 @@ class TriggerReceipt(models.Model):
     # 空なら重複を判定しない
     # 出所（event:・idempotency:）を付けて持つ
     dedup_key = models.CharField(_("重複のキー"), max_length=220, blank=True)
+    # 期限を過ぎて同じキーの新しい受付を作った（このキーは判定に使わない）
+    dedup_expired = models.BooleanField(_("重複のキーの期限切れ"), default=False)
     payload_sha256 = models.CharField(_("入力のハッシュ"), max_length=64)
     payload_size = models.PositiveIntegerField(_("payloadの大きさ"))
     content_type = models.CharField(_("形式"), max_length=100)
@@ -740,7 +830,9 @@ class TriggerReceipt(models.Model):
         verbose_name_plural = verbose_name
         constraints = [
             models.UniqueConstraint(
-                fields=["binding", "dedup_key"], condition=~Q(dedup_key=""), name="uniq_trigger_dedup_key"
+                fields=["binding", "dedup_key"],
+                condition=~Q(dedup_key="") & Q(dedup_expired=False),
+                name="uniq_trigger_dedup_key",
             ),
         ]
 
@@ -778,5 +870,5 @@ class TaskLimitAlert(models.Model):
 
 
 auditlog.register(TaskDefinition)
-auditlog.register(TriggerBinding, exclude_fields=["key_hash", "updated"])
+auditlog.register(TriggerBinding, exclude_fields=["key_hash", "signing_secret", "updated"])
 auditlog.register(TriggerBindingRevision)

@@ -125,9 +125,15 @@ const binding: TriggerBinding = {
     ],
   },
   name: '経費SaaS',
+  auth: TriggerAuth.KEY,
+  authDisplay: '鍵（Bearer）',
+  hourlyReceiptsLimit: null,
   suspended: false,
   version: 3,
   eventIdPath: '$.event.id',
+  signatureHeader: '',
+  signatureEncoding: '',
+  signaturePrefix: '',
   inputs: [
     { name: 'vendor', path: '$.data.vendor_name' },
     // タスクから消した項目の取り出し（受付時には使わない）

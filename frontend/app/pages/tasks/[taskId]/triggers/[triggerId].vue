@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * タスクの入口の画面（タスクを管理できる人。authorization.md §5.5）。Webhookは受け取り方の編集（保存のたびに版）、
- * サンプルのpayloadで試す、受付の履歴、版の履歴、停止・鍵の作り直し・削除。スケジュールは、いつ動かすか・入力の値の
+ * サンプルのpayloadで試す、受付の履歴、版の履歴、停止・鍵（署名の入口では秘密）の作り直し・削除。スケジュールは、いつ動かすか・入力の値の
  * 編集（保存のたびに版）、これから動く時刻、受付の履歴（始められなかった理由を含む）、版の履歴、停止・削除（design.md §4.2）
  */
 import { AxiosError } from 'axios'
@@ -24,6 +24,7 @@ const backPath = `/tasks/${taskId}?tab=triggers`
 const formRef = ref<InstanceType<typeof TriggerBindingForm> | null>(null)
 const scheduleFormRef = ref<InstanceType<typeof TriggerBindingScheduleForm> | null>(null)
 const isSchedule = computed(() => binding.value?.extension === TriggerExtension.SCHEDULE)
+const isSignature = computed(() => !isSchedule.value && isSignatureAuth(binding.value?.auth))
 // 保存のボタンが使うフォーム
 const activeForm = computed(() => (isSchedule.value ? scheduleFormRef.value : formRef.value))
 const tab = ref('settings')
@@ -31,7 +32,7 @@ const revisionsReloadKey = ref(0)
 const receiptsReloadKey = ref(0)
 // 編集の間に他の人が版を作っていた（409）。最新の状態を読み込んでから編集し直す
 const conflicted = ref(false)
-// 作り直した鍵。この画面を閉じるまで表示する（サーバーは二度と返さない）
+// 作り直した鍵・Yorikiが作った署名の秘密。この画面を閉じるまで表示する（サーバーは二度と返さない）
 const issuedKey = ref<string | null>(null)
 const busy = ref(false)
 
@@ -107,12 +108,17 @@ const onRotate = async () => {
   })
 }
 
+const onSecretRotated = ({ key, ...rest }: TriggerBindingKey) => {
+  issuedKey.value = key
+  binding.value = rest
+}
+
 const onDelete = async () => {
   const ok = await confirm({
     title: t('入口を削除しますか？'),
     description: isSchedule.value
       ? t('「{name}」は、これから動きません。動いているRunは止めません', { name: binding.value?.name ?? '' })
-      : t('「{name}」の鍵はすぐに使えなくなります。受け付けたRunは止めません', {
+      : t('「{name}」の鍵・署名の秘密はすぐに使えなくなります。受け付けたRunは止めません', {
           name: binding.value?.name ?? '',
         }),
     confirmLabel: t('削除'),
@@ -155,7 +161,12 @@ const tabs = computed(() => [
               {{ $t('停止を解く') }}
             </DBtn>
             <DBtn v-else color="neutral" variant="outline" :loading="busy" @click="onSuspend">{{ $t('停止') }}</DBtn>
-            <DBtn v-if="!isSchedule" color="neutral" variant="outline" :loading="busy" @click="onRotate">
+            <TriggerBindingSecretDialog v-if="isSignature" :binding="binding" @rotated="onSecretRotated">
+              <template #trigger="{ on }">
+                <DBtn color="neutral" variant="outline" :loading="busy" v-on="on">{{ $t('秘密を作り直す') }}</DBtn>
+              </template>
+            </TriggerBindingSecretDialog>
+            <DBtn v-else-if="!isSchedule" color="neutral" variant="outline" :loading="busy" @click="onRotate">
               {{ $t('鍵を作り直す') }}
             </DBtn>
             <DBtn color="error" variant="ghost" icon="i-lucide-trash-2" :aria-label="$t('削除')" @click="onDelete">
@@ -177,7 +188,11 @@ const tabs = computed(() => [
             isSchedule ? $t('停止中です。予定時刻になっても動きません') : $t('停止中です。新しい要求を受け付けません')
           "
         />
-        <TriggerBindingKeyWarning v-if="binding.keyNeedsRotation" :created-by="binding.keyCreatedBy" />
+        <TriggerBindingKeyWarning
+          v-if="binding.keyNeedsRotation"
+          :created-by="binding.keyCreatedBy"
+          :signature="isSignature"
+        />
         <UAlert
           v-if="conflicted"
           color="warning"
@@ -190,9 +205,13 @@ const tabs = computed(() => [
         />
         <IntegrationIssuedSecret
           v-if="issuedKey"
-          :label="$t('新しい鍵')"
+          :label="isSignature ? $t('新しい署名の秘密') : $t('新しい鍵')"
           :value="issuedKey"
-          :description="$t('送り元の設定を、この鍵に変えてください。鍵はこの画面を閉じると表示できません')"
+          :description="
+            isSignature
+              ? $t('送り元の設定を、この秘密に変えてください。秘密はこの画面を閉じると表示できません')
+              : $t('送り元の設定を、この鍵に変えてください。鍵はこの画面を閉じると表示できません')
+          "
         />
         <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
           <dt class="text-muted">{{ $t('起動するタスク') }}</dt>
@@ -215,11 +234,21 @@ const tabs = computed(() => [
             <dd>
               <code class="break-all text-xs">POST {{ hookUrl(binding.url) }}</code>
             </dd>
-            <dt class="text-muted">{{ $t('鍵') }}</dt>
+            <dt class="text-muted">{{ $t('認証') }}</dt>
             <dd>
-              <code class="text-xs">Authorization: Bearer {{ binding.keyPrefix }}…</code>
+              <template v-if="isSignature">
+                <span>{{ binding.authDisplay }}</span>
+                <span class="ml-2 text-xs text-muted">{{
+                  $t('署名の入口では、実行の状態を確かめる口は使えません。結果は失敗の通知先で知ります')
+                }}</span>
+              </template>
+              <code v-else class="text-xs">Authorization: Bearer {{ binding.keyPrefix }}…</code>
               <span v-if="binding.keyRotated" class="ml-2 text-xs text-muted">
-                {{ $t('鍵を作った日時：{date}', { date: formatDatetime(binding.keyRotated) }) }}
+                {{
+                  isSignature
+                    ? $t('秘密を設定した日時：{date}', { date: formatDatetime(binding.keyRotated) })
+                    : $t('鍵を作った日時：{date}', { date: formatDatetime(binding.keyRotated) })
+                }}
                 <template v-if="binding.keyCreatedBy">
                   （{{ binding.keyCreatedBy.displayName || binding.keyCreatedBy.email }}）
                 </template>

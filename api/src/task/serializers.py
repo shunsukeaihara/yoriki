@@ -38,7 +38,7 @@ from utils.serializers import ReadOnlyModelSerializer
 from . import checks
 from .cron import CronError
 from .cron import parse as parse_cron
-from .dispatch import plan_run, received_run
+from .dispatch import plan_run, receipt_limit_reached, received_run
 from .errors import CannotRun, VersionConflict
 from .inputs import InputFile, clean_inputs, render
 from .models import (
@@ -46,17 +46,21 @@ from .models import (
     MAX_PAYLOAD_BYTES,
     REVISION_FIELDS,
     SCHEDULE_TRIGGER,
+    SIGNATURE_AUTHS,
     TRIGGER_REVISION_FIELDS,
     WEBHOOK_TASK_SCOPES,
+    SignatureEncoding,
     TaskAction,
     TaskDefinition,
     TaskDefinitionRevision,
     TaskInputType,
     TaskScope,
+    TriggerAuth,
     TriggerBinding,
     TriggerBindingRevision,
     TriggerReceipt,
 )
+from .signature import check_secret
 from .webhook import PayloadError, dedup_key, input_values, parse_path, parse_payload
 
 MAX_PROMPT_TEMPLATE = 20_000
@@ -106,8 +110,8 @@ class TaskInputSerializer(serializers.Serializer):
 
 
 KEY_NEEDS_ROTATION_HELP = _(
-    "鍵を作った人がタスクを管理できない（手元に鍵が残っているおそれがあるので、鍵の作り直しを確かめる）。"
-    "鍵を作り直すと消える"
+    "鍵・署名の秘密を作った人がタスクを管理できない（手元に残っているおそれがあるので、作り直しを確かめる）。"
+    "作り直すと消える"
 )
 
 
@@ -898,6 +902,32 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
     )
     task_info = TriggerTaskSerializer(source="task", read_only=True)
     name = serializers.CharField(max_length=100)
+    auth = serializers.ChoiceField(
+        choices=TriggerAuth.choices,
+        required=False,
+        default=TriggerAuth.KEY,
+        help_text=_(
+            "Webhookの認証（鍵か署名。design.md §4.2）。作成のときだけ決め、変えない。スケジュールの入口では使わない"
+        ),
+    )
+    auth_display = serializers.CharField(source="get_auth_display", read_only=True)
+    secret = serializers.CharField(
+        max_length=500,
+        required=False,
+        allow_blank=True,
+        write_only=True,
+        trim_whitespace=False,
+        help_text=_(
+            "署名の入口の作成：送り元が作った秘密（前後の空白も含めてそのまま使う）。空ならYorikiが作り、応答で一度だけ返す"
+        ),
+    )
+    hourly_receipts_limit = serializers.IntegerField(
+        min_value=1,
+        required=False,
+        allow_null=True,
+        default=None,
+        help_text=_("Webhook：1時間あたりの受付回数の上限（版の外。空なら無制限。超えたら429）"),
+    )
     version = serializers.IntegerField(
         source="version_number",
         min_value=0,
@@ -929,6 +959,31 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
         required=False,
         default=DEFAULT_MAX_PAYLOAD_BYTES,
         help_text=_("payloadの大きさの上限（バイト。既定1MiB、最大10MiB）"),
+    )
+    signature_header = serializers.CharField(
+        source="current_revision.signature_header",
+        max_length=100,
+        required=False,
+        allow_blank=True,
+        default="",
+        help_text=_("本文の署名：署名を入れるヘッダーの名前（例 X-Hub-Signature-256）"),
+    )
+    signature_encoding = serializers.ChoiceField(
+        source="current_revision.signature_encoding",
+        choices=[("", ""), *SignatureEncoding.choices],
+        required=False,
+        allow_blank=True,
+        default="",
+        help_text=_("本文の署名：署名の書き方（hex・base64。空ならhex）"),
+    )
+    signature_prefix = serializers.CharField(
+        source="current_revision.signature_prefix",
+        max_length=50,
+        required=False,
+        allow_blank=True,
+        default="",
+        trim_whitespace=False,
+        help_text=_("本文の署名：署名の前に付く文字（例 sha256=。なければ空）"),
     )
     schedule = serializers.CharField(
         source="current_revision.schedule",
@@ -970,6 +1025,10 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
             "task",
             "task_info",
             "name",
+            "auth",
+            "auth_display",
+            "secret",
+            "hourly_receipts_limit",
             "suspended",
             "version",
             *TRIGGER_REVISION_FIELDS,
@@ -1036,8 +1095,10 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
             if "version_number" not in attrs:
                 raise serializers.ValidationError({"version": _("編集を始めた時点の版を送ってください")})
             task = self.instance.task
-            # 種類は作成のときだけ決める
+            # 種類と認証は作成のときだけ決める（秘密は作り直しで変える）
             attrs.pop("extension", None)
+            attrs.pop("auth", None)
+            attrs.pop("secret", None)
             extension = self.instance.extension
         if "name" in attrs:
             attrs["name"] = attrs["name"].strip()
@@ -1051,8 +1112,19 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
             attrs["content"] = _schedule_content(
                 task, content, check_inputs=self.instance is None or "input_values" in sent
             )
+            attrs.pop("auth", None)
+            attrs.pop("secret", None)
+            attrs.pop("hourly_receipts_limit", None)
             return attrs
         content.update({"schedule": "", "input_values": {}, "unattended_connectors": False})
+        auth = self.instance.auth if self.instance else attrs.get("auth", TriggerAuth.KEY)
+        content.update(_signature_content(auth, content))
+        if self.instance is None:
+            secret = attrs.get("secret", "")
+            if auth not in SIGNATURE_AUTHS:
+                attrs["secret"] = ""
+            elif secret and (error := check_secret(auth, secret)):
+                raise serializers.ValidationError({"secret": error})
         # タスクの今の版にない項目は取り出せない。確かめるのは作成時と取り出しを送ったときだけ（タスクから項目を
         # 消した後も、名前や上限は変えられるように。消した項目の取り出しは受付時に使わない）
         sent_inputs = sent.get("inputs", []) if self.instance else content["inputs"]
@@ -1074,6 +1146,7 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
         if task.deleted:
             raise Conflict()
         _check_failure_notice(task)
+        _check_name(task, validated_data["name"])
         binding, key = TriggerBinding.create_with_revision(
             task=task,
             name=validated_data["name"],
@@ -1081,6 +1154,9 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
             change_reason=validated_data.get("change_reason", ""),
             content=validated_data["content"],
             extension=validated_data.get("extension", builtin.WEBHOOK_TRIGGER),
+            auth=validated_data.get("auth", TriggerAuth.KEY),
+            secret=validated_data.get("secret", ""),
+            hourly_receipts_limit=validated_data.get("hourly_receipts_limit"),
         )
         binding.issued_key = key or None  # type: ignore[attr-defined]
         return binding
@@ -1104,10 +1180,42 @@ class TriggerBindingSerializer(serializers.ModelSerializer):
             raise Conflict() from exc
         fields = ["current_revision", "updated"]
         if "name" in validated_data:
+            _check_name(task, validated_data["name"], exclude=instance)
             instance.name = validated_data["name"]
             fields.append("name")
+        if "hourly_receipts_limit" in validated_data and not instance.is_schedule:
+            instance.hourly_receipts_limit = validated_data["hourly_receipts_limit"]
+            fields.append("hourly_receipts_limit")
         instance.save(update_fields=fields)
         return instance
+
+
+def _check_name(task: TaskDefinition, name: str, exclude: TriggerBinding | None = None) -> None:
+    """1つのタスクの中で入口の名前を重ねない（消した入口は除く。design.md §4.2）。タスクの行をロックしてから呼ぶ"""
+    others = TriggerBinding.objects.alive().filter(task=task, name=name)
+    if exclude is not None:
+        others = others.exclude(pk=exclude.pk)
+    if others.exists():
+        raise serializers.ValidationError({"name": _("このタスクには、同じ名前の入口があります")})
+
+
+def _signature_content(auth: str, content: dict[str, Any]) -> dict[str, str]:
+    """署名の形の設定（入口の版）。本文の署名ではヘッダーの名前が必須で、書き方の既定はhex。ほかの入口では空"""
+    if auth != TriggerAuth.HMAC:
+        return {"signature_header": "", "signature_encoding": "", "signature_prefix": ""}
+    header = (content.get("signature_header") or "").strip()
+    if not header:
+        raise serializers.ValidationError({"signature_header": _("署名を入れるヘッダーの名前を入力してください")})
+    if not all(33 <= ord(c) <= 126 and c not in '()<>@,;:\\"/[]?={}' for c in header):
+        raise serializers.ValidationError({"signature_header": _("ヘッダーの名前に使えない文字があります")})
+    # Authorization のある要求は鍵で認証する（署名を照らさない）ので、署名のヘッダーにできない
+    if header.lower() == "authorization":
+        raise serializers.ValidationError({"signature_header": _("Authorization は署名のヘッダーにできません")})
+    return {
+        "signature_header": header,
+        "signature_encoding": content.get("signature_encoding") or SignatureEncoding.HEX,
+        "signature_prefix": content.get("signature_prefix") or "",
+    }
 
 
 def _check_failure_notice(task: TaskDefinition) -> None:
@@ -1133,6 +1241,9 @@ REVISION_DEFAULTS: dict[str, Any] = {
     "event_id_path": "",
     "inputs": [],
     "max_payload_bytes": DEFAULT_MAX_PAYLOAD_BYTES,
+    "signature_header": "",
+    "signature_encoding": "",
+    "signature_prefix": "",
     "schedule": "",
     "input_values": {},
     "unattended_connectors": False,
@@ -1175,6 +1286,9 @@ def _schedule_content(task: TaskDefinition, content: dict[str, Any], *, check_in
         "event_id_path": "",
         "inputs": [],
         "max_payload_bytes": DEFAULT_MAX_PAYLOAD_BYTES,
+        "signature_header": "",
+        "signature_encoding": "",
+        "signature_prefix": "",
         "schedule": content["schedule"],
         "input_values": values,
         "unattended_connectors": unattended,
@@ -1217,6 +1331,7 @@ class TriggerBindingListSerializer(ReadOnlyModelSerializer):
     created_by = MinimumUserSerializer(read_only=True)
     key_created_by = MinimumUserSerializer(read_only=True, allow_null=True)
     key_needs_rotation = serializers.BooleanField(read_only=True, help_text=KEY_NEEDS_ROTATION_HELP)
+    auth_display = serializers.CharField(source="get_auth_display", read_only=True)
 
     extension_name = serializers.CharField(read_only=True)
 
@@ -1229,6 +1344,8 @@ class TriggerBindingListSerializer(ReadOnlyModelSerializer):
             "name",
             "task_info",
             "next_fire_at",
+            "auth",
+            "auth_display",
             "key_prefix",
             "suspended",
             "created_by",
@@ -1246,7 +1363,10 @@ class TriggerBindingKeySerializer(TriggerBindingSerializer):
         source="issued_key",
         read_only=True,
         allow_null=True,
-        help_text=_("入口の鍵。いま一度だけ表示する（鍵のないスケジュールの入口では空）"),
+        help_text=_(
+            "入口の鍵か、Yorikiが作った署名の秘密。いま一度だけ表示する（スケジュールの入口と、秘密を貼った署名の"
+            "入口では空）"
+        ),
     )
 
     class Meta(TriggerBindingSerializer.Meta):
@@ -1359,7 +1479,7 @@ class TriggerPreviewSerializer(serializers.Serializer):
 
     def preview(self, binding: TriggerBinding) -> dict[str, Any]:
         """受付（task.dispatch.receive_webhook()）と同じ順で確かめる：入口の停止 → payload → 前の受付との重複（同じ
-        要求なら、ここで前のRunを返して終わる） → タスクの状態とRunを始められるか → 項目"""
+        要求なら、ここで前のRunを返して終わる） → 入口の受付頻度 → タスクの状態とRunを始められるか → 項目"""
         data = self.validated_data
         task = binding.task
         # 送った取り出しは保存と同じく、タスクの今の版にない項目を断る（保存できない受け取り方では試さない）
@@ -1415,7 +1535,7 @@ class TriggerPreviewSerializer(serializers.Serializer):
                 result["event_id_error"] = exc.detail
         doubts: list[str] = []
         if not refusals:
-            task_refusals, doubts = _task_problems(task)
+            task_refusals, doubts = _run_problems(binding)
             refusals += task_refusals
             result["run_problems"] = [*refusals, *doubts]
         mappings = data.get("inputs", current.inputs if current else [])
@@ -1432,6 +1552,13 @@ class TriggerPreviewSerializer(serializers.Serializer):
         if revision is not None:
             result["prompt"] = render(revision.prompt_template, cleaned)
         return result
+
+
+def _run_problems(binding: TriggerBinding) -> tuple[list[str], list[str]]:
+    """重複の判定の後に受付が断る理由と、断りうる理由。入口の受付頻度 → タスクの状態とRunを始められるか"""
+    if receipt_limit_reached(binding):
+        return [str(_("この入口の1時間あたりの受付回数の上限に達しています"))], []
+    return _task_problems(binding.task)
 
 
 def _task_problems(task: TaskDefinition) -> tuple[list[str], list[str]]:
@@ -1471,7 +1598,25 @@ def _preview_inputs(
 
 
 class TriggerBindingStateSerializer(serializers.Serializer):
-    """停止・再開・鍵の作り直し（本文なし）"""
+    """停止・再開・鍵の作り直し（本文なし。署名の入口の秘密の作り直しでは、送り元が作った秘密を送れる）"""
+
+    secret = serializers.CharField(
+        max_length=500,
+        required=False,
+        allow_blank=True,
+        write_only=True,
+        trim_whitespace=False,
+        help_text=_("署名の入口：送り元が作った秘密（そのまま使う）。空ならYorikiが作り、応答で一度だけ返す"),
+    )
+
+    def validate_secret(self, value: str) -> str:
+        instance = self.instance
+        if value and isinstance(instance, TriggerBinding):
+            if not instance.is_signature:
+                raise serializers.ValidationError(_("鍵の入口には秘密を送れません"))
+            if error := check_secret(instance.auth, value):
+                raise serializers.ValidationError(error)
+        return value
 
     def update(self, instance: TriggerBinding, validated_data) -> TriggerBinding:
         if "suspended" in validated_data:
@@ -1489,7 +1634,8 @@ class TriggerBindingStateSerializer(serializers.Serializer):
             current.save(update_fields=fields)
             instance.suspended, instance.next_fire_at = current.suspended, current.next_fire_at
         if validated_data.get("rotate_key"):
-            instance.issued_key = instance.rotate_key(actor=validated_data["actor"])  # type: ignore[attr-defined]
+            key = instance.rotate_key(actor=validated_data["actor"], secret=validated_data.get("secret", ""))
+            instance.issued_key = key or None  # type: ignore[attr-defined]
         return instance
 
     def create(self, validated_data):

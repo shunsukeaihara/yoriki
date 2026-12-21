@@ -9,7 +9,7 @@ import json
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
 
@@ -42,6 +42,7 @@ from .errors import CannotRun, VersionConflict
 from .inputs import InputFile, clean_inputs, render
 from .limits import WAITING_COMMENT, check_run_limits, check_waiting, report_concurrent
 from .models import (
+    DEDUP_KEY_TTL,
     TaskAction,
     TaskDefinition,
     TaskDefinitionRevision,
@@ -859,6 +860,7 @@ def receive_webhook(
         current, revision, key = _current_binding(binding, body, payload, idempotency_key, adapter)
         if (receipt := received_run(current, key, payload, idempotency_key, adapter)) is not None:
             return receipt.run, False
+        check_receipt_limit(current)
     payload_file = InputFile(payload.file_name, payload.file_bytes)
     # 保存先への書き込みは、入口とタスクの行をロックする前に行う（保存先が遅くても、同じ入口・タスクを待たせない）。
     # 受け付けなかったら、書いたものを消す
@@ -869,6 +871,7 @@ def receive_webhook(
             current, revision, key = _current_binding(binding, body, payload, idempotency_key, adapter)
             receipt = received_run(current, key, payload, idempotency_key, adapter)
             if receipt is None:
+                check_receipt_limit(current)
                 run = start_task_run(
                     current.task,
                     inputs=lambda task_revision: _input_values(adapter, binding, payload, revision, task_revision),
@@ -877,6 +880,11 @@ def receive_webhook(
                     files=[payload_file, *payload.files],
                     extensions=[current.extension],
                 )
+                if key:
+                    # 期限を過ぎた同じキーの受付は、判定に使わない印を立ててから新しい受付を作る
+                    TriggerReceipt.objects.filter(binding=current, dedup_key=key, dedup_expired=False).update(
+                        dedup_expired=True
+                    )
                 TriggerReceipt.objects.create(
                     binding=current,
                     binding_revision=revision,
@@ -923,7 +931,15 @@ def _current_binding(
         .filter(pk=binding.pk)
         .first()
     )
-    if current is None or current.deleted or current.key_hash != binding.key_hash:
+    # 認証の後に鍵・署名の秘密を作り直していたら断る（署名の入口は鍵のハッシュを持たないので、作った日時で見る）。
+    # 署名の入口は、署名の形（ヘッダー等）を照らした版から変わっていても断る（今の版の形では確かめていないため）
+    if (
+        current is None
+        or current.deleted
+        or current.key_hash != binding.key_hash
+        or current.key_rotated != binding.key_rotated
+        or (current.is_signature and current.current_revision_id != binding.current_revision_id)
+    ):
         raise PayloadError("invalid_key", _("鍵が正しくありません"), status=401)
     revision = current.current_revision
     if current.suspended or revision is None:
@@ -963,14 +979,37 @@ def received_run(
     keys.discard(None)
     if not keys:
         return None
+    # 期限（受けてから30日）の中の受付だけを判定に使う（design.md §4.2）
+    active = TriggerReceipt.objects.filter(
+        binding=binding, dedup_expired=False, created__gte=timezone.now() - DEDUP_KEY_TTL
+    )
     receipt = (
-        TriggerReceipt.objects.filter(binding=binding, dedup_key__in=keys, payload_sha256=payload.sha256)
+        active.filter(dedup_key__in=keys, payload_sha256=payload.sha256)
         .select_related("run__conversation")
         .order_by("pk")
         .first()
     )
     if receipt is not None:
         return receipt
-    if key is not None and TriggerReceipt.objects.filter(binding=binding, dedup_key=key).exists():
+    if key is not None and active.filter(dedup_key=key).exists():
         raise PayloadError("event_id_reused", _("同じイベントIDで、前と違う内容を受け取りました"), status=409)
     return None
+
+
+def receipt_limit_reached(binding: TriggerBinding) -> bool:
+    """入口の1時間あたりの受付回数の上限（design.md §4.2）に達しているか。同じ要求の再送は受付を作らないので数えない"""
+    limit = binding.hourly_receipts_limit
+    if limit is None:
+        return False
+    since = timezone.now() - timedelta(hours=1)
+    return TriggerReceipt.objects.filter(binding=binding, created__gt=since).count() >= limit
+
+
+def check_receipt_limit(binding: TriggerBinding) -> None:
+    """入口の受付回数の上限に達していれば PayloadError（429）。重複の判定の後に呼ぶ（再送には前のRunを返す）"""
+    if receipt_limit_reached(binding):
+        raise PayloadError(
+            "trigger_rate_limit",
+            _("この入口の受付の上限に達しています。しばらくしてから送り直してください"),
+            status=429,
+        )

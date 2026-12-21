@@ -29,7 +29,7 @@ from utils.permissions import AppUser, require_permission
 from utils.views import SoftDeleteMixin
 
 from . import checks
-from .authentication import WebhookKeyAuthentication, WebhookTaskPermission
+from .authentication import WebhookAuthentication, WebhookKeyAuthentication, WebhookTaskPermission, read_body
 from .dispatch import (
     AlreadyStarted,
     InvalidInputs,
@@ -46,6 +46,7 @@ from .models import (
     TaskDefinition,
     TaskDefinitionRevision,
     TaskScope,
+    TriggerAuth,
     TriggerBinding,
     TriggerBindingRevision,
     TriggerReceipt,
@@ -714,19 +715,22 @@ class AppTaskTriggerViewSet(TaskMixin, SoftDeleteMixin, ModelViewSet):
         return self._change_state(request, TriggerBindingSerializer, suspended=False)
 
     @extend_schema(
-        description="鍵を作り直す。前の鍵はすぐに使えなくなる。新しい鍵は応答で一度だけ返す",
-        request=None,
+        description="鍵（署名の入口では秘密）を作り直す。前の鍵・秘密はすぐに使えなくなる。新しい鍵・Yorikiが作った"
+        "秘密は応答で一度だけ返す。署名の入口では、送り元が作った秘密を送れる",
+        request=TriggerBindingStateSerializer,
         responses=TriggerBindingKeySerializer,
     )
     @action(detail=True, methods=["post"], url_path="rotate_key", serializer_class=TriggerBindingStateSerializer)
     def rotate_key(self, request, *args, **kwargs):
         if self.get_object().is_schedule:
             raise ValidationError(_("スケジュールの入口は鍵を持ちません"))
-        return self._change_state(request, TriggerBindingKeySerializer, rotate_key=True, actor=request.user)
+        return self._change_state(
+            request, TriggerBindingKeySerializer, data=request.data, rotate_key=True, actor=request.user
+        )
 
     @transaction.atomic
-    def _change_state(self, request, output, **changes) -> Response:
-        serializer = self.get_serializer(instance=self.get_object(), data={})
+    def _change_state(self, request, output, data=None, **changes) -> Response:
+        serializer = self.get_serializer(instance=self.get_object(), data=data or {})
         serializer.is_valid(raise_exception=True)
         binding = serializer.save(**changes)
         return Response(output(binding, context=self.get_serializer_context()).data)
@@ -794,6 +798,25 @@ class AppTaskTriggerReceiptViewSet(TaskTriggerMixin, mixins.ListModelMixin, Gene
         return super().get_queryset().filter(binding=self.binding)
 
 
+class TriggerBindingFilter(filters.FilterSet):
+    key_needs_rotation = filters.BooleanFilter(
+        label=_("鍵・秘密の確認が要る"),
+        method="filter_key_needs_rotation",
+        help_text=_("真なら、鍵・署名の秘密を作った人がタスクを管理できない入口（警告のあるもの）だけ"),
+    )
+
+    class Meta:
+        model = TriggerBinding
+        fields = ["suspended", "key_needs_rotation"]
+
+    def filter_key_needs_rotation(self, queryset, name, value):
+        if value is None:
+            return queryset
+        # 判定は今の権限で行う（表示と同じ key_needs_rotation）。入口の数は多くないので、1件ずつ判定する
+        ids = [binding.pk for binding in queryset if binding.key_needs_rotation == value]
+        return queryset.filter(pk__in=ids)
+
+
 @extend_schema(
     description="発行済みの入口の一覧（見るだけ。所属を問わない。authorization.md §5.5）。入口を作る・変えるのは、"
     "タスクを管理できる人がタスクの画面で行う",
@@ -809,7 +832,7 @@ class TriggerBindingViewSet(mixins.ListModelMixin, GenericViewSet):
         .prefetch_related("key_created_by")
     )
     serializer_class = TriggerBindingListSerializer
-    filterset_fields = ["suspended"]
+    filterset_class = TriggerBindingFilter
 
     def get_queryset(self):
         # 個人のタスク（のスケジュール）は出さない。個人のタスクは本人だけが見る（authorization.md §5.5）
@@ -830,7 +853,7 @@ def hook_error(
 
 HOOK_ERRORS = {
     400: OpenApiResponse(HookErrorSerializer, description="payloadの形・項目の誤り（Runは作らない）"),
-    401: OpenApiResponse(description="鍵がないか、正しくない"),
+    401: OpenApiResponse(description="鍵・署名がないか、正しくない"),
     403: OpenApiResponse(HookErrorSerializer, description="入口が停止中"),
     409: OpenApiResponse(
         HookErrorSerializer, description="同じイベントIDで違う内容を受け取った、またはタスクを今は実行できない"
@@ -838,7 +861,8 @@ HOOK_ERRORS = {
     413: OpenApiResponse(HookErrorSerializer, description="payloadが入口の上限より大きい"),
     429: OpenApiResponse(
         HookErrorSerializer,
-        description="タスク単位の受付頻度・同時実行数の上限に達している（design.md §9.3。しばらくしてから送り直す）",
+        description="入口ごと・タスク単位の受付頻度の上限に達している"
+        "（design.md §4.2・§9.3。しばらくしてから送り直す）",
     ),
     415: OpenApiResponse(HookErrorSerializer, description="受け付けない形式"),
 }
@@ -859,7 +883,7 @@ HOOK_ERRORS = {
     responses={202: HookReceivedSerializer, 200: HookReceivedSerializer, **HOOK_ERRORS},
 )
 class HookTaskViewSet(GenericViewSet):
-    authentication_classes = [WebhookKeyAuthentication]
+    authentication_classes = [WebhookAuthentication]
     permission_classes = [WebhookTaskPermission]
     serializer_class = HookReceivedSerializer
 
@@ -869,7 +893,7 @@ class HookTaskViewSet(GenericViewSet):
         if not binding.in_service() or revision is None:
             return hook_error("trigger_suspended", _("この入口は停止中です"), status.HTTP_403_FORBIDDEN)
         limit = revision.max_payload_bytes
-        body = self._read_body(request, limit)
+        body = read_body(request, limit)
         if body is None:
             return hook_error(
                 "payload_too_large",
@@ -881,7 +905,7 @@ class HookTaskViewSet(GenericViewSet):
                 binding,
                 body=body,
                 content_type=request.META.get("CONTENT_TYPE", ""),
-                idempotency_key=request.headers.get("Idempotency-Key"),
+                idempotency_key=self._idempotency_key(request, binding),
             )
         except PayloadError as exc:
             return hook_error(exc.code, exc.detail, exc.status, exc.errors)
@@ -910,18 +934,12 @@ class HookTaskViewSet(GenericViewSet):
         return hook_error("task_unavailable", _("タスクを今は実行できません"), status.HTTP_409_CONFLICT)
 
     @staticmethod
-    def _read_body(request, limit: int) -> bytes | None:
-        """本文を上限まで読む。上限を超えたら None。
-
-        request.body は DATA_UPLOAD_MAX_MEMORY_SIZE を超えると断るので、入口の上限まで自分で読む"""
-        try:
-            length = int(request.META.get("CONTENT_LENGTH") or 0)
-        except ValueError:
-            length = 0
-        if length > limit:
-            return None
-        body = request._request.read(limit + 1)
-        return None if len(body) > limit else body
+    def _idempotency_key(request, binding: TriggerBinding) -> str | None:
+        """`Idempotency-Key` ヘッダー。Standard Webhooksの署名の入口では、なければ `webhook-id`（design.md §4.2）"""
+        key = request.headers.get("Idempotency-Key")
+        if key is None and binding.auth == TriggerAuth.STANDARD_WEBHOOKS:
+            key = request.headers.get("webhook-id")
+        return key
 
 
 @extend_schema(

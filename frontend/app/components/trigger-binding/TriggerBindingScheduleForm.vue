@@ -63,8 +63,12 @@ const { onSubmit, loading, errors } = createSubmit({
           name: f.name.trim(),
           extension: TriggerExtension.SCHEDULE,
           // Webhookの項目は使わない（既定の値）
+          auth: TriggerAuth.KEY,
           eventIdPath: '',
           maxPayloadBytes: DEFAULT_MAX_PAYLOAD_KIB * 1024,
+          signatureHeader: '',
+          signatureEncoding: '',
+          signaturePrefix: '',
           ...content,
         })
     }

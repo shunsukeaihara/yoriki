@@ -82,3 +82,30 @@ export const fromTriggerInputRows = (rows: readonly TriggerInputRow[]): TriggerI
 
 /** 受け口の絶対URL（サーバーは /api/ からのパスを返す） */
 export const hookUrl = (path: string) => (import.meta.client ? new URL(path, window.location.origin).href : path)
+
+/** Webhookの入口の認証（design.md §4.2）。作るときに決め、変えない */
+export const TriggerAuth = {
+  KEY: 'key',
+  /** 本文のHMAC-SHA256を、入口で決めたヘッダーに入れる形（GitHub・Shopify等） */
+  HMAC: 'hmac',
+  STANDARD_WEBHOOKS: 'standard_webhooks',
+} as const satisfies Record<string, TriggerAuthEnum>
+
+export const SignatureEncoding = {
+  HEX: 'hex',
+  BASE64: 'base64',
+} as const satisfies Record<string, SignatureEncodingEnum>
+
+export const isSignatureAuth = (auth: TriggerAuthEnum | undefined) =>
+  auth === TriggerAuth.HMAC || auth === TriggerAuth.STANDARD_WEBHOOKS
+
+export const triggerAuthItems = (t: (key: string) => string) => [
+  { value: TriggerAuth.KEY, title: t('鍵（Authorization: Bearer）') },
+  { value: TriggerAuth.HMAC, title: t('本文の署名（HMAC-SHA256）') },
+  { value: TriggerAuth.STANDARD_WEBHOOKS, title: 'Standard Webhooks' },
+]
+
+export const signatureEncodingItems = (t: (key: string) => string) => [
+  { value: SignatureEncoding.HEX, title: t('16進数（hex）') },
+  { value: SignatureEncoding.BASE64, title: 'base64' },
+]

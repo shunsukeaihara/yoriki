@@ -284,7 +284,10 @@ docker compose -f deploy/compose.yaml exec api python manage.py resume_workers
   - バックグラウンドのジョブが動いているRunは、ジョブを止めず、終わった後の区切りで手放す（長くてもAttemptの上限の55分。達したらジョブを止めて保存する。harness.md §4.4）。サブエージェントは途中から再開できないので、終わるまで待つ（長くても50分）。親が先に順番待ちに戻っても、子は動き続ける。
   - `--wait` は、動いているAttemptがなくなるまで待つ（`--timeout 秒` で上限。過ぎるとエラーで終わる）。待つのをやめても、drainは続く。待てずに入れ替えたRunは、新しいqclusterが最後のCheckpointから再開し（それより後のWorkspaceの変更は失われ、モデルに知らせる。harness.md §11.1）、サブエージェントは失敗として親に伝わる。
   - 解除すると、順番待ちのRunは1分ごとのReconcilerが送り直して動き出す。
-  - 1台だけのdrainはない（Workerを見分ける名前がコンテナのhostnameで、作り直すと変わるため）。
+  - 全体のdrain中は、順番待ちのRunの状態に「更新のため実行を止めています」を添える（会話・タスクのRun・実行の履歴）。1台だけのdrainでは添えない（ほかのWorkerが動かす）。
+- **Workerの一覧**：各qclusterは30秒ごとに、自分の名前（コンテナのhostname）・起動した時刻・最後に確かめた時刻をDBに記録する。2分記録のないWorkerは「止まった」と見なす。1日記録のないWorkerの行は、動いているほかのqclusterが1日1回の清掃（Q2のSchedule）で消す（コンテナを作り直すとhostnameが変わり、別のWorkerとして記録されるため）。一覧は管理画面の「Worker」（`/manage/workers`）と `drain_workers --list` で見る。
+- **1台だけのdrain**：`drain_workers --worker 名前 [--wait] [--timeout 秒]` で、そのWorkerだけが新しいAttemptを始めなくなる。動いているRunは全体のdrainと同じく区切りで保存して順番待ちに戻り、ほかのWorkerが続きから動かす（ジョブとサブエージェントは終わるのを待つ）。`--wait` はそのWorkerで動いているAttemptがなくなるまで待つ。印はWorkerの行に持ち、同じコンテナの再起動では残る（作り直したコンテナは別の名前の新しいWorkerになり、drainされていない）。解除は `resume_workers --worker 名前`。引数なしの `resume_workers` は全体のdrainだけを解除し、1台ごとの印は残す。Workerサーバーのカーネルの更新などで1台を止めるときに使う（§7）。ほかに動くWorkerがなければ、Runはそのまま順番待ちになる。
+- 全体・1台ごとのdrainと解除は、管理画面の「Worker」からも行える（`run.manage_worker`。Groupは作らず、基盤管理者が扱う。authorization.md §7.3）。
 - Sandboxの契約番号が変わる更新（§2.1）では、古い契約の版に固定されたRunが更新後に動けないので、drainではなく、受付を止めてRunを終わらせる。手順2の代わりに、手順1の後に `docker compose -f deploy/compose.yaml stop nginx` で新しい受付（画面・API・Webhookの入口）を止め（複数台の構成（§8.4）では、すべてのエッジのサーバーで `docker compose -f deploy/compose.edge.yaml stop edge-nginx`）、受け付け済みのRunが終わるのを待つ（`docker compose -f deploy/compose.yaml exec api python manage.py shell -c "from django.db.models import Q; from run.models import Run, RunStatus; print(Run.objects.filter(Q(status__in=[RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.WAITING_BACKGROUND, RunStatus.RETRY_WAIT, RunStatus.CANCELLING]) | Q(status=RunStatus.WAITING_USER, attempts__ended__isnull=True)).distinct().count())"` が0になるまで。確認待ちでも、ジョブが動いている間は終わっていないAttemptがあるので数える）。確認待ちのRunも終えるか停止する。手順5ではnginx以外のサービスを名前で指定して起動し、新しい契約のRuntime Profileを登録してから `up -d` でnginxを戻す（手順6は要らない）。Webhookの送り元には止めている間は届かないので、送り元の再送に頼る。
 - migrationは、旧バージョンのコードでも動く形（列の追加は先、削除は次のリリース）で書き、更新中に旧apiが動いていても壊れないようにする。
 - Workerサーバー（§3.2）は、手順2のdrainの後、手順6の再開の前に同じイメージへ入れ替え、古いイメージのqclusterを残さない（契約番号が変わる更新では、Runの終わりを確かめた後、nginxを戻す前に入れ替える）。
@@ -358,7 +361,7 @@ sudo install -d -o 10001 -g 10001 -m 0700 /var/lib/yoriki/workspaces
 **ホストの更新（対策の2）**：カーネル、Docker Engine、containerd、runcの脆弱性がそのままSandboxからの脱出につながるので、更新を止めない。
 
 - Dockerは公式のaptリポジトリから入れ、`unattended-upgrades` の対象に `docker-ce`、`containerd.io` とカーネルを含める（Ubuntuの例：`/etc/apt/apt.conf.d/50unattended-upgrades` の `Origins-Pattern` に `origin=Docker` を足す）。
-- カーネルの更新は再起動するまで効かない。`/var/run/reboot-required` を見て、月に1回など決まった時間に再起動する。再起動の前にWorkerをdrainし（§6の2）、起動した後に解除する（§6の6。drainはすべてのWorkerに効くので、その間はRunが順番待ちになる）。
+- カーネルの更新は再起動するまで効かない。`/var/run/reboot-required` を見て、月に1回など決まった時間に再起動する。再起動の前にWorkerをdrainし（§6の2）、起動した後に解除する（§6の6。全体のdrainの間はRunが順番待ちになる。Workerが複数あるときは、再起動するサーバーのWorkerだけを `drain_workers --worker` でdrainし、`resume_workers --worker` で解除すれば、ほかのWorkerが実行を続ける。§6）。
 - Dockerを更新すると動いているコンテナが止まる（`live-restore` を使わない場合）。実行中のRunは中断され、Reconcilerが別のAttemptでやり直す。
 
 **userns-remap（対策の4）**：コンテナの中のroot（uid 0）を、ホストの権限のないuidに対応させる。Sandboxの利用者（uid 10001）も、ホストでは別のuidになる。

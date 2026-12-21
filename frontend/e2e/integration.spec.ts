@@ -134,7 +134,7 @@ test('出口を作り、全社のタスクの Webhook の入口で起動した�
   await page.getByRole('checkbox', { name: '完了' }).check()
   await page.getByRole('checkbox', { name: '失敗' }).check()
   await page.getByRole('button', { name: '保存', exact: true }).click()
-  await expect(page.getByText('版 2', { exact: true })).toBeVisible()
+  await expect(page.getByText('版 2', { exact: true }).filter({ visible: true })).toBeVisible()
 
   await page.getByRole('tab', { name: '入口' }).click()
   await page.getByRole('button', { name: '入口を追加' }).click()

@@ -92,7 +92,7 @@ test('個人のタスクを作って実行し、スケジュールの入口を�
   await create.getByRole('button', { name: '作る', exact: true }).click()
   await expect(page).toHaveURL(/\/tasks\/[^/]+$/)
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
-  await expect(page.getByText('版 1', { exact: true })).toBeVisible()
+  await expect(page.getByText('版 1', { exact: true }).filter({ visible: true })).toBeVisible()
 
   // 入力の項目を足して依頼文に埋め込み、失敗を画面の通知で知らせる（スケジュールの入口に要る）
   await page.getByRole('button', { name: '項目を足す' }).click()
@@ -105,7 +105,7 @@ test('個人のタスクを作って実行し、スケジュールの入口を�
   await page.getByRole('checkbox', { name: '失敗' }).check()
   await page.getByLabel('変更の理由').fill('入力の項目を足す')
   await page.getByRole('button', { name: '保存', exact: true }).click()
-  await expect(page.getByText('版 2', { exact: true })).toBeVisible()
+  await expect(page.getByText('版 2', { exact: true }).filter({ visible: true })).toBeVisible()
 
   // 足した項目に値を渡して実行する
   const word = uniqueWord()

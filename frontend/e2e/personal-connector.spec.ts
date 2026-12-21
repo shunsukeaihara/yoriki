@@ -67,7 +67,7 @@ test('個人のタスクの手動実行とスケジュールで、個人Connecto
   await page.getByRole('option', { name: '画面の通知（本人）' }).click()
   await page.getByRole('checkbox', { name: '失敗' }).check()
   await page.getByRole('button', { name: '保存', exact: true }).click()
-  await expect(page.getByText('版 2', { exact: true })).toBeVisible()
+  await expect(page.getByText('版 2', { exact: true }).filter({ visible: true })).toBeVisible()
 
   // 手動実行
   await page.getByRole('button', { name: '実行', exact: true }).click()

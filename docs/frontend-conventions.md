@@ -49,7 +49,7 @@ API・認証・フォームの部品は、DRFの規約（snake_caseのJSON、カ
 | 項目 | 採用 |
 |---|---|
 | フレームワーク | Nuxt 4（`ssr: false` のSPA） |
-| UI | Nuxt UI 4（Tailwind CSS 4、Iconifyの `i-lucide-*` アイコン（外部へ取りに行かず、`@iconify-json/lucide` のデータをfrontendの `/_nuxt_icon` から返す。ほかの集まりのアイコンは使えない。CSPで止まらないよう、SVGのモードで描く。deployment.md §4.1）、日付は `@internationalized/date`） |
+| UI | Nuxt UI 4（Tailwind CSS 4、Iconifyの `i-lucide-*` アイコン（外部へ取りに行かず、使うアイコンだけを `@iconify-json/lucide` からビルド時に画面のJSへ入れる。入れるアイコンは `app/` の `.vue`・`.ts` に書かれた名前から探すので、名前は文字列のまま書き、組み立てない。ほかの集まりのアイコンは使えない。CSPで止まらないよう、SVGのモードで描く。deployment.md §4.1）、日付は `@internationalized/date`） |
 | 多言語化 | @nuxtjs/i18n（§10） |
 | 状態 | Pinia（setup store） |
 | HTTP | axios＋qs、change-case（snake_case⇄camelCase） |
@@ -131,11 +131,11 @@ export default defineNuxtConfig({
 })
 ```
 
-- 環境依存の値は `runtimeConfig` に定義し、環境変数（`NUXT_PUBLIC_*`）で上書きできるようにする。コードに値を直接書かない。
-- APIは常に画面と同じオリジンの `/api/` で呼ぶ（セッションCookieで認証するため）。開発時はNuxtの `nitro.devProxy` で `/api` をDjangoへ転送する（転送先は `YORIKI_DEV_API_ORIGIN`、既定は `http://localhost:8000`）。本番はnginxが同じ役割を持つ。
+- 画面は環境ごとに変わる値を持たない。同じビルドをどの環境でも使う（本番は静的なファイルで、`NUXT_PUBLIC_*` の値はビルド時に固定される。下）。値が要るときは、APIから受け取る。
+- APIは常に画面と同じオリジンの `/api/` で呼ぶ（セッションCookieで認証するため）。開発時はNuxtの `nitro.devProxy` で `/api` をDjangoへ転送する（転送先は `YORIKI_DEV_API_ORIGIN`、既定は `http://localhost:8000`）。本番はnginx（画面だけをCloudflareで配るときは、Cloudflareのルート。deployment.md §8.7）が同じ役割を持つ。
 - devProxyは `xfwd: true` で `X-Forwarded-*` ヘッダーを付けて転送し、`changeOrigin` は使わない。ブラウザが送った `Host`（`localhost:3000`）がそのままDjangoに届くので、DjangoのCSRFの確認とSSOのリダイレクトURIが `http://localhost:3000` で正しく動く。
 - ローカル開発では、リポジトリルートの `.envrc`（direnv）で設定する。本番では実行環境から環境変数を渡す。
-- 本番は `nuxt build` で作ったサーバー（`node .output/server/index.mjs`）で配信し、起動時の環境変数が反映されるようにする。`nuxt generate` の静的ファイルにすると、`NUXT_PUBLIC_*` の値がビルド時に固定されるので使わない。
+- 本番は `nuxt generate`（`pnpm build`）で作った静的なファイルで配信する（`ssr: false` なので、Node.jsのサーバーは持たない）。ファイルは `yoriki-api` のイメージに入れてnginxが返すか、Cloudflareで配る（deployment.md §2・§8.7）。画面のHTMLのCSPは、生成のときに `<meta>` で書き込む（`server/plugins/csp.ts`。deployment.md §4.1）。
 
 - `components/common/` 以下はprefixなしで、`components/<domain>/` 以下はディレクトリ名がprefixになって自動importされる。業務コンポーネントのファイル名は、ドメイン名から始める（`components/run/RunCancelDialog.vue` → `<RunCancelDialog>`）。
 - `components/`、`composables/`、`api/` から自動importされるものは、`import` 文を書かない。`ref<InstanceType<typeof XxxForm>>` のように型として使う場合だけ、明示的にimportしてよい。

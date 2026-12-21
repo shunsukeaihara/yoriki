@@ -30,7 +30,6 @@ jobs:
       cancel-in-progress: true
     env:
       YORIKI_API_IMAGE: yoriki-api:ci
-      YORIKI_FRONTEND_IMAGE: yoriki-frontend:ci
       YORIKI_ENV_FILE: ${{ github.workspace }}/ci/yoriki.env
       YORIKI_DB_ENV_FILE: ${{ github.workspace }}/ci/postgres.env
       YORIKI_NGINX_CERTS_DIR: ${{ github.workspace }}/ci/certs

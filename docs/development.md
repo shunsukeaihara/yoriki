@@ -107,7 +107,7 @@ GitHub Actionsで、Pull Requestと `main` へのpushごとに実行する。変
 | job | 対象の変更 | 内容 |
 |---|---|---|
 | backend（`backend.yml`） | `api/**` | ruff check、ruff format --check、mypy、pytest（PostgreSQLのserviceコンテナ）、`makemigrations --check --dry-run`、`spectacular --validate --fail-on-warn` |
-| frontend（`frontend.yml`） | `frontend/**` | lint、format:check、typecheck、vitest、`nuxt build` |
+| frontend（`frontend.yml`） | `frontend/**` | lint、format:check、typecheck、vitest、`nuxt generate`（`pnpm build`） |
 | api-types（`api-types.yml`） | `api/**`、`frontend/**` | スキーマとフロントエンドの型を生成し、コミット済みのものと差分がないこと（`git diff --exit-code`） |
 | app-images（`app-images.yml`） | Dockerfile、依存のlock、`deploy/**` | 本体のイメージをビルドし、`deploy/compose.yaml` を起動して疎通を確認する（`/api/ping/`、画面、API、静的ファイル、セキュリティのヘッダー）。レジストリへのpushは、使うレジストリを決めてから追加する。コードだけの変更では動かさない |
 | e2e（`e2e.yml`） | `api/**`、`frontend/**`、`sandbox/**`、`deploy/**`、毎週の定期実行 | `deploy/compose.yaml` に `compose.e2e.yaml` を重ね、`YORIKI_DEBUG=true` で起動し（`seed_dev`・`fake_llm`、SandboxはgVisor）、Playwrightを実行。Pull Requestではラベル `e2e` を付けたときだけ動かす。`main` へのpush（`[skip ci]` のないもの）と手動の実行（`workflow_dispatch`）でも動く |

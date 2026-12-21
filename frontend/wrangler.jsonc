@@ -1,0 +1,18 @@
+// 画面だけを Cloudflare（Workers の静的アセット）で配るときの設定（docs/deployment.md §8.7）。Worker のスクリプトは持たず、
+// .output/public（nuxt generate）を配るだけ。公開するホスト名は配備のときに --route で渡し、/api/* は Cloudflare の
+// ダッシュボードで Worker なしのルートにして、Tunnel 経由で Yoriki の nginx へ通す。
+//   pnpm deploy:cloudflare --route 'yoriki.example.com/*'
+{
+  "name": "yoriki-frontend",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./.output/public",
+    // 画面のパスはすべて同じ HTML（SPA）なので、ファイルのないパスは index.html を返す
+    "not_found_handling": "single-page-application",
+  },
+  // workers.dev と preview の URL は使わない（画面と /api/ を同じホスト名に置くため。§8.1）
+  "workers_dev": false,
+  "preview_urls": false,
+  // wrangler の利用状況を Cloudflare へ送らない
+  "send_metrics": false,
+}

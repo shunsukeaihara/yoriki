@@ -28,7 +28,9 @@ export const inlineScriptHashes = (html: string): string[] => {
 }
 
 /**
- * 画面の HTML に付ける CSP（docs/deployment.md §4.1）。画面と API は同じオリジンなので、外部への接続は許可しない。
+ * 画面の HTML の CSP（docs/deployment.md §4.1）。<meta> で配るので、<meta> では効かない frame-ancestors は含めない
+ * （配る側（nginx、Cloudflare の _headers）が固定のヘッダーで付ける）。
+ * 画面と API は同じオリジンなので、外部への接続は許可しない。
  * インラインのスクリプトは Nuxt が書いたもの（importmap、色モードの初期化、window.__NUXT__）だけを、ハッシュで許可する。
  * スタイルは 'unsafe-inline' を使わず、ライブラリが入れる決まった <style> だけをハッシュで許可する（STYLE_HASHES）。
  * Vue の :style は CSSOM で入るので CSP に止められない
@@ -41,8 +43,18 @@ export const contentSecurityPolicy = (html: string, styleHashes: readonly string
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     "connect-src 'self'",
-    "frame-ancestors 'none'",
     "base-uri 'self'",
     "object-src 'none'",
     "form-action 'self' https:",
   ].join('; ')
+
+/**
+ * HTML の <head> に CSP の <meta> を入れる。<meta> の CSP はそれより後の要素にだけ効くので、どのスクリプトよりも前
+ * （<meta charset> があればその直後、なければ <head> の直後）に置く。<head> がない HTML はそのまま返す
+ */
+export const withCspMeta = (html: string): string => {
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy(html)}">`
+  const charset = /<meta\s+charset\b[^>]*>/i
+  if (charset.test(html)) return html.replace(charset, (tag) => tag + meta)
+  return html.replace(/<head\b[^>]*>/i, (head) => head + meta)
+}

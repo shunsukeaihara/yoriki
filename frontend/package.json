@@ -6,8 +6,9 @@
   "packageManager": "pnpm@12.13.0",
   "scripts": {
     "dev": "nuxt dev --host localhost",
-    "build": "nuxt build",
+    "build": "nuxt generate",
     "preview": "nuxt preview",
+    "deploy:cloudflare": "nuxt generate && cp cloudflare/_headers .output/public/_headers && pnpm dlx wrangler@4 deploy",
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck",
     "gen:api": "openapi-typescript schema.yaml -o app/api/schema.d.ts",

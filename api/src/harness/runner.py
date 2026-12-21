@@ -74,7 +74,7 @@ from run.models import (
     Subagent,
     ToolInvocation,
     ToolStatus,
-    WorkerDrain,
+    Worker,
 )
 from run.tasks import CLARIFICATION_TTL
 from runtime.launcher import SandboxUnavailable
@@ -765,9 +765,9 @@ class Runner:
         return timezone.now() - self.attempt.started >= timedelta(seconds=ATTEMPT_LIMIT_SECONDS)
 
     def _draining(self) -> bool:
-        """Workerのdrain中で、ジョブが動いていない。ジョブが動いている間は、終わるまで（長くてもAttemptの上限まで）
+        """Workerのdrain中（全体か、このWorkerだけ）で、ジョブが動いていない。ジョブが動いている間は、終わるまで（長くてもAttemptの上限まで）
         続ける（deployment.md §6）"""
-        return WorkerDrain.is_active() and not self._running_jobs()
+        return Worker.is_draining(self.attempt.worker) and not self._running_jobs()
 
     def _move_to_new_attempt(self) -> None:
         """Attemptの上限に達したか、Workerのdrain中。ジョブを止めて保存し、新しいAttemptへ移る。止めたことは新しいAttemptで知らせる。

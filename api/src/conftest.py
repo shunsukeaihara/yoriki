@@ -35,6 +35,14 @@ def fixture_storage(settings, tmp_path) -> None:
     }
 
 
+@pytest.fixture(autouse=True)
+def fixture_drain_display_cache() -> None:
+    """画面の表示用のdrainの状態（WorkerDrain.is_active_for_display）を、前のテストから持ち越さない"""
+    from run.models import _display_cache  # noqa: PLC0415  Djangoの設定を読んだ後に読む
+
+    _display_cache["expires"] = 0.0
+
+
 @pytest.fixture(name="api_client")
 def fixture_api_client() -> APIClient:
     return APIClient()

@@ -1,7 +1,6 @@
 """Django Q2から呼ぶ関数。引数はIDだけにする（backend-conventions.md §8.4）"""
 
 import logging
-import socket
 from datetime import timedelta
 
 from django.conf import settings
@@ -30,8 +29,11 @@ from .models import (
     RunStatus,
     Subagent,
     SubagentStatus,
+    Worker,
     WorkerDrain,
+    worker_claim_lock,
 )
+from .workers import worker_name
 
 logger = logging.getLogger(__name__)
 
@@ -49,10 +51,10 @@ def execute_run(run_id: int) -> None:
 
 @transaction.atomic
 def claim_run(run_id: int) -> ExecutionAttempt | None:
-    worker = socket.gethostname()
+    worker = worker_name()
     # 同じqclusterのworkerが同時にclaimしても上限を超えないよう、数える前にqclusterごとに直列にする
-    with lock(WORKER_DRAIN_LOCK, shared=True), lock(f"run-claim:{worker}"):
-        if WorkerDrain.is_active():
+    with lock(WORKER_DRAIN_LOCK, shared=True), lock(worker_claim_lock(worker)):
+        if Worker.is_draining(worker):
             return None  # 順番待ちのままにし、drainの解除の後にReconcilerが送り直す（deployment.md §6）
         if _running_here(worker) >= settings.YORIKI_RUNS_PER_QCLUSTER:
             # workerを軽い処理のために残す。Runは順番待ちのままにし、Reconcilerが送り直す（deployment.md §3.2）
@@ -89,9 +91,9 @@ def claim_subagent(subagent_id: int) -> ExecutionAttempt | None:
     """子はRunと同じく、qclusterの実行枠の中でclaimする（deployment.md §3.2）"""
     from harness.subagents import discard_copy_later  # noqa: PLC0415  harnessはrunのModelを使うため
 
-    worker = socket.gethostname()
-    with lock(WORKER_DRAIN_LOCK, shared=True), lock(f"run-claim:{worker}"):
-        if WorkerDrain.is_active():
+    worker = worker_name()
+    with lock(WORKER_DRAIN_LOCK, shared=True), lock(worker_claim_lock(worker)):
+        if Worker.is_draining(worker):
             return None  # 順番待ちのままにし、drainの解除の後にReconcilerが送り直す（deployment.md §6）
         if _running_here(worker) >= settings.YORIKI_RUNS_PER_QCLUSTER:
             return None  # 順番待ちのままにし、Reconcilerが送り直す
@@ -274,3 +276,9 @@ EXPIRED_WITH_JOBS_NOTICE = (
 CLARIFICATION_TTL = timedelta(days=7)
 # 順番待ちのRunの実行を送り直すまでの時間
 REDISPATCH_AFTER = timedelta(minutes=1)
+
+
+def cleanup_workers() -> None:
+    """記録が1日ないWorkerの行を消す。Q2のScheduleで1日に1回呼ぶ（deployment.md §6）"""
+    if deleted := Worker.forget_stale():
+        logger.info("forgot %s stale workers", deleted)

@@ -58,6 +58,10 @@ export type PluginListParams = ListParams & {
   deployed?: boolean
 }
 export type SelectableExtension = Api<'SelectableExtension'>
+
+// Workerの一覧と、全体・1台ごとのdrain（基盤管理者。deployment.md §6）
+export type WorkerInfo = Api<'Worker'>
+export type WorkerDrainState = Api<'WorkerDrain'>
 export type ExtensionType = 'trigger' | 'notification' | 'storage' | 'connector' | 'channel'
 
 export type TlsEnum = Schemas['TlsEnum']

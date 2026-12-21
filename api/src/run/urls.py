@@ -6,6 +6,7 @@ from .views import (
     AppRunViewSet,
     AppScriptCallViewSet,
     AppSubagentViewSet,
+    WorkerViewSet,
 )
 
 router = DefaultRouter()
@@ -17,5 +18,7 @@ router.register("app/v1/runs/(?P<run>[^/]+)/subagents", AppSubagentViewSet, base
 router.register(
     "app/v1/runs/(?P<run>[^/]+)/clarifications", AppClarificationViewSet, basename="app_run_clarification_viewset"
 )
+
+router.register("v1/workers", WorkerViewSet, basename="worker_viewset")
 
 urlpatterns = router.urls

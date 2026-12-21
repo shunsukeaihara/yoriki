@@ -1,5 +1,8 @@
 from typing import cast
 
+from django.db.models import Count, OuterRef, Subquery
+from django.db.models.functions import Coalesce
+from django.utils import timezone
 from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
 from django_filters import rest_framework as filters
@@ -12,9 +15,20 @@ from rest_framework.response import Response
 from rest_framework.viewsets import GenericViewSet, ReadOnlyModelViewSet
 
 from stream.serializers import RunEventSchema, RunEventSerializer
-from utils.permissions import AppUser
+from utils.permissions import AppUser, ModelPermissions
 
-from .models import SCRIPT_CALL_PREFIX, ClarificationRequest, Run, RunEvent, RunQuerySet, Subagent, ToolInvocation
+from .models import (
+    SCRIPT_CALL_PREFIX,
+    ClarificationRequest,
+    ExecutionAttempt,
+    Run,
+    RunEvent,
+    RunQuerySet,
+    Subagent,
+    ToolInvocation,
+    Worker,
+    WorkerDrain,
+)
 from .serializers import (
     ClarificationAnswerSerializer,
     ClarificationRequestSerializer,
@@ -22,6 +36,8 @@ from .serializers import (
     RunSerializer,
     ScriptCallSerializer,
     SubagentSerializer,
+    WorkerDrainSerializer,
+    WorkerSerializer,
 )
 
 CONFLICT = OpenApiResponse(description="他の処理と競合した")
@@ -171,3 +187,78 @@ class AppClarificationViewSet(MyRunMixin, ListModelMixin, RetrieveModelMixin, Ge
         serializer.is_valid(raise_exception=True)
         serializer.save(actor=request.user)
         return Response(serializer.data)
+
+
+@extend_schema(tags=["manage/worker"])
+@extend_schema_view(
+    list=extend_schema(description="Workerの一覧（基盤管理者。deployment.md §6）。記録が1日ないものは清掃で消える"),
+    retrieve=extend_schema(description="Worker"),
+)
+class WorkerViewSet(ReadOnlyModelViewSet):
+    permission_classes = [ModelPermissions]
+    lookup_field = "uid"
+    serializer_class = WorkerSerializer
+    ordering = ("name",)
+    action_permissions = {
+        "drain": "view",
+        "start_drain": "change",
+        "stop_drain": "change",
+        "drain_worker": "change",
+        "resume_worker": "change",
+    }
+    queryset = Worker.objects.all()
+
+    def get_queryset(self):
+        now = timezone.now()
+        live = ExecutionAttempt.objects.filter(worker=OuterRef("name"), ended__isnull=True, lease_expires__gt=now)
+        return Worker.objects.annotate(
+            running_attempts=Coalesce(Subquery(live.values("worker").annotate(n=Count("pk")).values("n")[:1]), 0),
+        )
+
+    @extend_schema(
+        operation_id="v1_workers_drain_all_retrieve",
+        description="すべてのWorkerのdrainの状態",
+        responses=WorkerDrainSerializer,
+    )
+    @action(detail=False, methods=["get"], url_path="drain")
+    def drain(self, request, *args, **kwargs):
+        return Response(self._drain_state())
+
+    @extend_schema(
+        operation_id="v1_workers_drain_all_create",
+        description="すべてのWorkerのdrainを始める",
+        request=None,
+        responses=WorkerDrainSerializer,
+    )
+    @drain.mapping.post
+    def start_drain(self, request, *args, **kwargs):
+        WorkerDrain.start()
+        return Response(self._drain_state())
+
+    @extend_schema(
+        operation_id="v1_workers_drain_all_destroy",
+        description="すべてのWorkerのdrainを解除する（1台ごとのdrainは残す）",
+        request=None,
+        responses=WorkerDrainSerializer,
+    )
+    @drain.mapping.delete
+    def stop_drain(self, request, *args, **kwargs):
+        WorkerDrain.stop()
+        return Response(self._drain_state())
+
+    @extend_schema(description="このWorkerだけのdrainを始める", request=None, responses=WorkerSerializer)
+    @action(detail=True, methods=["post"], url_path="drain")
+    def drain_worker(self, request, *args, **kwargs):
+        self.get_object().start_drain()
+        return Response(self.get_serializer(self.get_object()).data)
+
+    @extend_schema(description="このWorkerだけのdrainを解除する", request=None, responses=WorkerSerializer)
+    @drain_worker.mapping.delete
+    def resume_worker(self, request, *args, **kwargs):
+        self.get_object().stop_drain()
+        return Response(self.get_serializer(self.get_object()).data)
+
+    @staticmethod
+    def _drain_state() -> dict:
+        drain = WorkerDrain.objects.first()
+        return WorkerDrainSerializer({"active": drain is not None, "started": drain and drain.created}).data

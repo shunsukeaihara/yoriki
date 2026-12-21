@@ -435,6 +435,17 @@ const createAPI = () => {
         ...readOnlyResource<PluginInfo, PluginListParams>(http, 'v1/plugins', id),
         patch: (data: PluginUpdate) => http.patch<PluginInfo, PluginInfo>(`v1/plugins/${id}/`, data),
       }),
+      // Workerの一覧と、全体・1台ごとのdrainと解除（deployment.md §6）
+      workers: (id?: string) => ({
+        ...readOnlyResource<WorkerInfo, ListParams>(http, 'v1/workers', id),
+        drain: () => http.post<WorkerInfo, WorkerInfo>(`v1/workers/${id}/drain/`),
+        resume: () => http.delete<WorkerInfo, WorkerInfo>(`v1/workers/${id}/drain/`),
+      }),
+      workerDrain: {
+        get: () => http.get<WorkerDrainState, WorkerDrainState>('v1/workers/drain/'),
+        start: () => http.post<WorkerDrainState, WorkerDrainState>('v1/workers/drain/'),
+        stop: () => http.delete<WorkerDrainState, WorkerDrainState>('v1/workers/drain/'),
+      },
       runtimeProfiles: (id?: string) => ({
         ...resource<RuntimeProfile, RuntimeProfileWrite, RuntimeProfileListParams>(http, 'v1/runtime_profiles', id),
         makeDefault: () => http.post<RuntimeProfile, RuntimeProfile>(`v1/runtime_profiles/${id}/make_default/`),

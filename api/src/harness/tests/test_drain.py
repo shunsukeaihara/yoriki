@@ -3,9 +3,20 @@
 from typing import Any
 
 import pytest
+from django.utils import timezone
 
-from run.models import ExecutionAttempt, RunEvent, RunEventKind, RunStatus, Subagent, SubagentStatus, WorkerDrain
+from run.models import (
+    ExecutionAttempt,
+    RunEvent,
+    RunEventKind,
+    RunStatus,
+    Subagent,
+    SubagentStatus,
+    Worker,
+    WorkerDrain,
+)
 from run.tasks import claim_run, claim_subagent
+from run.workers import worker_name
 
 from .fakes import FakeAdapter, calls, reply
 from .test_subagents import START, run_parent, start_and_wait
@@ -45,6 +56,23 @@ def test_run_saves_and_returns_to_the_queue_at_the_next_boundary(conversation):
     resumed = FakeAdapter([reply("終わりました。")])
     run, _session = run_without_jobs(run, resumed)
     assert run.status == RunStatus.COMPLETED
+
+
+class OneWorkerDrainingAdapter(FakeAdapter):
+    """最初の応答の間に、このWorkerだけのdrainが始まる"""
+
+    def stream(self, request):
+        now = timezone.now()
+        Worker.objects.create(name=worker_name(), started=now, last_seen=now).start_drain()
+        yield from super().stream(request)
+
+
+def test_run_on_a_drained_worker_returns_to_the_queue(conversation):
+    """1台だけのdrainでも、区切りで保存して順番待ちに戻る（ほかのWorkerが続きから動かす）"""
+    run, session = run_without_jobs(post(conversation), OneWorkerDrainingAdapter([calls(TODO)]))
+    assert run.status == RunStatus.QUEUED
+    assert session.suspends == [True]
+    assert not WorkerDrain.is_active()
 
 
 def test_run_nobody_can_answer_is_saved_too():

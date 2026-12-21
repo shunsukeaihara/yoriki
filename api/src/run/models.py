@@ -7,6 +7,7 @@ Modelのメソッドの中で変わる。RunEventは追記だけの記録で、�
 import hashlib
 import json
 import logging
+import time
 from contextlib import contextmanager
 from datetime import timedelta
 from functools import partial
@@ -317,6 +318,13 @@ class Run(models.Model):
 
     def __str__(self):
         return self.uid
+
+    def get_status_display(self) -> str:  # type: ignore[no-redef]
+        """状態の表示名（Djangoは定義済みのものを上書きしない）。全体のdrain中は、順番待ちにそのことを添える（1台だけのdrainではほかのWorkerが動かすので
+        添えない。deployment.md §6）"""
+        if self.status == RunStatus.QUEUED and WorkerDrain.is_active_for_display():
+            return str(_("順番待ち（更新のため実行を止めています）"))
+        return str(RunStatus(self.status).label)
 
     def can_transit(self, status: int) -> bool:
         return status in ALLOWED_TRANSITIONS.get(self.status, set())
@@ -739,6 +747,11 @@ class ExecutionAttempt(models.Model):
         ExecutionAttempt.objects.filter(pk=self.pk, ended__isnull=True).update(ended=timezone.now(), failure=failure)
 
 
+# 画面の表示用のdrainの状態を使い回す時間（WorkerDrain.is_active_for_display）
+DISPLAY_CACHE_SECONDS = 5
+_display_cache: dict[str, float | bool] = {"active": False, "expires": 0.0}
+
+
 class WorkerDrain(models.Model):
     """Workerのdrain中の印（行があればdrain中。全体で1行だけ。deployment.md §6）。すべてのqclusterが新しいAttemptを
     始めず、動いているRunは区切りで保存してWorkerを手放す。再起動しても残り、`resume_workers` で消す"""
@@ -759,18 +772,102 @@ class WorkerDrain(models.Model):
         return cls.objects.exists()
 
     @classmethod
+    def is_active_for_display(cls) -> bool:
+        """画面の表示用（一覧でRunごとに読まないよう、数秒は前の結果を使う）。実行の判定には `is_active()` を使う"""
+        now = time.monotonic()
+        if _display_cache["expires"] <= now:
+            _display_cache.update(active=cls.is_active(), expires=now + DISPLAY_CACHE_SECONDS)
+        return bool(_display_cache["active"])
+
+    @classmethod
     def start(cls) -> bool:
         """drainを始める。既にdrain中ならFalse。始めた後は、新しいAttemptは作られない：claimの途中のものは、ここで
         終わるのを待つ（claimは同じ名前のshared lockの中で印を確かめる）"""
         with lock(WORKER_DRAIN_LOCK, timeout=60):
             _drain, created = cls.objects.get_or_create(pk=1)
+        _display_cache["expires"] = 0.0
         return created
 
     @classmethod
     def stop(cls) -> bool:
         """drainを解除する。drain中でなければFalse"""
         deleted, _details = cls.objects.all().delete()
+        _display_cache["expires"] = 0.0
         return bool(deleted)
+
+
+def worker_claim_lock(name: str) -> str:
+    """そのWorkerのclaimを直列にするlockの名前。1台のdrainも同じlockの中で印を付ける"""
+    return f"run-claim:{name}"
+
+
+# Workerが記録する間隔と、記録がなければ止まったと見なすまでの時間（deployment.md §6）
+WORKER_HEARTBEAT_SECONDS = 30
+WORKER_STALE_SECONDS = 120
+# 記録のないWorkerの行を消すまでの時間（drainの印のある行は消さない）
+WORKER_FORGET_AFTER = timedelta(days=1)
+
+
+class Worker(models.Model):
+    """qclusterの一覧（deployment.md §6）。各qclusterが自分の名前（コンテナのhostname）で30秒ごとに記録する。
+    `draining` はその1台だけのdrainの印で、同じ名前のqclusterが再起動しても残る"""
+
+    uid = NanoidField(unique=True)
+    name = models.CharField(_("名前"), max_length=255, unique=True)
+    started = models.DateTimeField(_("動き始めた時刻"))
+    last_seen = models.DateTimeField(_("最後に確かめた時刻"))
+    draining = models.DateTimeField(_("drainを始めた時刻"), null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Worker")
+        verbose_name_plural = verbose_name
+        default_permissions = ("view", "change")
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def alive(self) -> bool:
+        return timezone.now() - self.last_seen < timedelta(seconds=WORKER_STALE_SECONDS)
+
+    @classmethod
+    def beat(cls, name: str) -> None:
+        """動いていることを記録する。止まっていた（記録が途切れていた）なら、動き始めた時刻を今にする。
+        同じqclusterの複数のworkerプロセスから呼ばれるので、間隔より短い記録は飛ばす"""
+        now = timezone.now()
+        recent = now - timedelta(seconds=WORKER_HEARTBEAT_SECONDS - 5)
+        stale = now - timedelta(seconds=WORKER_STALE_SECONDS)
+        if cls.objects.filter(name=name, last_seen__gte=recent).exists():
+            return
+        updated = cls.objects.filter(name=name, last_seen__gte=stale).update(last_seen=now)
+        if not updated:
+            cls.objects.update_or_create(name=name, defaults={"started": now, "last_seen": now})
+
+    @classmethod
+    def is_draining(cls, name: str) -> bool:
+        """全体か、このWorkerだけのdrain中"""
+        return WorkerDrain.is_active() or cls.objects.filter(name=name, draining__isnull=False).exists()
+
+    def start_drain(self) -> bool:
+        """このWorkerだけのdrainを始める。既にdrain中ならFalse。claimの途中のものは、ここで終わるのを待つ"""
+        with lock(worker_claim_lock(self.name), timeout=60):
+            updated = Worker.objects.filter(pk=self.pk, draining__isnull=True).update(draining=timezone.now())
+        self.refresh_from_db(fields=["draining"])
+        return bool(updated)
+
+    def stop_drain(self) -> bool:
+        """このWorkerだけのdrainを解除する。drain中でなければFalse"""
+        updated = Worker.objects.filter(pk=self.pk, draining__isnull=False).update(draining=None)
+        self.refresh_from_db(fields=["draining"])
+        return bool(updated)
+
+    @classmethod
+    def forget_stale(cls) -> int:
+        """記録が1日ないWorkerの行を消す（コンテナを作り直すと名前が変わるため）。drainの印のある行は残す"""
+        deleted, _details = cls.objects.filter(
+            last_seen__lt=timezone.now() - WORKER_FORGET_AFTER, draining__isnull=True
+        ).delete()
+        return deleted
 
 
 class RunEventKind(models.IntegerChoices):

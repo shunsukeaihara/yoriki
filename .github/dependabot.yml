@@ -24,7 +24,7 @@ updates:
       npm: { patterns: ['*'], update-types: [minor, patch] }
   # Dockerfileのベースイメージと、Composeの公式イメージ（digestの更新を提案させる）
   - package-ecosystem: docker
-    directories: [/api, /frontend, /sandbox/images/docs]
+    directories: [/api, /sandbox/images/docs] # api/Dockerfile は画面のビルドにNodeのイメージも使う
     schedule: { interval: weekly }
     cooldown: { default-days: 14 }
     # Pythonの版は手で上げる（api は requires-python、Sandbox は requirements.lock の依存の対応を確かめてから）

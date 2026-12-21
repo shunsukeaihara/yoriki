@@ -8,6 +8,8 @@ services:
       - ./nginx/sites/http.conf:/etc/nginx/conf.d/default.conf:ro
       - ./nginx/snippets:/etc/nginx/snippets:ro
       - static:/var/lib/yoriki/static:ro
+      - frontend:/var/lib/yoriki/frontend:ro
+      - /var/lib/yoriki/objects:/var/lib/yoriki/objects:ro
 
   cloudflared:
     image: cloudflare/cloudflared:2026.11.1@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d

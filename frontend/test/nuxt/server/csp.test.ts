@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
-import { STYLE_HASHES, contentSecurityPolicy, inlineScriptHashes } from '../../../server/utils/csp'
+import { STYLE_HASHES, contentSecurityPolicy, inlineScriptHashes, withCspMeta } from '../../../server/utils/csp'
 
 const hash = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`
 
@@ -31,6 +31,28 @@ describe('contentSecurityPolicy', () => {
       .split('; ')
       .find((directive) => directive.startsWith('style-src'))
     expect(styleSrc).toBe(`style-src 'self' ${STYLE_HASHES.join(' ')}`)
+  })
+
+  it('<meta> では効かない frame-ancestors は含めない（配る側がヘッダーで付ける）', () => {
+    expect(contentSecurityPolicy('')).not.toContain('frame-ancestors')
+  })
+})
+
+describe('withCspMeta', () => {
+  it('<meta charset> の直後、どのスクリプトよりも前に CSP の <meta> を入れる', () => {
+    const html = '<html><head><meta charset="utf-8"><script>a()</script></head></html>'
+    expect(withCspMeta(html)).toBe(
+      '<html><head><meta charset="utf-8">' +
+        `<meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy(html)}">` +
+        '<script>a()</script></head></html>',
+    )
+  })
+
+  it('<meta charset> がなければ <head> の直後に入れ、<head> がなければそのまま返す', () => {
+    expect(withCspMeta('<head lang="ja"><script>a()</script></head>')).toMatch(
+      /^<head lang="ja"><meta http-equiv="Content-Security-Policy" content="[^"]*'sha256-[^"]*"><script>/,
+    )
+    expect(withCspMeta('<p>x</p>')).toBe('<p>x</p>')
   })
 })
 

@@ -1,4 +1,4 @@
-# 本体のイメージ（yoriki-api、yoriki-frontend）をビルドし、単一ホストの構成（deploy/compose.yaml）を
+# 本体のイメージ（yoriki-api。画面も入れる）をビルドし、単一ホストの構成（deploy/compose.yaml）を
 # 起動して疎通を確認する（docs/development.md §4）。レジストリへのpushは、使うレジストリを決めてから追加する。
 # イメージや配備に関わるファイルが変わったときだけ動かす（コードだけの変更では動かさない）
 name: app-images
@@ -10,7 +10,6 @@ on:
       - 'api/.dockerignore'
       - 'api/pyproject.toml'
       - 'api/uv.lock'
-      - 'frontend/Dockerfile'
       - 'frontend/.dockerignore'
       - 'frontend/package.json'
       - 'frontend/pnpm-lock.yaml'
@@ -33,7 +32,6 @@ jobs:
     timeout-minutes: 30
     env:
       YORIKI_API_IMAGE: yoriki-api:ci
-      YORIKI_FRONTEND_IMAGE: yoriki-frontend:ci
       YORIKI_ENV_FILE: ${{ github.workspace }}/ci/yoriki.env
       YORIKI_DB_ENV_FILE: ${{ github.workspace }}/ci/postgres.env
       YORIKI_NGINX_CERTS_DIR: ${{ github.workspace }}/ci/certs
@@ -76,14 +74,23 @@ jobs:
           test "$(curl -fsSk $base/api/ping/)" = '{"status":"ok"}'
           # HTTPはHTTPSへリダイレクトする
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/)" = 301
-          # フロントエンド（SPAのHTML）とセキュリティのヘッダー
-          curl -fsSk -D headers.txt -o /dev/null $base/login
-          # CSPは1つだけで、インラインのスクリプトとスタイルはハッシュで許可する
-          test "$(grep -ci '^content-security-policy:' headers.txt)" = 1
-          grep -qi "^content-security-policy:.*script-src 'self' 'sha256-" headers.txt
-          grep -qi "^content-security-policy:.*style-src 'self' 'sha256-" headers.txt
-          if grep -i '^content-security-policy:' headers.txt | grep -q "'unsafe-inline'"; then exit 1; fi
+          # フロントエンド（SPAのHTML。nginxが静的なファイルを返す）とセキュリティのヘッダー
+          curl -fsSk -D headers.txt -o login.html $base/login
+          grep -qi '^cache-control: no-cache' headers.txt
           grep -qi '^strict-transport-security:' headers.txt
+          # 画面のCSPはHTMLの <meta> にあり、インラインのスクリプトとスタイルはハッシュで許可する。
+          # ヘッダーは <meta> で効かない frame-ancestors 等だけで、スクリプトを制限しない（<meta> の許可まで止まるため）
+          meta=$(grep -o '<meta http-equiv="Content-Security-Policy" content="[^"]*">' login.html)
+          echo "$meta" | grep -q "script-src 'self' 'sha256-"
+          echo "$meta" | grep -q "style-src 'self' 'sha256-"
+          if echo "$meta" | grep -q "'unsafe-inline'"; then exit 1; fi
+          test "$(grep -ci '^content-security-policy:' headers.txt)" = 1
+          grep -qi "^content-security-policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'" headers.txt
+          # 画面のJSは長くキャッシュさせ、ないファイルはHTMLにせず404にする
+          js=$(grep -o '/_nuxt/[A-Za-z0-9_-]*\.js' login.html | head -1)
+          curl -fsSk -D js.txt -o /dev/null "$base$js"
+          grep -qi '^cache-control: public, max-age=31536000, immutable' js.txt
+          test "$(curl -sk -o /dev/null -w '%{http_code}' $base/_nuxt/missing.js)" = 404
           # API（未ログイン）とCSRFのCookie
           curl -fsSk -c cookies.txt $base/api/app/v1/auth/session/ | grep -q '"is_authenticated":false'
           grep -q csrftoken cookies.txt

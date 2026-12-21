@@ -10,8 +10,8 @@ Docker Compose、Nginx、イメージの作り方と配り方、環境変数、�
 
 ```
 yoriki/
-├── api/                    # Django（api / qcluster / channel-listener / worker / migrate で共用するイメージ）
-├── frontend/               # Nuxt
+├── api/                    # Django（api / qcluster / channel-listener / worker / migrate で共用するイメージ。画面も入れる）
+├── frontend/               # Nuxt（静的なファイルにしてapiのイメージに入れる。Cloudflareで配る設定 wrangler.jsonc も置く）
 ├── sandbox/                # Sandboxイメージ（Docker Hubで公開。sandbox/README.md）
 │   ├── CONTRACT.md         # Runnerとイメージの取り決め（契約番号つき）
 │   ├── helper/             # Sandboxの中の補助コマンド yoriki-sandbox（イメージ共通）
@@ -40,17 +40,17 @@ yoriki/
 
 | イメージ | 中身 | 使うサービス | 配布先 |
 |---|---|---|---|
-| `yoriki-api` | `api/`（Django、Runner、Launcher） | api、qcluster、channel-listener、migrate | 非公開のレジストリ（どれを使うかは未決。design.md §13） |
-| `yoriki-frontend` | `frontend/` を `nuxt build` したNodeサーバー | frontend | 同上 |
+| `yoriki-api` | `api/`（Django、Runner、Launcher）と、`frontend/` を `nuxt generate` した画面の静的なファイル | api、qcluster、channel-listener、migrate、static | 非公開のレジストリ（どれを使うかは未決。design.md §13） |
 | `nginx`（公式） | 設定は `deploy/nginx/` をmountする | nginx | Docker Hub公式 |
 | `postgres`（公式） | — | postgres | Docker Hub公式 |
 | `<org>/yoriki-sandbox-<profile>` | `sandbox/images/<profile>/` | Attemptごとに動的に起動（サブエージェントがあれば1つのRunで同時に複数） | 公開Docker Hub（design.md §10.1） |
 
 - `yoriki-api` は1つのイメージを、起動コマンドを変えて複数のサービスで使う（design.md §10）。
-- 本体のイメージ（`yoriki-api`、`yoriki-frontend`）は配布しない。導入する人がソースからビルドする。`yoriki-api` には、ライセンス上そのまま再配布できないもの（SQL Server用のMicrosoft ODBC Driver。ビルド時にMicrosoftのリポジトリから取得し、ビルドする人がライセンスに同意する）が入るため（design.md §4.9.2）。
+- 本体のイメージ（`yoriki-api`）は配布しない。導入する人がソースからビルドする。`yoriki-api` には、ライセンス上そのまま再配布できないもの（SQL Server用のMicrosoft ODBC Driver。ビルド時にMicrosoftのリポジトリから取得し、ビルドする人がライセンスに同意する）が入るため（design.md §4.9.2）。
 - 本体のイメージには、ビルド時に秘密情報を入れない。`collectstatic` はビルド時に行う。
-- Djangoの静的ファイル（管理画面等）はnginxが `/api/static/` で配る。apiのイメージに入れた静的ファイルを、一度だけ動く `static` サービスが共有のボリュームへコピーし、nginxはそれを読み取り専用でmountする。イメージを更新すると `up -d` のたびにコピーし直す（古い版のファイルは、開いたままの画面が使うので消さない）。ファイル名に内容のハッシュが付くので、長くキャッシュさせる。
-- Dockerfileは `api/Dockerfile`、`frontend/Dockerfile`。apiは依存をuv（`uv sync --locked --no-dev`）で入れ、root以外のユーザーで動かす。frontendはNode 25以降にcorepackが同梱されないので、pnpmを `mise.toml` と同じ版でnpmから入れる。
+- 画面は、`ssr: false` のSPAなので、Node.jsのサーバーを持たない。`nuxt generate` で静的なファイルにし、`yoriki-api` のイメージに入れる（アプリのイメージは1つ）。画面の設定で起動時に変えるもの（`NUXT_PUBLIC_*`）は持たない（APIは常に同じオリジンの `/api/`）。
+- Djangoの静的ファイル（管理画面等）と画面のファイルは、nginxが直接返す（Djangoの静的ファイルは `/api/static/`、画面は `/`）。apiのイメージに入れたものを、一度だけ動く `static` サービスが共有のボリューム（`static`、`frontend`）へコピーし、nginxはそれを読み取り専用でmountする。イメージを更新すると `up -d` のたびにコピーし直す（古い版のファイルは、開いたままの画面が使うので消さない）。ファイル名に内容のハッシュが付くもの（`/api/static/`、`/_nuxt/`）は長くキャッシュさせ、画面のHTMLは毎回確かめさせる（`no-cache`）。
+- Dockerfileは `api/Dockerfile` だけ。apiは依存をuv（`uv sync --locked --no-dev`）で入れ、root以外のユーザーで動かす。画面はNodeの段（`frontend-builder`）でビルドする。Node 25以降にcorepackが同梱されないので、pnpmを `mise.toml` と同じ版でnpmから入れる。`frontend/` は名前付きのビルドコンテキスト `frontend` で渡す（Composeは `additional_contexts`。`docker build` なら `--build-context frontend=frontend`）。
 - Dockerfileのベースイメージは `mise.toml` のバージョンに合わせる（Node 26、Python 3.13）。`mise.toml` を変えたら、Dockerfileも同じ変更で更新する。
 - 公式イメージもタグだけでなくdigestで固定する。更新はDependabot等でdigestの変更を提案させ、レビューしてから取り込む。
 - Sandboxイメージは、本体がdigestで固定して参照する（`RuntimeProfileVersion`）。本体のリリースとは連動させない。
@@ -73,12 +73,11 @@ yoriki/
 
 | サービス | イメージ | コマンド | ネットワーク | 永続化 |
 |---|---|---|---|---|
-| nginx | nginx | — | edge | 証明書、設定、objects（RO。Local保存のファイルを `X-Accel-Redirect` で返す） |
-| frontend | yoriki-frontend | `node .output/server/index.mjs` | edge | なし |
+| nginx | nginx | — | edge | 証明書、設定、static・frontend（RO。共有ボリューム）、objects（RO。Local保存のファイルを `X-Accel-Redirect` で返す） |
 | api | yoriki-api | `uvicorn app.asgi:application ...` | edge、backend、egress | objects（Local保存のとき） |
 | qcluster | yoriki-api | `python manage.py qcluster` | backend、egress | workspaces、objects（Local保存のとき）、Dockerソケット |
 | channel-listener | yoriki-api | `python manage.py run_channel_listener` | backend、egress | なし（profile `channels` のときだけ起動。Discordの対話の出口を使うときに動かす） |
-| static | yoriki-api | 静的ファイルを共有ボリュームへコピーして終わる | なし | static（nginxと共有） |
+| static | yoriki-api | Djangoの静的ファイルと画面のファイルを共有ボリュームへコピーして終わる | なし | static、frontend（nginxと共有） |
 | backup | postgres | `pg_dump` | backend | `/var/lib/yoriki/backups`（profile `tools`、cron等で実行） |
 | postgres | postgres | — | backend | DB |
 | migrate | yoriki-api | `python manage.py migrate` | backend | なし（profile `tools`、手動で実行） |
@@ -132,7 +131,7 @@ networks:
 ```
 
 - **公開するポートはnginxの443（と80のリダイレクト）だけ。** api、postgres等のポートはホストへpublishしない。
-- **Dockerソケットはqclusterにだけ渡す。** apiやfrontendには渡さない（design.md §7.3）。Dockerソケットはホストのroot権限と同等なので、qclusterのコンテナには必要なもの以外をmountしない。将来は、Launcherをホスト上の専用プロセスに分けるか、rootless Dockerにする。
+- **Dockerソケットはqclusterにだけ渡す。** apiには渡さない（design.md §7.3）。Dockerソケットはホストのroot権限と同等なので、qclusterのコンテナには必要なもの以外をmountしない。将来は、Launcherをホスト上の専用プロセスに分けるか、rootless Dockerにする。
 - **workspacesはホストとコンテナで同じパスにする。** qclusterの中から見たパスで、ホストのdockerdにbind mountを指示するため。パスがずれると、Sandboxに空のディレクトリがmountされる。ディレクトリは、qclusterのコンテナの利用者（uid 10001）が書けるように前もって作る（§7.1。ないとDockerがrootの持ち物として作り、Workspaceを保存できない）。
 - **Sandboxはcomposeのサービスにしない。** LauncherがAttemptごとに `network_mode: none` 等の制限付きで起動する（サブエージェントがあれば1つのRunで同時に複数）（design.md §7.2）。
 - **外へ通信するサービス**：api（LLM、Connector、外部連携）、qcluster（LLM、配信、イメージのpull）、channel-listener（Discord等への常時接続）は、`backend` に加えて外へ出られる `egress` ネットワークにも参加させる。postgresは参加させない。
@@ -192,7 +191,8 @@ cd frontend && pnpm dev
 
 | パス | 転送先 | 設定 |
 |---|---|---|
-| `/` | frontend:3000 | — |
+| `/` | （nginxが直接返す） | 画面（§2）。ファイルのないパスは `200.html`（SPAのHTML）を返す。HTMLは `no-cache` |
+| `/_nuxt/` | （nginxが直接返す） | 画面のJS・CSS。ファイル名に内容のハッシュが付くので長くキャッシュさせ、ないファイルは404にする |
 | `/api/` | api:8000（パスはそのまま転送。Djangoは `/api/` の下にURLを置く） | 通常のAPI |
 | `/api/app/v1/stream/`、`/api/app/v1/runs/{id}/stream/` | api:8000 | SSE用（§4.2）。`location ~ ^/api/app/v1/(runs/[^/]+/)?stream/$` で両方に合わせる |
 | `/api/hooks/` | api:8000 | Webhook・Channelの受信。rate limitを強くする。bodyの上限（multipartのファイルを含む）は入口ごとの設定の最大（10MiB）にし、入口ごとの上限（既定1MiB）はapiで確かめる |
@@ -209,7 +209,7 @@ cd frontend && pnpm dev
 - `Host` は、利用者が送った値をポートごと渡す（`$http_host`。`Host` のない要求だけ `$host`）。`$host` はポートを落とすので、80・443以外のポートで公開すると、Djangoが組み立てるURL（SSOのリダイレクトURI、招待のURL）とCSRFの `Origin` の照合からポートが落ちる。値はDjangoの `ALLOWED_HOSTS` で確かめる。
 - `X-Forwarded-For` は、nginxが判定した利用者のIPアドレス（`$remote_addr`。前段がある構成では `set_real_ip_from` で解決済み）だけで上書きする。受け取った値に付け足さない（`$proxy_add_x_forwarded_for` を使わない）。付け足すと利用者が書いた値が先頭に残り、Uvicornがそれを `REMOTE_ADDR` にするので、ログインの試行回数の制限（backend-conventions.md §6.2）を逃れられる。apiのポートはnginxからしか届かないようにする（Dockerのネットワークの中だけに開く）。
 - HSTS、`X-Content-Type-Options`、`Referrer-Policy`、フロントエンド向けのCSPを付ける（`deploy/nginx/snippets/`）。HSTSはHTTPSで受けたときだけ付ける。
-- 画面のHTMLのCSPは、frontendのNodeサーバーが付ける（`frontend/server/utils/csp.ts`）。NuxtがHTMLに書くインラインのスクリプト（importmap、色モードの初期化、`window.__NUXT__` の設定）はビルドと起動時の環境変数で変わるので、返すHTMLからSHA-256のハッシュを計算して `script-src` に書き、`'unsafe-inline'` は使わない。`style-src` も `'unsafe-inline'` を使わず、ライブラリが起動時に入れる決まった `<style>`（Nuxt UIの色のCSS変数と、vaul-vueのCSS）だけをハッシュで許可する（`STYLE_HASHES`。中身は色の設定とライブラリの版で決まり、変わると単体テスト（`test/nuxt/server/csp.test.ts`）が落ちて新しいハッシュを示す）。そのため、アイコン（Nuxt Icon）はSVGのモードで描き（CSSのモードはアイコンごとに `<style>` を入れる）、Markdownの表の列の寄せは `style` 属性でなくクラスで書く。Vueの `:style` はCSSOMで入るので止まらない。nginxは、frontendがCSPを付けなかった応答（502等）にだけ既定のCSPを付ける（`snippets/csp.conf`）。前段でHTMLを書き換える機能（Cloudflareの、スクリプトを差し込む機能等）を使うと、差し込まれたスクリプトは止まる。開発サーバーはCSPを付けない。
+- 画面のHTMLのCSPは、ビルド時にHTMLの `<meta http-equiv="Content-Security-Policy">` に書く（`frontend/server/utils/csp.ts`。`nuxt generate` がHTMLを作るときに入れる）。NuxtがHTMLに書くインラインのスクリプト（importmap、色モードの初期化、`window.__NUXT__` の設定）はビルドごとに変わる（ビルドのIDを含む）ので、HTMLからSHA-256のハッシュを計算して `script-src` に書き、`'unsafe-inline'` は使わない。HTMLと一緒に配られるので、配る側（nginx、Cloudflare。§8.7）の設定はビルドごとに変えなくてよい。`<meta>` はどのスクリプトよりも前（`<meta charset>` の直後）に置く。`style-src` も `'unsafe-inline'` を使わず、ライブラリが起動時に入れる決まった `<style>`（Nuxt UIの色のCSS変数と、vaul-vueのCSS）だけをハッシュで許可する（`STYLE_HASHES`。中身は色の設定とライブラリの版で決まり、変わると単体テスト（`test/nuxt/server/csp.test.ts`）が落ちて新しいハッシュを示す）。そのため、アイコン（Nuxt Icon）はSVGのモードで描き（CSSのモードはアイコンごとに `<style>` を入れる）、Markdownの表の列の寄せは `style` 属性でなくクラスで書く。Vueの `:style` はCSSOMで入るので止まらない。`<meta>` では `frame-ancestors` が効かないので、配る側が固定のヘッダー `frame-ancestors 'none'; base-uri 'self'; object-src 'none'` を付ける（nginxは `snippets/csp.conf`）。CSPが2つあるときはどちらの制限も効くので、このヘッダーにスクリプト等を制限する指定（`default-src` 等）を書かない（`<meta>` で許可したインラインのスクリプトまで止まる）。前段でHTMLを書き換える機能（Cloudflareの、スクリプトを差し込む機能等）を使うと、差し込まれたスクリプトは止まる。開発サーバーはCSPを付けない。
 - Djangoが返す応答（API、Django管理画面、allauthの画面）には、Djangoの `SECURE_CSP` でCSPを付ける（`api/src/app/settings.py`）。`default-src 'none'`、スクリプト・スタイル・画像・フォント・接続は `'self'`（管理画面のスクリプトとスタイルは `/api/static/` の静的ファイル）、管理画面のテンプレートのインラインの `<style>` だけnonce、`form-action 'self' https:`（allauthの画面のフォームからSSOの認証基盤へ移るため）、`frame-ancestors 'none'`。自分でCSPを付けた応答（成果物のダウンロードの `sandbox`）は上書きしない。Swagger UIは開発時だけで、本体をCDNから読みインラインのスクリプトを使うので、CSPを付けない。
 - nginxの設定は2種類ある。nginxでTLSを終端して直接公開する `sites/tls.conf`（`compose.yaml`）と、前段（Cloudflare Tunnel、認証プロキシ、エッジのnginx）がTLSを終端し、80番で受ける `sites/http.conf`（`compose.app.yaml`、`compose.cloudflare.yaml`）。`http.conf` は前段が付けた `X-Forwarded-For`・`X-Forwarded-Proto` を、私設のアドレスからのものだけ信頼するので、インターネットへ直接公開しない。
 - `client_max_body_size` はパスごとに決める（通常のAPIは小さく、会話への添付のアップロードと、タスクの手動実行（型がファイルの項目を付ける。`/api/app/v1/tasks/{id}/run/`）だけ大きくする。1つの要求で送れるファイルの合計は、この上限（前段の上限に合わせた100MB）まで）。
@@ -259,7 +259,7 @@ SSEのパスにだけ適用する。apiのレスポンスにも `X-Accel-Bufferi
 ## 6 更新手順
 
 ```bash
-# 1. イメージのdigestを更新する（deploy/.env の YORIKI_API_IMAGE / YORIKI_FRONTEND_IMAGE）
+# 1. イメージのdigestを更新する（deploy/.env の YORIKI_API_IMAGE）
 docker compose -f deploy/compose.yaml pull
 
 # 2. Workerをdrainする（新しいclaimを止め、動いているRunがCheckpointを保存してWorkerを手放すのを待つ）
@@ -293,7 +293,7 @@ docker compose -f deploy/compose.yaml exec api python manage.py resume_workers
 
 ## 7 運用
 
-- **ヘルスチェック**：apiは `/api/ping/`（認証なし）、frontendはトップページ、postgresは `pg_isready`。`depends_on` の `condition: service_healthy` で起動順を制御する。
+- **ヘルスチェック**：apiは `/api/ping/`（認証なし）、postgresは `pg_isready`。`depends_on` の `condition: service_healthy` で起動順を制御する。
 - **ログ**：すべてのサービスはstdoutにJSONで出力する。Dockerのlogging driverでローテーションを設定する（`max-size`、`max-file`）。Sandboxの出力はRunの記録として保存し、ホストのログには流さない。
 - **バックアップ**：`pg_dump` と、Local保存のobjectsのディレクトリを同じ時点で取得する（design.md §10）。復元手順を定期的に試す。
 - **掃除**：使わなくなったSandboxイメージは、RunやCheckpointが参照していないことを確認してから削除する（design.md §10.1）。`docker image prune` を無条件に実行しない。
@@ -419,6 +419,7 @@ Launcherは、Dockerがuserns-remapでもrootlessでもなければ、qcluster�
 | ALB等のロードバランサーの裏（§8.2） | AWS等で複数台に増やす | ALB | ALBの443だけ（ホストは非公開） |
 | Cloudflare Tunnel（§8.3〜§8.5） | ホストのポートを一切開けずにインターネットへ公開する | Cloudflare | なし |
 | 認証プロキシ（oauth2-proxy）をバリアとして置く（§8.6） | 既存の認証プロキシ（oauth2-proxy付きのnginx等）で複数のアプリを守っている | 前段（Cloudflare等） | Yorikiのホストは前段のnginxにだけ開く |
+| 画面だけをCloudflareで配る（§8.7。Cloudflare Tunnelに重ねる） | 画面のファイルをサーバーから配らず、Cloudflareのエッジから返したい | Cloudflare | なし |
 
 ### 8.1 スケールしてもドメインは分けない
 
@@ -486,7 +487,7 @@ Cの構成：
                                           │ パスで振り分け
                          ┌────────────────┼──────────────────┐
                          ▼                ▼                  ▼
-                 アプリサーバー1     アプリサーバー2     …（nginx・frontend・api・qcluster）
+                 アプリサーバー1     アプリサーバー2     …（nginx・api・qcluster）
                          └────────────────┼──────────────────┘
                                           ▼
                               PostgreSQL ／ S3（共有）
@@ -499,7 +500,7 @@ Cの構成：
   - PostgreSQL：専用のサーバー、またはRDS等のマネージドサービス。
   - ファイルの保存先：Local Backendはサーバーをまたいで共有できないので、S3（または互換のストレージ）に切り替える（design.md §7.10の移行手順）。成果物のダウンロードは、`X-Accel-Redirect` ではなく、社員向けはapiがセッションで閲覧を確かめてapi経由で返す（署名付きURLへリダイレクトしない。取り消した権限で再利用させないため）。出口向けは、apiがtokenと出口の有効性・範囲を確かめた後に、ごく短い期限のS3の署名付きURLへリダイレクトしてよい（authorization.md §7.1）。
 - **増やしてよいもの・1つだけにするもの**：
-  - frontend、api：何台でも増やせる（状態を持たない。セッションはDB、SSEの取りこぼしはDBから読み直す）。
+  - api：何台でも増やせる（状態を持たない。セッションはDB、SSEの取りこぼしはDBから読み直す）。
   - qcluster：何台でも増やせる（RunとDeliveryはDBのclaimで重複しない）。クラスタは1つで、どのqclusterもエージェントの実行と配信・Outbox・清掃を受け持つ（§3.2）。qclusterを動かすサーバーには、Dockerソケットとworkspacesの領域を用意する。
   - channel-listener：何台で動かしてもよい。接続ごとにDBのリースで受信の担当を1つに決め、重複して受信しない（design.md §10）。担当の台が止まると、リースが切れた後（1分ほど）にほかの台が引き継ぐ。2台以上で動かすと、引継ぎの間だけ返信の受信が遅れる（取りこぼした返信は、つないだ後に読み直す）。
   - migrate：更新のたびに1か所から1回だけ実行する（§6）。
@@ -507,7 +508,7 @@ Cの構成：
 
 | 役割 | Composeファイル | 台数 | 動かすサービス |
 |---|---|---|---|
-| アプリ | `compose.app.yaml` | 必要なだけ | nginx、frontend、api、qcluster（動かさなくてもよい。必要なら channel-listener） |
+| アプリ | `compose.app.yaml` | 必要なだけ | nginx、api、qcluster（動かさなくてもよい。必要なら channel-listener）、static |
 | Worker | `compose.qcluster.yaml` | 実行枠に合わせて | qclusterだけ（エージェントの実行、配信・Outbox・清掃）。§3.2 |
 | エッジ | `compose.edge.yaml` | 2（冗長化） | cloudflared、振り分け用のnginx |
 | DB | `compose.db.yaml` | 1 | postgres、バックアップ（マネージドのDBを使うなら不要） |
@@ -550,7 +551,7 @@ Cloudflareは無料プランだけを使う。§8.3・§8.4は、次の制約の
 既存の認証プロキシ（oauth2-proxy等、nginxの `auth_request` で使う）を前段に置き、複数のアプリを守っている構成では、Yorikiはその裏に1つのアプリとして置く。oauth2-proxyは社員以外を通さないためのバリアとして扱い、Yorikiのログインには使わない。
 
 ```
-利用者 ─▶ Cloudflare等 ─▶ 前段のnginx（oauth2-proxyはauth_requestだけ）─▶ Yorikiのnginx ─┬─▶ frontend
+利用者 ─▶ Cloudflare等 ─▶ 前段のnginx（oauth2-proxyはauth_requestだけ）─▶ Yorikiのnginx ─┬─▶ 画面（/。静的なファイル）
                                                                                         └─▶ api（/api/）
 ```
 
@@ -567,6 +568,31 @@ Cloudflareは無料プランだけを使う。§8.3・§8.4は、次の制約の
 
 - **SSE**：前段のnginxは `auth_request`（認証だけをoauth2-proxyに問い合わせる方式）で使っているので、応答はoauth2-proxyを通らず、SSEはそのまま通る。前段のnginxでもSSEのパスのバッファリングを切る（Yorikiは `X-Accel-Buffering: no` を返すので、設定がなくても効く）。
 - **バリアのセッション切れ**：oauth2-proxyのセッションが切れると、APIの呼び出しはIdPへのリダイレクトになり、XHRではCORSのエラーかJSONでない応答になる。フロントエンドは、APIの呼び出しがネットワークエラーやJSONでない応答になったら画面ごと再読み込みし、oauth2-proxyに改めて認証させる（frontend-conventions.md §3.1）。
+- **画面をCloudflareで配る構成（§8.7）とは組み合わせない**：画面がバリアを通らなくなり、バリアのセッション切れで画面を再読み込みしても、oauth2-proxyに認証させられない（再読み込みを繰り返す）。
 - **ログアウト**：消すのはYorikiのセッションだけにする。oauth2-proxyのセッションは前段の基盤のもので、ほかのアプリと共有しているので、そのままにする。
 - **IPアドレスの制限は使わない**：前段の他のアプリと同じく、oauth2-proxyのバリアとYorikiのログイン・permissionで守る。
 - **利用者のIPアドレスを前段のnginxで解決して渡す**：ログインの試行回数の制限は送信元のIPアドレスごとにも数える（backend-conventions.md §6.2）。前段のnginxは、Cloudflareから受けた `CF-Connecting-IP` で利用者のIPアドレスを解決し（`set_real_ip_from <CloudflareのIPアドレスの範囲、またはcloudflaredのネットワーク>`、`real_ip_header CF-Connecting-IP`）、`X-Forwarded-For` を `$remote_addr` で上書きしてYorikiのnginxへ渡す。解決しないまま自分から見た接続元（CloudflareのエッジのIPアドレス）を付け足すと、Yorikiには多くの社員が同じIPアドレスに見え、誰かの失敗が続くと関係のない人も一定時間ログインできなくなる（制限を逃れられるわけではない。アカウントごとの制限はそのまま効く）。Yorikiのnginxは `sites/http.conf`（私設のアドレスだけを信頼する）を使う。
+
+### 8.7 画面だけをCloudflareで配る
+
+画面は静的なファイル（§2）なので、Cloudflare Tunnelで公開している構成（§8.3・§8.4）では、画面だけをCloudflare（Workersの静的アセット）から配れる。画面とAPIは同じホスト名のままにし（§8.1）、`/api/` だけをTunnel経由でYorikiのnginxへ通す。
+
+```
+利用者 ─▶ Cloudflare ─┬─ yoriki.example.com/*     ─▶ Workersの静的アセット（画面）
+                      └─ yoriki.example.com/api/* ─▶ トンネル ─▶ Yorikiのnginx ─▶ api
+```
+
+- **Workerのスクリプトは持たない**：設定は `frontend/wrangler.jsonc` で、`nuxt generate` の出力（`.output/public`）を配るだけにする。静的アセットへの要求はWorkerのスクリプトを動かさないので、無料プラン（§8.5）の要求数の上限に数えられない。ファイルのないパスは `index.html` を返す（`not_found_handling: "single-page-application"`）。Pagesは使わない（ホスト名ごと受け持つので、`/api/` だけを外せない）。
+- **ヘッダー**：`frontend/cloudflare/_headers` を配備のときに出力へ置く。中身はnginxと同じ（`X-Content-Type-Options`、`Referrer-Policy`、`X-Frame-Options`、HSTS、`<meta>` で効かない `frame-ancestors` 等のCSP（§4.1）、`/_nuxt/*` の長いキャッシュ）にし、どちらかを変えたらもう一方もそろえる。画面のCSPはHTMLの `<meta>` にあるので、配る先によらず同じものが効く。
+- **ルート**：Workerを `yoriki.example.com/*` のルートに置き（配備のときに `--route` で渡す）、Cloudflareのダッシュボード（Workers Routes）で `yoriki.example.com/api/*` を「Workerなし（None）」のルートにする。より詳しいルートが勝つので、`/api/` の下（SSE、Webhookの入口 `/api/hooks/`、成果物の取得 `/api/files/` を含む）は、これまでどおりDNSのレコード（Tunnel）を通ってnginxへ届く。workers.devとプレビューのURLは使わない（画面とAPIのオリジンが分かれるため）。
+- **配備**：画面を変えたら、手元（またはCI）で次を実行する。Cloudflareの認証は `wrangler login` か、環境変数 `CLOUDFLARE_API_TOKEN`（Workersの編集の権限）で行う。サーバーのイメージの更新（§6）とは別に配るので、画面とAPIの互換が崩れる変更（APIの項目の削除等）は、先にサーバーを更新してから画面を配る。
+
+```bash
+cd frontend
+pnpm install --frozen-lockfile
+pnpm deploy:cloudflare --route 'yoriki.example.com/*'   # nuxt generate → _headers を置く → wrangler deploy
+```
+
+- **古い画面**：配備するとファイルの集まりが入れ替わり、古い版のJS・CSSは消える（nginxのように残らない）。開いたままの画面が消えたファイルを読もうとすると、Nuxtが画面を読み込み直す。戻すときは `pnpm dlx wrangler@4 rollback` を使う。
+- **サーバーのnginxは画面も返し続ける**：`/` もnginxへ届けば画面を返すので、ルートを外せば、すぐにサーバーから配る形へ戻せる。
+- **oauth2-proxyのバリア（§8.6）とは組み合わせない**：画面がバリアを通らなくなり、バリアのセッション切れで再読み込みを繰り返すため。画面のファイル（データは含まない）は、ログインしていない人も取得できる。

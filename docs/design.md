@@ -1700,8 +1700,7 @@ Skillファイルは1ファイルのサイズ、Skillあたりの件数・総量
 
 | サービス | 役割 | 永続化 |
 |---|---|---|
-| nginx | HTTPSと公開経路 | 設定と証明書 |
-| frontend | Nuxt UI | 原則なし |
+| nginx | HTTPSと公開経路。画面（NuxtのSPAを静的なファイルにしたもの。apiのイメージに入れる）を返す | 設定と証明書 |
 | api | DRF（Uvicorn/ASGI）、SSE、SSOログイン（`/api/accounts/`）、管理画面、Trigger受付、LLM経路、Connector、Artifact Service | Local選択時は保存用volume、S3選択時は接続設定 |
 | qcluster | ORM brokerから実行通知・配信Outboxを処理、Runner起動 | ローカルWorkspace用領域、Dockerソケット（Launcher用） |
 | postgres | Registry、Run、Queue、Ledger | DB volume |
@@ -1767,13 +1766,13 @@ Webhook、Teams・Slack・Discordからの受信は、社員のセッション�
 
 共通のSandboxイメージは組織管理の公開Docker Hub repositoryへ置く。Python、頻出ライブラリ、復元用wheel、文書処理CLI等、公開してよい共通環境だけを含める。個別Run、社内Skill、顧客資料、秘密情報はビルド対象に含めない。これらは実行時に権限を確認して別途供給する。
 
-公開repositoryは誰でも取得できるため、ソースや設定を含む内容全体を公開する前提で扱う。公開Docker Hubへ置くのはSandboxイメージだけとする。本体のイメージ（`yoriki-api`、`yoriki-frontend`）は非公開のレジストリで配布する。どのレジストリを使うかは未決とする（§13）。
+公開repositoryは誰でも取得できるため、ソースや設定を含む内容全体を公開する前提で扱う。公開Docker Hubへ置くのはSandboxイメージだけとする。本体のイメージ（`yoriki-api`。画面も入れる）は非公開のレジストリで配布する。どのレジストリを使うかは未決とする（§13）。
 
 | 管理対象 | 正本と配布先 | 更新単位 |
 |---|---|---|
 | Dockerfileと依存定義 | Git repository | ソースcommit |
 | 共通実行イメージ（Sandbox） | 公開Docker Hub | image digestとRuntime Profile Version |
-| 本体イメージ（yoriki-api、yoriki-frontend） | 非公開のレジストリ | リリースタグとdigest |
+| 本体イメージ（yoriki-api） | 非公開のレジストリ | リリースタグとdigest |
 | Skill本文とSchema | PostgreSQL | Skill Version |
 | Skill・タスク・Binding | PostgreSQL | Skill Version・Task Definition Revision・Binding Revision |
 | 起動・通知・保存・ConnectorのAdapterコード | レビュー済みソースとサーバーimage（自社のPluginは派生のimage） | Pluginの版（インターフェースは登録の時に形で確かめる。§3.11.2） |

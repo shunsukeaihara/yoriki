@@ -1,4 +1,4 @@
-# アプリサーバー（docs/deployment.md §3.1、§8.4）。nginx・frontend・api・qcluster。
+# アプリサーバー（docs/deployment.md §3.1、§8.4）。nginx・api・qcluster（画面はapiのイメージに入れ、nginxが返す）。
 # 複数台構成ではこのファイルだけで立てる（DBは別のサーバー、ファイルはS3）。単一ホストでは compose.yaml を使う。
 #   docker compose -f deploy/compose.app.yaml up -d
 # 前段（エッジのnginx、Cloudflare Tunnel、認証プロキシ）がTLSを終端し、このnginxは私設ネットワークの80番で受ける。
@@ -10,7 +10,8 @@ x-logging: &logging
 
 x-api: &api
   image: ${YORIKI_API_IMAGE:?deploy/.env に YORIKI_API_IMAGE を設定してください}
-  build: { context: ../api }
+  # 画面（frontend/）もこのイメージでビルドする（api/Dockerfile）
+  build: { context: ../api, additional_contexts: { frontend: ../frontend } }
   env_file: [{ path: '${YORIKI_ENV_FILE:-/etc/yoriki/yoriki.env}' }]
   restart: unless-stopped
   logging: *logging
@@ -25,25 +26,13 @@ services:
       - ./nginx/sites/http.conf:/etc/nginx/conf.d/default.conf:ro
       - ./nginx/snippets:/etc/nginx/snippets:ro
       - static:/var/lib/yoriki/static:ro
+      - frontend:/var/lib/yoriki/frontend:ro
       # Local保存のファイル。apiが確認した後、X-Accel-Redirectで返す（docs/deployment.md §4.1）
       - /var/lib/yoriki/objects:/var/lib/yoriki/objects:ro
     networks: [edge]
     depends_on:
       static: { condition: service_completed_successfully }
       api: { condition: service_healthy }
-      frontend: { condition: service_healthy }
-    restart: unless-stopped
-    logging: *logging
-
-  frontend:
-    image: ${YORIKI_FRONTEND_IMAGE:?deploy/.env に YORIKI_FRONTEND_IMAGE を設定してください}
-    build: { context: ../frontend }
-    networks: [edge]
-    healthcheck:
-      test: ['CMD', 'node', '-e', "fetch('http://localhost:3000/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
     restart: unless-stopped
     logging: *logging
 
@@ -92,14 +81,15 @@ services:
     profiles: [channels]
     stop_grace_period: 30s
 
-  # apiのイメージに入れた静的ファイルを、nginxが読む共有ボリュームへコピーして終わる。
+  # apiのイメージに入れた静的ファイル（Djangoの静的ファイルと画面）を、nginxが読む共有ボリュームへコピーして終わる。
   # イメージを更新すると `up -d` のたびに作り直されてコピーし直す。古い版のファイルは消さない（開いたままの画面が使う）
   static:
     <<: *api
-    command: ['cp', '-a', '/app/static/.', '/var/lib/yoriki/static/']
+    command: ['sh', '-c', 'cp -a /app/static/. /var/lib/yoriki/static/ && cp -a /app/frontend/. /var/lib/yoriki/frontend/']
     user: root
     volumes:
       - static:/var/lib/yoriki/static
+      - frontend:/var/lib/yoriki/frontend
     network_mode: none
     restart: 'no'
 
@@ -114,6 +104,7 @@ services:
 
 volumes:
   static: {}
+  frontend: {}
 
 networks:
   edge: {}

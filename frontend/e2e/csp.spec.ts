@@ -15,9 +15,14 @@ test('CSP が画面を妨げず、許可していないインラインのスク�
   })
 
   const response = await page.goto('/conversations')
-  const policy = response?.headers()['content-security-policy']
-  // 開発サーバー（pnpm dev）は CSP を付けない
-  test.skip(!policy, 'CSP のない構成')
+  // 画面の CSP は生成のときに HTML の <meta> に書く。開発サーバー（pnpm dev）は付けない
+  const meta = page.locator('meta[http-equiv="Content-Security-Policy"]')
+  test.skip((await meta.count()) === 0, 'CSP のない構成')
+  const policy = await meta.getAttribute('content')
+  // ヘッダーは <meta> で効かない frame-ancestors 等だけで、スクリプトを制限しない（<meta> の許可まで止まるため）
+  const header = response?.headers()['content-security-policy']
+  expect(header).toContain("frame-ancestors 'none'")
+  expect(header).not.toMatch(/default-src|script-src|style-src/)
   expect(policy).toMatch(/script-src 'self' 'sha256-/)
   expect(policy).not.toMatch(/script-src[^;]*'unsafe-inline'/)
   expect(policy).toMatch(/style-src 'self' 'sha256-/)

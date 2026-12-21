@@ -25,10 +25,12 @@ export default defineNuxtConfig({
     },
   },
   icon: {
-    // アイコンはこのサーバーから返し（データは @iconify-json/lucide）、外部（api.iconify.design）へ取りに行かない
-    // （ssr: false の既定は外部）。API の既定の /api/_nuxt_icon は、/api/ を Django へ転送するので使えない
-    provider: 'server',
-    localApiEndpoint: '/_nuxt_icon',
+    // 本番の画面は静的なファイル（nuxt generate）でサーバーを持たないので、使うアイコンをビルド時に JS へ入れる
+    // （app/ の i-lucide-* と Nuxt UI の既定のアイコンを scan する）。外部（api.iconify.design）へは取りに行かない。
+    // scan の既定は .ts を見ないので、メニュー等を書く composables も対象にする。
+    // 名前を組み立てたアイコンは scan で見つからないので、文字列のまま書く
+    provider: 'none',
+    clientBundle: { scan: { globInclude: ['app/**/*.{vue,ts}'], globExclude: ['app/api/schema.d.ts'] } },
     fallbackToApi: false,
     // <svg> で描く。既定の CSS のモードはアイコンごとに <style> を入れるので、CSP の style-src で止まる
     // （docs/deployment.md §4.1）
@@ -36,7 +38,7 @@ export default defineNuxtConfig({
   },
   nitro: {
     // 開発時だけ、/api を Django（uvicorn）へ転送して画面と API を同じオリジンにする。
-    // 本番は nginx が同じ役割を持つ（docs/deployment.md §4）
+    // 本番は nginx（または Cloudflare のルート）が同じ役割を持つ（docs/deployment.md §4・§8.7）
     devProxy: {
       '/api': { target: `${process.env.YORIKI_DEV_API_ORIGIN ?? 'http://localhost:8000'}/api`, xfwd: true },
     },

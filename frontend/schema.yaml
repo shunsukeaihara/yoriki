@@ -8456,6 +8456,143 @@ paths:
               schema:
                 $ref: '#/components/schemas/InvitationLink'
           description: ''
+  /api/v1/workers/:
+    get:
+      operationId: v1_workers_list
+      description: Workerの一覧（基盤管理者。deployment.md §6）。記録が1日ないものは清掃で消える
+      parameters:
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - manage/worker
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedWorkerList'
+          description: ''
+  /api/v1/workers/{uid}/:
+    get:
+      operationId: v1_workers_retrieve
+      description: Worker
+      parameters:
+      - in: path
+        name: uid
+        schema:
+          type: string
+        required: true
+      tags:
+      - manage/worker
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Worker'
+          description: ''
+  /api/v1/workers/{uid}/drain/:
+    post:
+      operationId: v1_workers_drain_create
+      description: このWorkerだけのdrainを始める
+      parameters:
+      - in: path
+        name: uid
+        schema:
+          type: string
+        required: true
+      tags:
+      - manage/worker
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Worker'
+          description: ''
+    delete:
+      operationId: v1_workers_drain_destroy
+      description: このWorkerだけのdrainを解除する
+      parameters:
+      - in: path
+        name: uid
+        schema:
+          type: string
+        required: true
+      tags:
+      - manage/worker
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/workers/drain/:
+    get:
+      operationId: v1_workers_drain_all_retrieve
+      description: すべてのWorkerのdrainの状態
+      tags:
+      - manage/worker
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerDrain'
+          description: ''
+    post:
+      operationId: v1_workers_drain_all_create
+      description: すべてのWorkerのdrainを始める
+      tags:
+      - manage/worker
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerDrain'
+          description: ''
+    delete:
+      operationId: v1_workers_drain_all_destroy
+      description: すべてのWorkerのdrainを解除する（1台ごとのdrainは残す）
+      tags:
+      - manage/worker
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/app/v1/stream/:
     get:
       operationId: app_stream_stream
@@ -14602,6 +14739,25 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TriggerReceipt'
+    PaginatedWorkerList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Worker'
     PatchedBudgetSettingsRequest:
       type: object
       description: 既定の上限（design.md §9.1・§9.2・§9.4）。空なら無制限
@@ -21032,6 +21188,64 @@ components:
       - runs
       - spent
       - task
+    Worker:
+      type: object
+      description: Workerの一覧（deployment.md §6）
+      properties:
+        id:
+          type: string
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+          title: 名前
+        started:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 動き始めた時刻
+        last_seen:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 最後に確かめた時刻
+        alive:
+          type: boolean
+          readOnly: true
+          description: 2分以内に動いていることを確かめた
+        draining:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: Drainを始めた時刻
+        running_attempts:
+          type: integer
+          readOnly: true
+          description: 動いているAttempt（親・サブエージェント）の数
+      required:
+      - alive
+      - draining
+      - id
+      - last_seen
+      - name
+      - running_attempts
+      - started
+    WorkerDrain:
+      type: object
+      description: すべてのWorkerのdrainの状態
+      properties:
+        active:
+          type: boolean
+          description: すべてのWorkerがdrain中
+        started:
+          type: string
+          format: date-time
+          nullable: true
+          description: drainを始めた時刻
+      required:
+      - active
+      - started
     UserRunStatusEvent:
       type: object
       description: 自分のRunの状態の変更

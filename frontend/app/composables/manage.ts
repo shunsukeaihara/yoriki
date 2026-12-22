@@ -31,6 +31,7 @@ export const ManagePagePermissions = {
   PLATFORM_SETTINGS: [PermissionCode.VIEW_PLATFORM_SETTINGS, PermissionCode.CHANGE_PLATFORM_SETTINGS],
   PYTHON_PACKAGE: [PermissionCode.VIEW_PYTHON_PACKAGE, PermissionCode.CHANGE_PYTHON_PACKAGE],
   PLUGIN: [PermissionCode.VIEW_PLUGIN, PermissionCode.CHANGE_PLUGIN],
+  WORKER: [PermissionCode.VIEW_WORKER, PermissionCode.CHANGE_WORKER],
   AUDIT_LOG: [PermissionCode.VIEW_LOG_ENTRY],
 } satisfies Record<string, PermissionCode[]>
 
@@ -170,6 +171,12 @@ export const useManageMenu = () => {
       icon: 'i-lucide-puzzle',
       to: '/manage/plugins',
       permission: ManagePagePermissions.PLUGIN,
+    },
+    {
+      label: $i18n.t('Worker'),
+      icon: 'i-lucide-server',
+      to: '/manage/workers',
+      permission: ManagePagePermissions.WORKER,
     },
     {
       label: $i18n.t('監査ログ'),

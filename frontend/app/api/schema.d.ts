@@ -2963,6 +2963,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workers/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Workerの一覧（基盤管理者。deployment.md §6）。記録が1日ないものは清掃で消える */
+        get: operations["v1_workers_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workers/{uid}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Worker */
+        get: operations["v1_workers_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workers/{uid}/drain/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description このWorkerだけのdrainを始める */
+        post: operations["v1_workers_drain_create"];
+        /** @description このWorkerだけのdrainを解除する */
+        delete: operations["v1_workers_drain_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workers/drain/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description すべてのWorkerのdrainの状態 */
+        get: operations["v1_workers_drain_all_retrieve"];
+        put?: never;
+        /** @description すべてのWorkerのdrainを始める */
+        post: operations["v1_workers_drain_all_create"];
+        /** @description すべてのWorkerのdrainを解除する（1台ごとのdrainは残す） */
+        delete: operations["v1_workers_drain_all_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/app/v1/stream/": {
         parameters: {
             query?: never;
@@ -5917,6 +5988,19 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["TriggerReceipt"][];
         };
+        PaginatedWorkerList: {
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?cursor=cD00ODY%3D"
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+             */
+            previous?: string | null;
+            results: components["schemas"]["Worker"][];
+        };
         /** @description 既定の上限（design.md §9.1・§9.2・§9.4）。空なら無制限 */
         PatchedBudgetSettingsRequest: {
             /**
@@ -8765,6 +8849,41 @@ export interface components {
             /** Format: decimal */
             readonly spent: string;
             readonly runs: number;
+        };
+        /** @description Workerの一覧（deployment.md §6） */
+        Worker: {
+            readonly id: string;
+            /** 名前 */
+            readonly name: string;
+            /**
+             * 動き始めた時刻
+             * Format: date-time
+             */
+            readonly started: string;
+            /**
+             * 最後に確かめた時刻
+             * Format: date-time
+             */
+            readonly last_seen: string;
+            /** @description 2分以内に動いていることを確かめた */
+            readonly alive: boolean;
+            /**
+             * Drainを始めた時刻
+             * Format: date-time
+             */
+            readonly draining: string | null;
+            /** @description 動いているAttempt（親・サブエージェント）の数 */
+            readonly running_attempts: number;
+        };
+        /** @description すべてのWorkerのdrainの状態 */
+        WorkerDrain: {
+            /** @description すべてのWorkerがdrain中 */
+            active: boolean;
+            /**
+             * Format: date-time
+             * @description drainを始めた時刻
+             */
+            started: string | null;
         };
         /** @description 自分のRunの状態の変更 */
         UserRunStatusEvent: {
@@ -15778,6 +15897,152 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["InvitationLink"];
                 };
+            };
+        };
+    };
+    v1_workers_list: {
+        parameters: {
+            query?: {
+                /** @description The pagination cursor value. */
+                cursor?: string;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description Number of results to return per page. */
+                page_size?: number;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedWorkerList"];
+                };
+            };
+        };
+    };
+    v1_workers_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Worker"];
+                };
+            };
+        };
+    };
+    v1_workers_drain_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Worker"];
+                };
+            };
+        };
+    };
+    v1_workers_drain_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    v1_workers_drain_all_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerDrain"];
+                };
+            };
+        };
+    };
+    v1_workers_drain_all_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerDrain"];
+                };
+            };
+        };
+    };
+    v1_workers_drain_all_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

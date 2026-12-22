@@ -37,6 +37,9 @@ export const PermissionCode = {
   // Plugin（有効・停止だけ変えられる。design.md §3.11.1）
   VIEW_PLUGIN: 'plugin.view_plugin',
   CHANGE_PLUGIN: 'plugin.change_plugin',
+  // Worker（一覧と、全体・1台ごとのdrainと解除。deployment.md §6）
+  VIEW_WORKER: 'run.view_worker',
+  CHANGE_WORKER: 'run.change_worker',
   VIEW_DATABASE_CONNECTION: 'connector.view_databaseconnection',
   ADD_DATABASE_CONNECTION: 'connector.add_databaseconnection',
   CHANGE_DATABASE_CONNECTION: 'connector.change_databaseconnection',

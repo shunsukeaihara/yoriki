@@ -32,6 +32,7 @@ from .models import (
     SubagentStatus,
     ToolInvocation,
     ToolStatus,
+    Worker,
 )
 
 
@@ -656,3 +657,25 @@ class ClarificationAnswerSerializer(serializers.Serializer):
 
     def to_representation(self, instance: ClarificationRequest):
         return ClarificationRequestSerializer(instance, context=self.context).data
+
+
+class WorkerSerializer(serializers.ModelSerializer):
+    """Workerの一覧（deployment.md §6）"""
+
+    id = serializers.CharField(source="uid", read_only=True)
+    alive = serializers.BooleanField(read_only=True, help_text="2分以内に動いていることを確かめた")
+    running_attempts = serializers.IntegerField(
+        read_only=True, help_text="動いているAttempt（親・サブエージェント）の数"
+    )
+
+    class Meta:
+        model = Worker
+        fields = ["id", "name", "started", "last_seen", "alive", "draining", "running_attempts"]
+        read_only_fields = fields
+
+
+class WorkerDrainSerializer(serializers.Serializer):
+    """すべてのWorkerのdrainの状態"""
+
+    active = serializers.BooleanField(help_text="すべてのWorkerがdrain中")
+    started = serializers.DateTimeField(allow_null=True, help_text="drainを始めた時刻")

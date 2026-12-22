@@ -1403,15 +1403,15 @@ wheels = [
 
 [[package]]
 name = "types-boto3"
-version = "1.44.19"
+version = "1.44.20"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "botocore-stubs" },
     { name = "types-s3transfer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/74/54/1e36ecd226398da3854c9caabdee46db571f8dc6342ed64da57eba48d293/types_boto3-1.44.19.tar.gz", hash = "sha256:fae8c2082976a20f8488eedef0422841dca43ae4be32efc279f751ed46bc161b", size = 109569, upload-time = "2026-12-05T01:19:10.217Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bf/8f/06f7b6326090d828b664dee2ecde92fdb9c82fc538a5a2fda79705061fb0/types_boto3-1.44.20.tar.gz", hash = "sha256:bb2b59a9926fc07b9047dce378bbb9f8b862944844ad18d02f22a5b7a416cc7c", size = 109630, upload-time = "2026-12-08T03:46:13.872Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/64/e3/14a8485f75d2e54cea04b28fd42051a7137af62a6ca16a2118d51cfb0539/types_boto3-1.44.19-py3-none-any.whl", hash = "sha256:062526505ca0f6113806e1b419783a43e066ad60ac0a9536765dc5b8939f3760", size = 73979, upload-time = "2026-12-05T01:19:05.144Z" },
+    { url = "https://files.pythonhosted.org/packages/9f/be/a809d700d421e3605ea659140bdd1fd8d2e6c64fa27e151d5ec468363084/types_boto3-1.44.20-py3-none-any.whl", hash = "sha256:63a042161f5a5451d9bd5d63881e7991f8e871f450136c8a1e24729a323d9eb4", size = 73980, upload-time = "2026-12-08T03:46:10.889Z" },
 ]
 
 [package.optional-dependencies]
@@ -1693,7 +1693,7 @@ dev = [
     { name = "pytest-django", specifier = ">=4.14.0" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "ruff", specifier = ">=0.17.6" },
-    { name = "types-boto3", extras = ["s3"], specifier = ">=1.44.13" },
+    { name = "types-boto3", extras = ["s3"], specifier = ">=1.44.20" },
     { name = "types-docker", specifier = ">=7.2.0.20261122" },
     { name = "types-jsonschema", specifier = ">=4.26.0.20261006" },
     { name = "types-pymysql", specifier = ">=1.2.4.20261122" },

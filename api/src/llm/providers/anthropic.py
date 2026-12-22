@@ -259,7 +259,7 @@ def _errors() -> Iterator[None]:
         raise timeout_error(exc) from exc
     except anthropic.APIConnectionError as exc:
         raise connection_error() from exc
-    # 応答の途中で切れたとき、SDKはHTTPクライアントの例外をそのまま出す
+    # 応答の途中の切断もSDK（2.18から）は上の例外にする。変換されずに出たHTTPクライアントの例外も同じに扱う
     except httpx2.TimeoutException as exc:
         raise timeout_error(exc) from exc
     except httpx2.TransportError as exc:

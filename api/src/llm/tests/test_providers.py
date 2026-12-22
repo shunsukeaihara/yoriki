@@ -927,7 +927,7 @@ class TestOpenAIResponsesWithoutReasoning:
 
 @pytest.mark.django_db
 def test_anthropic_disconnection_in_the_middle_is_retryable():
-    """応答の途中で切れると、SDKはHTTPクライアントの例外をそのまま出す"""
+    """応答の途中で切れても、再試行できるエラーにする"""
 
     class Broken(httpx2.SyncByteStream):
         def __iter__(self):

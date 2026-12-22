@@ -37,6 +37,36 @@ def test_notify_reaches_the_listener():
 
 
 @pytest.mark.django_db(transaction=True)
+def test_disconnecting_while_subscribing_keeps_the_listener_running():
+    """購読の途中で画面が切断しても、ほかの購読者への通知は続き、切断した側のキューは残らない"""
+
+    async def scenario() -> dict:
+        listener = get_listener()
+        queue = await listener.subscribe("run_kept")
+        task = listener._task
+        try:
+            leaving = asyncio.create_task(listener.subscribe("run_left"))
+            while listener._commands.empty():  # LISTENの完了を待ち始めたところで切断する
+                await asyncio.sleep(0)
+            leaving.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await leaving
+            # 切断した購読の後に来た購読も済む（済んだ時点で、切断した側のLISTENは処理されている）
+            following = await asyncio.wait_for(listener.subscribe("run_following"), timeout=5)
+            await listener.unsubscribe("run_following", following)
+            await sync_to_async(notify)("run_kept", {"sequence": 1})
+            payload = await asyncio.wait_for(queue.get(), timeout=5)
+            assert listener._task is task
+            assert task is not None and not task.done()
+            assert "run_left" not in listener._subscribers
+            return payload
+        finally:
+            await listener.close()
+
+    assert asyncio.run(scenario()) == {"sequence": 1}
+
+
+@pytest.mark.django_db(transaction=True)
 def test_large_delta_is_split():
     received = asyncio.run(_receive("run_big", lambda: notify_delta("big", 1, "あ" * 5000)))
     assert received["type"] == "run.delta"

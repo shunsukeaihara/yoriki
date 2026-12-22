@@ -98,17 +98,27 @@ class Listener:
         first = channel not in self._subscribers
         self._subscribers.setdefault(channel, set()).add(queue)
         if first:
-            await self._command(f"LISTEN {_quote(channel)}")
+            try:
+                await self._command(f"LISTEN {_quote(channel)}")
+            except BaseException:  # 待つ間に画面が切断した（取り消し）か、LISTENに失敗した。キューを残さない
+                self._discard(channel, queue)
+                raise
         return queue
 
     async def unsubscribe(self, channel: str, queue: asyncio.Queue) -> None:
+        if self._discard(channel, queue):
+            await self._command(f"UNLISTEN {_quote(channel)}")
+
+    def _discard(self, channel: str, queue: asyncio.Queue) -> bool:
+        """キューを外す。チャネルの最後の購読者だったかを返す"""
         queues = self._subscribers.get(channel)
         if not queues:
-            return
+            return False
         queues.discard(queue)
-        if not queues:
-            del self._subscribers[channel]
-            await self._command(f"UNLISTEN {_quote(channel)}")
+        if queues:
+            return False
+        del self._subscribers[channel]
+        return True
 
     async def close(self) -> None:
         if self._task is not None:
@@ -158,9 +168,13 @@ class Listener:
             sql, future = self._commands.get_nowait()
             try:
                 await conn.execute(sql)
-                future.set_result(None)
             except Exception as exc:  # 待っている購読者に失敗を返す
-                future.set_exception(exc)
+                if not future.done():
+                    future.set_exception(exc)
+            else:
+                # 待つ間に画面が切断すると、futureは取り消し済みになる。結果を入れると例外でLISTENのタスクごと止まる
+                if not future.done():
+                    future.set_result(None)
 
 
 def _quote(channel: str) -> str:

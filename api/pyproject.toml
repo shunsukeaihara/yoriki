@@ -3,8 +3,8 @@ name = "yoriki-api"
 version = "0.1.0"
 requires-python = "==3.13.*"
 dependencies = [
-    "anthropic>=2.17.0",
-    "boto3>=1.44.19",
+    "anthropic>=2.18.0",
+    "boto3>=1.44.20",
     "cryptography>=50.0.2",
     "django>=6.1.4",
     "django-allauth[socialaccount]>=65.23.0",
@@ -16,18 +16,18 @@ dependencies = [
     "djangorestframework>=3.18.3",
     "docker>=7.1.0",
     "drf-spectacular>=0.30.0",
-    "google-genai>=3.7.0",
+    "google-genai>=3.8.0",
     "httpx>=0.29.0",
     "jsonschema>=4.26.0",
     "nanoid>=2.0.0",
-    "openai>=3.65.0",
+    "openai>=3.66.0",
     "packaging>=26.4",
     "psycopg[binary,pool]>=3.3.9",
     "pymysql>=1.2.4",
     "pyodbc>=5.5.0",
     "python-pptx>=1.0.2",
     "sqlglot>=30.38.0",
-    "uvicorn>=0.55.0",
+    "uvicorn>=0.56.0",
     "websockets>=17.4",
 ]
 

@@ -324,15 +324,15 @@ wheels = [
 
 [[package]]
 name = "django-allauth"
-version = "65.23.0"
+version = "65.23.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "asgiref" },
     { name = "django" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/cd/04/ccb3b481a8e9713806f60c4ab55993dd077be16b357ecd6f0afc47285ebe/django_allauth-65.23.0.tar.gz", hash = "sha256:5e8ca636ef95bd8dc50d715f1f803b79f8121381eb96d243926e0a407c39283c", size = 2362301, upload-time = "2026-11-25T19:04:50.826Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bd/f9/669bb751d47183232beb6adaaa1833f4f8e39bfb5cd862c2336f5438aebf/django_allauth-65.23.1.tar.gz", hash = "sha256:58388ee5b48b35f55c1cee975ca29056f0566fad91713ed07a2ed9a1016694cd", size = 2365882, upload-time = "2026-12-04T03:59:22.123Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e2/3e/7dda7f1b5e0f047421806c08586f5aa04a39d4db2f3341d3d3983828c628/django_allauth-65.23.0-py3-none-any.whl", hash = "sha256:f6459e4497cda2ef2401bc8e88a7519f7fd496e008d2895c216ef3c350260670", size = 2125414, upload-time = "2026-11-25T19:04:46.603Z" },
+    { url = "https://files.pythonhosted.org/packages/ba/dc/f0c24c30efd0b0868b06010d959ae97d8be9833e63f09dfa79b8e75de0d2/django_allauth-65.23.1-py3-none-any.whl", hash = "sha256:b85dbf022452243caa888fd3cae2e03d651f4270b751fe93f2e1bac9bfaed1e6", size = 2126638, upload-time = "2026-12-04T03:59:17.758Z" },
 ]
 
 [package.optional-dependencies]
@@ -1403,15 +1403,15 @@ wheels = [
 
 [[package]]
 name = "types-boto3"
-version = "1.44.19"
+version = "1.44.20"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "botocore-stubs" },
     { name = "types-s3transfer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/74/54/1e36ecd226398da3854c9caabdee46db571f8dc6342ed64da57eba48d293/types_boto3-1.44.19.tar.gz", hash = "sha256:fae8c2082976a20f8488eedef0422841dca43ae4be32efc279f751ed46bc161b", size = 109569, upload-time = "2026-12-05T01:19:10.217Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bf/8f/06f7b6326090d828b664dee2ecde92fdb9c82fc538a5a2fda79705061fb0/types_boto3-1.44.20.tar.gz", hash = "sha256:bb2b59a9926fc07b9047dce378bbb9f8b862944844ad18d02f22a5b7a416cc7c", size = 109630, upload-time = "2026-12-08T03:46:13.872Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/64/e3/14a8485f75d2e54cea04b28fd42051a7137af62a6ca16a2118d51cfb0539/types_boto3-1.44.19-py3-none-any.whl", hash = "sha256:062526505ca0f6113806e1b419783a43e066ad60ac0a9536765dc5b8939f3760", size = 73979, upload-time = "2026-12-05T01:19:05.144Z" },
+    { url = "https://files.pythonhosted.org/packages/9f/be/a809d700d421e3605ea659140bdd1fd8d2e6c64fa27e151d5ec468363084/types_boto3-1.44.20-py3-none-any.whl", hash = "sha256:63a042161f5a5451d9bd5d63881e7991f8e871f450136c8a1e24729a323d9eb4", size = 73980, upload-time = "2026-12-08T03:46:10.889Z" },
 ]
 
 [package.optional-dependencies]
@@ -1430,15 +1430,15 @@ wheels = [
 
 [[package]]
 name = "types-docker"
-version = "7.2.0.20261122"
+version = "7.2.0.20261204"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "requests" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e5/4c/b192c2d36ff0d6436f6e81b73d486d7829c7e521492746358fdee2ac9b44/types_docker-7.2.0.20261122.tar.gz", hash = "sha256:69a7f1910c3cffb4ddf7fb3165bad6141058b03ec2679c73b56cd961e7772db7", size = 37518, upload-time = "2026-11-22T09:01:20.065Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ea/a0/d33b7a8ce99f5f116c5ae1d9213c76c7f83b666bfcaf3b041c37ba1e4db1/types_docker-7.2.0.20261204.tar.gz", hash = "sha256:01eb96ac8e7ae1572534a69347dceae339032117ebf23e68134c5007ac562cf3", size = 37556, upload-time = "2026-12-04T02:38:55.732Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/96/0b/475485b9f2ce5992bf57c5c02cc32c20b48943922c4ecda2b6d1dfb1f8d9/types_docker-7.2.0.20261122-py3-none-any.whl", hash = "sha256:5f2b9c12c67570118b3083610e27db067fc88a9f484244f72ba5bd4e45d8184f", size = 51464, upload-time = "2026-11-22T09:01:19.168Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/5d/86f5c6ab2bbe60bff818d444afb6ceee60af9f0f87e925895eb705634e33/types_docker-7.2.0.20261204-py3-none-any.whl", hash = "sha256:44b6b208b5bfaf28782bbe37db48634ab98e2ef49d1c6093ced50b23ae04e3f6", size = 51468, upload-time = "2026-12-04T02:38:54.539Z" },
 ]
 
 [[package]]
@@ -1455,11 +1455,11 @@ wheels = [
 
 [[package]]
 name = "types-pymysql"
-version = "1.2.4.20261122"
+version = "1.2.4.20261204"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/46/bc/76d0dd75c73f9de9924b79551a2d926041aab02485ac4382a1ec8b8cba95/types_pymysql-1.2.4.20261122.tar.gz", hash = "sha256:fcd8a185893a81358154647645f2990d8fef45a31c7bc99446f57bb54c891418", size = 23145, upload-time = "2026-11-22T08:57:18.28Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/97/75/6f91bef9cade1a2a35adaa35112afcefb887e1bfad2991aa3914381b9653/types_pymysql-1.2.4.20261204.tar.gz", hash = "sha256:922ea05e4ba25e4ef6023933085642e209294c17626d3addc80bcd42c11e172e", size = 23200, upload-time = "2026-12-04T02:37:21.172Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bb/7b/01cabf1c90ab0c7d4444ca40c1583e8d54662ae024b9b7aab99b6f256775/types_pymysql-1.2.4.20261122-py3-none-any.whl", hash = "sha256:e37bd5b3e187973e983e29a8d522bd9e3d71569d1c2abab24374745fe2696f7e", size = 23497, upload-time = "2026-11-22T08:57:17.498Z" },
+    { url = "https://files.pythonhosted.org/packages/ae/fe/4db9e1152b69e0f7a5aaa752fccb610eda2021b4130ab335bb95952bbda3/types_pymysql-1.2.4.20261204-py3-none-any.whl", hash = "sha256:b991a45794c98aa48d125895758c7f5d6c068b71237a239857b4c52e199487c6", size = 23502, upload-time = "2026-12-04T02:37:20.114Z" },
 ]
 
 [[package]]
@@ -1657,7 +1657,7 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.44.20" },
     { name = "cryptography", specifier = ">=50.0.2" },
     { name = "django", specifier = ">=6.1.4" },
-    { name = "django-allauth", extras = ["socialaccount"], specifier = ">=65.23.0" },
+    { name = "django-allauth", extras = ["socialaccount"], specifier = ">=65.23.1" },
     { name = "django-auditlog", specifier = ">=3.4.2" },
     { name = "django-axes", specifier = ">=9.1.0" },
     { name = "django-extensions", specifier = ">=4.1" },
@@ -1693,8 +1693,8 @@ dev = [
     { name = "pytest-django", specifier = ">=4.14.0" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "ruff", specifier = ">=0.17.6" },
-    { name = "types-boto3", extras = ["s3"], specifier = ">=1.44.13" },
-    { name = "types-docker", specifier = ">=7.2.0.20261122" },
+    { name = "types-boto3", extras = ["s3"], specifier = ">=1.44.20" },
+    { name = "types-docker", specifier = ">=7.2.0.20261204" },
     { name = "types-jsonschema", specifier = ">=4.26.0.20261006" },
-    { name = "types-pymysql", specifier = ">=1.2.4.20261122" },
+    { name = "types-pymysql", specifier = ">=1.2.4.20261204" },
 ]

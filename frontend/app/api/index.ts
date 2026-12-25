@@ -210,11 +210,12 @@ const createAPI = () => {
       suspend: () => http.post<TaskDetail, TaskDetail>(`app/v1/tasks/${id}/suspend/`),
       resume: () => http.post<TaskDetail, TaskDetail>(`app/v1/tasks/${id}/resume/`),
       // 手動実行。いつも multipart で送る（taskRunForm()）。version は画面で確かめた版（違えば409）で、入力の項目の
-      // 名前と重ならないようクエリで送る
-      run: (version: number, inputs: TaskRunInputs) =>
+      // 名前と重ならないようクエリで送る。fromRun は再実行の元の実行（design.md §11.9）で、型がファイルの項目に元の実行での
+      // パスを入れると、同じファイルを渡す
+      run: (version: number, inputs: TaskRunInputs, fromRun?: string) =>
         http.post<Run, Run>(`app/v1/tasks/${id}/run/`, taskRunForm(inputs), {
           timeout: UPLOAD_TIMEOUT,
-          params: { version },
+          params: { version, from_run: fromRun },
         }),
       // 修正チャット（design.md §11.11）でタスクを動かす。conversation を省くと新しい修正チャットを作る（応答のRunの
       // conversation が修正チャット）。手動実行と同じく multipart で送る。clientRequestId は要求ごとに画面が作るIDで、

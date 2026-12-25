@@ -8078,6 +8078,10 @@ export interface components {
             readonly can_view_logs: boolean;
             /** @description この実行の入力で修正チャットを始められるか（ログを見られて、今のタスクも管理できる。design.md §11.11） */
             readonly can_fix_chat: boolean;
+            /** @description この実行を再実行できるか（終わった本番の実行で、ログを見られて、今のタスクを手動実行できる。design.md §11.9） */
+            readonly can_rerun: boolean;
+            /** @description 再実行の元の実行のID（再実行でない・元の実行を見られない・一覧では空） */
+            readonly source_run: string;
         };
         /**
          * @description 手動実行の入力。型がファイルの項目があれば multipart/form-data で送り、`inputs` はJSONの文字列にして、
@@ -12444,6 +12448,8 @@ export interface operations {
     app_v1_tasks_run_create: {
         parameters: {
             query?: {
+                /** @description 再実行の元の実行のID（このタスクの、ログを見られる終わった本番の実行。design.md §11.9）。型がファイルの項目の値に元の実行でのパス（実行の `inputs` の値）を送ると、同じファイルを渡す。項目でないファイル（入口の本文等）と予定時刻も引き継ぎ、元の実行が機密なら機密として動かす */
+                from_run?: string;
                 /** @description 画面で確かめた版（任意）。今の版と違えば409にし、確かめていない定義では実行しない。入力の項目の名前と重ならないよう、本文ではなくクエリで送る */
                 version?: number;
             };

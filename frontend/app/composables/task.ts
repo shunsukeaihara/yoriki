@@ -195,3 +195,9 @@ export const splitUntrusted = (text: string): PromptSegment[] => {
   if (last < text.length) segments.push({ text: text.slice(last), source: null })
   return segments
 }
+
+/** 元の実行の入力のうち、タスクの今の版にない項目の名前（値は渡さない。修正チャット・再実行） */
+export const droppedInputNames = (task: Pick<TaskDetail, 'inputs'> | null, values?: TaskRunInputs): string[] => {
+  const names = new Set((task?.inputs ?? []).map((i) => i.name))
+  return Object.keys(values ?? {}).filter((name) => !names.has(name))
+}

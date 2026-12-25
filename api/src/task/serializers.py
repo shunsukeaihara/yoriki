@@ -38,7 +38,7 @@ from utils.serializers import ReadOnlyModelSerializer
 from . import checks
 from .cron import CronError
 from .cron import parse as parse_cron
-from .dispatch import plan_run, receipt_limit_reached, received_run
+from .dispatch import plan_run, receipt_limit_reached, received_run, rerun_problem
 from .errors import CannotRun, VersionConflict
 from .inputs import InputFile, clean_inputs, render
 from .models import (
@@ -1786,6 +1786,15 @@ class TaskRunSerializer(RunSerializer):
             "この実行の入力で修正チャットを始められるか（ログを見られて、今のタスクも管理できる。design.md §11.11）"
         )
     )
+    can_rerun = serializers.SerializerMethodField(
+        help_text=_(
+            "この実行を再実行できるか（終わった本番の実行で、ログを見られて、今のタスクを手動実行できる。"
+            "design.md §11.9）"
+        )
+    )
+    source_run = serializers.SerializerMethodField(
+        help_text=_("再実行の元の実行のID（再実行でない・元の実行を見られない・一覧では空）")
+    )
 
     class Meta(RunSerializer.Meta):
         fields = [
@@ -1801,6 +1810,8 @@ class TaskRunSerializer(RunSerializer):
             "deliveries_info",
             "can_view_logs",
             "can_fix_chat",
+            "can_rerun",
+            "source_run",
         ]
         read_only_fields = fields
 
@@ -1814,6 +1825,22 @@ class TaskRunSerializer(RunSerializer):
         if request is None or task is None or obj.kind != RunKind.WORK or not self.get_can_view_logs(obj):
             return False
         return task.current_revision_id is not None and task.can(request.user, TaskAction.MANAGE)
+
+    def get_can_rerun(self, obj: Run) -> bool:
+        request = self.context.get("request")
+        if request is None or obj.task is None or not self.get_can_view_logs(obj) or rerun_problem(obj):
+            return False
+        return obj.task.can(request.user, TaskAction.RUN)
+
+    def get_source_run(self, obj: Run) -> str:
+        request = self.context.get("request")
+        # 一覧では使わないので、行ごとに問い合わせない
+        if request is None or getattr(self.context.get("view"), "action", "") == "list":
+            return ""
+        uid = (((obj.manifest or {}).get("fixed") or {}).get("task") or {}).get("source_run")
+        if not uid or obj.launch != RunLaunch.MANUAL or not self.get_can_view_logs(obj):
+            return ""
+        return uid if Run.objects.visible_to(request.user).filter(uid=uid).exists() else ""
 
     def to_representation(self, instance: Run) -> dict[str, Any]:
         data = super().to_representation(instance)

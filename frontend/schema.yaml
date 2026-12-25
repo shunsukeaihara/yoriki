@@ -4430,6 +4430,12 @@ paths:
       description: タスクの今の版で、手動で実行する（タスクを管理できる人。authorization.md §6）。入力はタスクの定義で決めた項目だけを受け付け、自由な依頼文は受けない。型がファイルの項目があれば
         multipart/form-dataで送る（ファイルは項目の名前で付ける）
       parameters:
+      - in: query
+        name: from_run
+        schema:
+          type: string
+        description: 再実行の元の実行のID（このタスクの、ログを見られる終わった本番の実行。design.md §11.9）。型がファイルの項目の値に元の実行でのパス（実行の
+          `inputs` の値）を送ると、同じファイルを渡す。項目でないファイル（入口の本文等）と予定時刻も引き継ぎ、元の実行が機密なら機密として動かす
       - in: path
         name: uid
         schema:
@@ -19589,8 +19595,17 @@ components:
           type: boolean
           readOnly: true
           description: この実行の入力で修正チャットを始められるか（ログを見られて、今のタスクも管理できる。design.md §11.11）
+        can_rerun:
+          type: boolean
+          readOnly: true
+          description: この実行を再実行できるか（終わった本番の実行で、ログを見られて、今のタスクを手動実行できる。design.md §11.9）
+        source_run:
+          type: string
+          readOnly: true
+          description: 再実行の元の実行のID（再実行でない・元の実行を見られない・一覧では空）
       required:
       - can_fix_chat
+      - can_rerun
       - can_view_logs
       - conversation
       - cost
@@ -19613,6 +19628,7 @@ components:
       - result
       - skill_changes
       - skills
+      - source_run
       - started_by
       - status
       - status_display

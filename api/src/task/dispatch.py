@@ -31,7 +31,17 @@ from harness.untrusted import untrusted
 from llm.models import ModelProfileVersion
 from plugin.observe import observed
 from run.dispatch import enqueue_run
-from run.models import ACTIVE_STATUSES, Run, RunEvent, RunEventKind, RunKind, RunLaunch, RunStatus, RunTrigger
+from run.models import (
+    ACTIVE_STATUSES,
+    TERMINAL_STATUSES,
+    Run,
+    RunEvent,
+    RunEventKind,
+    RunKind,
+    RunLaunch,
+    RunStatus,
+    RunTrigger,
+)
 from runtime.models import RuntimeProfile, RuntimeProfileVersion
 from usage import budget as budgets
 from usage.models import Budget
@@ -95,6 +105,11 @@ WEBHOOK_NOTE = (
 # スケジュールで起動したRunの最初の発言に添える（design.md §4.2）。予定時刻は基盤のタイムゾーンで示す
 SCHEDULE_NOTE = "[This run was started by a schedule. Scheduled time: {scheduled}.]"
 
+# スケジュールで起動した実行の再実行（design.md §11.9）に添える。「前日分」等を元の日付で動かすため
+RERUN_SCHEDULE_NOTE = (
+    "[This run is a manual rerun of a run started by a schedule. Work as of the original scheduled time: {scheduled}.]"
+)
+
 
 class InvalidInputs(CannotRun):
     def __init__(self, errors: dict[str, str]):
@@ -136,6 +151,9 @@ def start_task_run(
     始める・もう一度動かす。呼び出し側が、ログを見られるこのタスクのRunかを確かめる）で、型がファイルの項目の値に
     元の実行でのパスを送ると、その添付と同じ中身を参照して渡す。項目でないファイル（入口の本文等）も引き継ぐ。元の
     実行が機密なら、修正チャットも機密にする（design.md §11.11）。
+
+    手動実行（`RunLaunch.MANUAL`）で `source` を渡すと、終わった本番の実行の再実行にする（design.md §11.9）。ファイルと
+    機密の引き継ぎは修正チャットと同じで、元の実行がスケジュールで動いたものなら元の予定時刻も添える。
 
     スケジュール（`RunLaunch.SCHEDULE`）では `scheduled_for` に予定時刻を渡し、最初の発言に添える。`personal_connectors`
     が偽なら、個人のタスクでも本人の個人Connectorを使わせない（無人で使う設定がない。定義で選んでいれば CannotRun。
@@ -187,13 +205,17 @@ def start_task_run(
                     sensitive=fix_chat.handles_sensitive_data,
                     source=source,
                 )
+            if source is not None:
+                scheduled_for = _source_scheduled_for(source)
             run = _start(
                 task,
                 revision,
                 cleaned,
                 actor=actor,
                 launch=launch,
-                files=files,
+                files=[*files, *inherited],
+                sensitive=bool(source and source.handles_sensitive_data),
+                source=source,
                 extensions=extensions,
                 scheduled_for=scheduled_for,
                 personal_connectors=personal_connectors,
@@ -260,8 +282,9 @@ def plan_run(
     なら通知先を固定せず、使えるかも確かめない（出口へ送らない）。タスク単位の上限（design.md §9.3）も本番の実行だけで
     確かめる。Connectorは停止中のタスクでも使えるとする。
     `launcher` はチャットから起動した人で、一覧はその人の権限との共通部分にする（authorization.md §6）。`sensitive` は
-    タスクの版のほかに機密として扱う理由があるとき（機密の修正チャット。design.md §11.11）。`personal` が偽なら
-    本人の個人Connectorを使わせない（無人で使う設定のないスケジュール。authorization.md §6）"""
+    タスクの版のほかに機密として扱う理由があるとき（機密の修正チャット。design.md §11.11。機密の実行の再実行。
+    §11.9）。`personal` が偽なら本人の個人Connectorを使わせない（無人で使う設定のないスケジュール。
+    authorization.md §6）"""
     profile = revision.model_profile
     version = profile.current_version
     if version is None or not profile.is_active or profile.deleted:
@@ -329,9 +352,9 @@ def plan_run(
         skill_catalog=skill_catalog,
         connector_catalog=connector_catalog,
         connectors=instructed,
-        destination_revision=_destination_revision(task, revision, lock=lock) if deliver else None,
+        destination_revision=_destination_revision(task, revision, sensitive=sensitive, lock=lock) if deliver else None,
         # 修正チャット（出口へ送らないRun）は、画面で答える人がいるので、対話の出口を使わない
-        interaction_revision=_interaction_revision(task, revision, lock=lock) if deliver else None,
+        interaction_revision=_interaction_revision(task, revision, sensitive=sensitive, lock=lock) if deliver else None,
         budget=budget,
         waiting=waiting,
         behind=behind,
@@ -390,7 +413,8 @@ def _start(
     personal_connectors: bool = True,
 ) -> Run:
     """Runを作る。`conversation` は修正チャット（なければRunごとの会話を作る）。`client_request_id` は修正チャットの
-    最初の依頼の `client_message_id`。`sensitive` は機密の修正チャット、`source` は修正チャットの元の実行"""
+    最初の依頼の `client_message_id`。`sensitive` は機密の修正チャットか機密の実行の再実行、`source` は修正チャット・
+    再実行の元の実行"""
     fixing = launch == RunLaunch.FIX
     plan = plan_run(
         task,
@@ -401,7 +425,7 @@ def _start(
         personal=personal_connectors,
     )
     sensitive = revision.handles_sensitive_data or sensitive
-    # Webhookで起動した実行は、修正チャットで動かし直しても、payloadのファイルをデータとして読ませる
+    # Webhookで起動した実行は、修正チャット・再実行で動かし直しても、payloadのファイルをデータとして読ませる
     webhook = launch == RunLaunch.WEBHOOK or bool(
         source and (source.launch == RunLaunch.WEBHOOK or _fixed_task(source).get("webhook"))
     )
@@ -666,7 +690,7 @@ def _fixed_skills(
 
 
 def _destination_revision(
-    task: TaskDefinition, revision: TaskDefinitionRevision, *, lock: bool = True
+    task: TaskDefinition, revision: TaskDefinitionRevision, *, sensitive: bool, lock: bool = True
 ) -> DestinationRevision | None:
     """結果の通知先の今の版（Runに固定する）。通知先を今は使えなければ CannotRun（受け付けた後に送れないRunを
     作らない）"""
@@ -675,7 +699,7 @@ def _destination_revision(
     # 停止・版の更新と同時に受け付けないよう、出口の行をロックする（タスクの行の後に取る）
     destinations = Destination.objects.select_for_update(of=("self",)) if lock else Destination.objects.all()
     destination = destinations.select_related("current_revision", "department").get(pk=revision.destination_id)
-    if problem := destination.problem_for(task, sensitive=revision.handles_sensitive_data):
+    if problem := destination.problem_for(task, sensitive=sensitive):
         raise CannotRun(
             _("結果の通知先「%(name)s」を使えません（%(reason)s）。") % {"name": destination.name, "reason": problem}
         )
@@ -683,7 +707,7 @@ def _destination_revision(
 
 
 def _interaction_revision(
-    task: TaskDefinition, revision: TaskDefinitionRevision, *, lock: bool = True
+    task: TaskDefinition, revision: TaskDefinitionRevision, *, sensitive: bool, lock: bool = True
 ) -> DestinationRevision | None:
     """対話の出口の今の版（Runに固定する）。今は使えなければ CannotRun（質問できないRunを作らない）"""
     if revision.interaction_destination_id is None:
@@ -692,7 +716,7 @@ def _interaction_revision(
     destination = destinations.select_related("current_revision__connection", "department").get(
         pk=revision.interaction_destination_id
     )
-    if problem := destination.problem_for(task, sensitive=revision.handles_sensitive_data):
+    if problem := destination.problem_for(task, sensitive=sensitive):
         raise CannotRun(
             _("対話の出口「%(name)s」を使えません（%(reason)s）。") % {"name": destination.name, "reason": problem}
         )
@@ -721,7 +745,8 @@ def _first_message(
         parts.append(WEBHOOK_NOTE)
     if scheduled_for is not None:
         local = timezone.localtime(scheduled_for)
-        parts.append(SCHEDULE_NOTE.format(scheduled=local.strftime("%Y-%m-%d %H:%M %Z (%a)")))
+        note = SCHEDULE_NOTE if launch == RunLaunch.SCHEDULE else RERUN_SCHEDULE_NOTE
+        parts.append(note.format(scheduled=local.strftime("%Y-%m-%d %H:%M %Z (%a)")))
     if launch == RunLaunch.FIX:
         parts.append(FIX_NOTE)
     else:
@@ -794,9 +819,25 @@ def _fixed_task(run: Run) -> dict[str, Any]:
     return ((run.manifest or {}).get("fixed") or {}).get("task") or {}
 
 
+def rerun_problem(source: Run) -> str:
+    """この実行を再実行できない理由（できれば空文字。design.md §11.9）。タスクを動かせるかは受付で確かめる"""
+    if source.kind != RunKind.WORK or source.launch is None or source.launch == RunLaunch.FIX:
+        return _("修正チャットの中の実行は、修正チャットの「もう一度動かす」で動かしてください")
+    if source.status not in TERMINAL_STATUSES:
+        return _("この実行はまだ終わっていません。終わってから再実行してください")
+    return ""
+
+
+def _source_scheduled_for(source: Run) -> datetime | None:
+    """再実行の元の実行の予定時刻（スケジュールで起動したものと、その再実行。ほかは None）"""
+    value = _fixed_task(source).get("scheduled_for")
+    return datetime.fromisoformat(value) if value else None
+
+
 def source_files(run: Run) -> tuple[dict[str, InputFile], list[InputFile]]:
-    """修正チャットの元の実行（design.md §11.11）の添付を、同じ中身を参照するファイルにする。（/workspace/input の
-    パスから、型がファイルの項目の値だったファイル、項目でないファイル（入口の本文等））。消した添付は引き継がない"""
+    """修正チャット（design.md §11.11）・再実行（§11.9）の元の実行の添付を、同じ中身を参照するファイルにする。
+    （/workspace/input のパスから、型がファイルの項目の値だったファイル、項目でないファイル（入口の本文等））。消した
+    添付は引き継がない"""
     message = ConversationMessage.objects.filter(run=run, role=MessageRole.USER).order_by("pk").first()
     if message is None:
         return {}, []

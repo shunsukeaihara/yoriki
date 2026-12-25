@@ -36,10 +36,7 @@ watch(open, (value) => {
 })
 const initialValues = computed(() => unknownValues.value ?? props.initialValues)
 // 元の実行の入力のうち、タスクの今の版にない項目（値は渡さない）
-const droppedInputs = computed(() => {
-  const names = new Set((props.task?.inputs ?? []).map((i) => i.name))
-  return Object.keys(props.initialValues ?? {}).filter((name) => !names.has(name))
-})
+const droppedInputs = computed(() => droppedInputNames(props.task, props.initialValues))
 
 const started = (value: Run | TaskRun) => {
   unknownValues.value = undefined

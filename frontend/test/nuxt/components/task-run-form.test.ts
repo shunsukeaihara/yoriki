@@ -3,9 +3,9 @@ import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskRunForm } from '#components'
 
-const { fixChat } = vi.hoisted(() => ({ fixChat: vi.fn() }))
+const { fixChat, run } = vi.hoisted(() => ({ fixChat: vi.fn(), run: vi.fn() }))
 
-mockNuxtImport('useAPI', () => () => ({ tasks: () => ({ fixChat }) }))
+mockNuxtImport('useAPI', () => () => ({ tasks: () => ({ fixChat, run }) }))
 
 const task = {
   id: 't1',
@@ -53,5 +53,30 @@ describe('TaskRunForm（修正チャット）', () => {
     await wrapper.find('button[aria-label="外す"]').trigger('click')
     expect(wrapper.text()).not.toContain('前の実行のファイル')
     expect(wrapper.text()).toContain('ファイルをドロップ')
+  })
+})
+
+describe('TaskRunForm（再実行）', () => {
+  it('元の実行のファイルのパスを、元の実行と一緒に手動実行へ送る', async () => {
+    run.mockResolvedValue({ id: 'r2' })
+    const wrapper = await mountSuspended(TaskRunForm, {
+      props: {
+        task: { ...task, canRun: true } as TaskDetail,
+        fromRunId: 'r1',
+        initialValues: { vendor: 'A商事', invoice: '/workspace/input/請求書.pdf' },
+      },
+    })
+    expect(wrapper.text()).toContain('前の実行のファイル')
+    await (wrapper.vm as unknown as { onSubmit: () => Promise<void> }).onSubmit()
+    await flushPromises()
+    expect(run).toHaveBeenCalledWith(2, { vendor: 'A商事', invoice: '/workspace/input/請求書.pdf' }, 'r1')
+    expect(wrapper.emitted('started')).toEqual([[{ id: 'r2' }]])
+  })
+})
+
+describe('droppedInputNames', () => {
+  it('今の版にない項目の名前だけを返す', () => {
+    expect(droppedInputNames(task, { vendor: 'A商事', old: 'x' })).toEqual(['old'])
+    expect(droppedInputNames(null)).toEqual([])
   })
 })

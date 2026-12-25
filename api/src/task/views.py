@@ -37,6 +37,7 @@ from .dispatch import (
     fix_started_run,
     launched_run,
     receive_webhook,
+    rerun_problem,
     start_task_run,
 )
 from .errors import CannotRun, RunLimitReached, VersionConflict
@@ -211,7 +212,14 @@ class AppTaskViewSet(mixins.CreateModelMixin, mixins.UpdateModelMixin, mixins.De
                 int,
                 description="画面で確かめた版（任意）。今の版と違えば409にし、確かめていない定義では実行しない。"
                 "入力の項目の名前と重ならないよう、本文ではなくクエリで送る",
-            )
+            ),
+            OpenApiParameter(
+                "from_run",
+                str,
+                description="再実行の元の実行のID（このタスクの、ログを見られる終わった本番の実行。design.md §11.9）。"
+                "型がファイルの項目の値に元の実行でのパス（実行の `inputs` の値）を送ると、同じファイルを渡す。"
+                "項目でないファイル（入口の本文等）と予定時刻も引き継ぎ、元の実行が機密なら機密として動かす",
+            ),
         ],
         responses={201: RunSerializer, 409: CONFLICT},
     )
@@ -221,6 +229,9 @@ class AppTaskViewSet(mixins.CreateModelMixin, mixins.UpdateModelMixin, mixins.De
         version = request.query_params.get("version")
         if version is not None and not version.isdigit():
             raise ValidationError({"version": [_("版の番号を指定してください")]})
+        source = self._source_run(task)
+        if source is not None and (problem := rerun_problem(source)):
+            raise ValidationError({"non_field_errors": [problem]})
         # 入力の検証より先にも照合する（古い画面に、今の版に対する入力の誤りを見せない）。受付ではロックして照合し直す
         if version is not None and int(version) != task.version_number:
             raise Conflict(VERSION_CHANGED)
@@ -233,6 +244,7 @@ class AppTaskViewSet(mixins.CreateModelMixin, mixins.UpdateModelMixin, mixins.De
                 actor=request.user,
                 launch=RunLaunch.MANUAL,
                 expected_version=int(version) if version is not None else None,
+                source=source,
             )
         except VersionConflict as exc:
             raise Conflict(VERSION_CHANGED) from exc
@@ -322,17 +334,20 @@ class AppTaskViewSet(mixins.CreateModelMixin, mixins.UpdateModelMixin, mixins.De
 
     def _fix_targets(self, task: TaskDefinition) -> tuple[Conversation | None, Run | None]:
         """修正チャットで動かすときの、動かし直す修正チャットと元の実行（クエリの conversation・from_run）"""
-        user = self.request.user
-        params = self.request.query_params
-        conversation = source = None
-        if uid := params.get("conversation"):
-            conversation = get_object_or_404(Conversation.objects.owned_by(user).filter(task=task), uid=uid)
-        if uid := params.get("from_run"):
-            # 始められるのは、元の実行のログを見られて、今のタスクも管理できる人（authorization.md §7.1）
-            source = get_object_or_404(
-                Run.objects.visible_to(user).filter(task=task, trigger=RunTrigger.TASK, kind=RunKind.WORK), uid=uid
-            )
-        return conversation, source
+        conversation = None
+        if uid := self.request.query_params.get("conversation"):
+            conversations = Conversation.objects.owned_by(self.request.user)
+            conversation = get_object_or_404(conversations.filter(task=task), uid=uid)
+        return conversation, self._source_run(task)
+
+    def _source_run(self, task: TaskDefinition) -> Run | None:
+        """元の実行（クエリの from_run。なければ None）。使えるのは、その実行のログを見られて、今のタスクも管理できる人
+        （authorization.md §7.1）"""
+        uid = self.request.query_params.get("from_run")
+        if not uid:
+            return None
+        runs = Run.objects.visible_to(self.request.user)
+        return get_object_or_404(runs.filter(task=task, trigger=RunTrigger.TASK, kind=RunKind.WORK), uid=uid)
 
     def _choice_task(self) -> TaskDefinition:
         """候補を求める範囲（クエリの scope・department）の、保存していないタスク。その範囲のタスクを管理できなければ

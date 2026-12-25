@@ -3,7 +3,8 @@
  * タスクの Run（design.md §11.9「自動実行の履歴」）。起動のしかたと起動元、受付時の版と入力、処理の状態、作業の記録と
  * 応答（会話の表示を読むだけで使う）、業務結果、添付と成果物、通知の配信の状態を出す。見られるのは Run の結果とログを
  * 見られる人（タスクを管理できる人。authorization.md §7.1）。「処理完了・通知失敗」でも結果は残り、「通知を再試行」は
- * 保存した内容を送り直すだけで、処理はやり直さない（処理の再実行はまだない）。失敗した・出力がおかしかった実行は、
+ * 保存した内容を送り直すだけで、処理はやり直さない。終わった本番の実行は「再実行」から、入力を確かめて直し、タスクの
+ * 今の版で新しい実行を始める（ログを見られて、今のタスクを手動実行できる人。design.md §11.9）。失敗した・出力がおかしかった実行は、
  * 「修正チャットで直す」から、この実行の入力（ファイルと入口の本文も同じもの）で修正チャットを始めて直す（ログを見られて、
  * 今のタスクも管理できる人。design.md §11.11）。
  * ログを見られる人は、この実行を削除できる（論理削除。動いていれば停止を依頼する。消した実行は誰にも見せず、まだ送って
@@ -141,28 +142,34 @@ const threadStatusText = computed(() => {
 
 // --- 操作 ---
 
-// 修正チャット（design.md §11.11）。タスクの今の定義（入力の項目）を読み、この実行の入力を初期値にしてダイアログを開く
-const fixOpen = ref(false)
-const fixTask = ref<TaskDetail | null>(null)
-const openingFix = ref(false)
-const fixInitialValues = computed<TaskRunInputs>(() =>
+// 修正チャット（design.md §11.11）と再実行（§11.9）。タスクの今の定義（入力の項目）を読み、この実行の入力を初期値にして
+// ダイアログを開く
+const currentTask = ref<TaskDetail | null>(null)
+const opening = ref<'fix' | 'rerun' | null>(null)
+const sourceValues = computed<TaskRunInputs>(() =>
   Object.fromEntries((run.value?.inputs ?? []).map((i) => [i.name, i.value as TaskRunInputs[string]])),
 )
-const reloadFixTask = async () => {
-  openingFix.value = true
+const loadTask = async () => {
   try {
-    fixTask.value = await api.tasks(taskId).get()
+    currentTask.value = await api.tasks(taskId).get()
     return true
   } catch (err) {
     toast.add({ title: t('タスクを読めませんでした'), description: makeErrorMsg(err), color: 'error' })
     return false
-  } finally {
-    openingFix.value = false
   }
 }
-const openFix = async () => {
-  if (await reloadFixTask()) fixOpen.value = true
+const fixOpen = ref(false)
+const rerunOpen = ref(false)
+const openDialog = async (kind: 'fix' | 'rerun') => {
+  opening.value = kind
+  try {
+    if (await loadTask()) (kind === 'fix' ? fixOpen : rerunOpen).value = true
+  } finally {
+    opening.value = null
+  }
 }
+// 再実行を始めたら、新しい実行の画面を開く
+const onRerunStarted = (started: Run | TaskRun) => navigateTo(`/tasks/${taskId}/runs/${started.id}`)
 // 修正チャットを始めたら、その会話を開く
 const listStore = useConversationListStore()
 const onFixStarted = async (started: Run) => {
@@ -240,9 +247,9 @@ const remove = async () => {
             <DBtn
               icon="i-lucide-messages-square"
               variant="outline"
-              :loading="openingFix"
+              :loading="opening === 'fix'"
               :aria-label="$t('修正チャットで直す')"
-              @click="openFix"
+              @click="openDialog('fix')"
             >
               <span class="hidden sm:inline">{{ $t('修正チャットで直す') }}</span>
             </DBtn>
@@ -250,11 +257,30 @@ const remove = async () => {
           <TaskFixChatDialog
             v-if="run?.canFixChat"
             v-model:open="fixOpen"
-            :task="fixTask"
-            :initial-values="fixInitialValues"
+            :task="currentTask"
+            :initial-values="sourceValues"
             :from-run-id="runId"
             @started="onFixStarted"
-            @conflicted="reloadFixTask"
+            @conflicted="loadTask"
+          />
+          <DBtn
+            v-if="run?.canRerun"
+            icon="i-lucide-repeat"
+            variant="outline"
+            :loading="opening === 'rerun'"
+            :aria-label="$t('再実行')"
+            @click="openDialog('rerun')"
+          >
+            <span class="hidden sm:inline">{{ $t('再実行') }}</span>
+          </DBtn>
+          <TaskRunDialog
+            v-if="run?.canRerun"
+            v-model:open="rerunOpen"
+            :task="currentTask"
+            :initial-values="sourceValues"
+            :from-run-id="runId"
+            @started="onRerunStarted"
+            @conflicted="loadTask"
           />
           <DBtn
             v-if="run && isCancellable(run)"
@@ -351,6 +377,14 @@ const remove = async () => {
               <dd class="min-w-0 break-words">
                 {{ run.launchDisplay }}<template v-if="launchedBy"><br />{{ launchedBy }}</template>
               </dd>
+              <template v-if="run.sourceRun">
+                <dt class="text-muted">{{ $t('再実行') }}</dt>
+                <dd>
+                  <NuxtLink :to="`/tasks/${taskId}/runs/${run.sourceRun}`" class="text-primary">
+                    {{ $t('元の実行を開く') }}
+                  </NuxtLink>
+                </dd>
+              </template>
               <template v-if="run.receipt?.scheduledFor">
                 <dt class="text-muted">{{ $t('予定時刻') }}</dt>
                 <dd>{{ formatDatetime(run.receipt.scheduledFor) }}</dd>

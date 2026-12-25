@@ -56,6 +56,35 @@ test('ファイルを渡して実行すると、Sandbox で読める', async ({ 
   await expect(runStatus(page)).toHaveText('完了')
 })
 
+// 終わった実行の画面から、入力を直し、ファイルを引き継いで再実行する（design.md §11.9）
+test('終わった実行を、入力を直して再実行できる', async ({ page }) => {
+  const [first, second] = [uniqueWord(), uniqueWord()]
+  await runTask(page, `${first} を確かめて`, {
+    name: 'request.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('確認用の資料\n'),
+  })
+  await expect(runStatus(page)).toHaveText('完了')
+  const source = new URL(page.url()).pathname
+
+  await page.getByRole('button', { name: '再実行', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByLabel('依頼')).toHaveValue(`${first} を確かめて`)
+  await expect(dialog.getByText('request.txt')).toBeVisible()
+  await dialog.getByLabel('依頼').fill(`${second} を確かめて`)
+  await dialog.getByRole('button', { name: '再実行', exact: true }).click()
+
+  // 新しい実行の画面に移る
+  await expect(page).not.toHaveURL(new RegExp(`${source}$`))
+  const overview = page.getByRole('complementary')
+  await expect(overview.getByText(`${second} を確かめて`)).toBeVisible()
+  await expect(overview.getByRole('link', { name: 'request.txt' })).toBeVisible()
+  await expect(runStatus(page)).toHaveText('完了')
+  await overview.getByRole('link', { name: '元の実行を開く' }).click()
+  await expect(page).toHaveURL(new RegExp(`${source}$`))
+  await expect(overview.getByText(`${first} を確かめて`)).toBeVisible()
+})
+
 // 確認用のタスクのスケジュールの入口（seed_dev。年1回）。開発用の口で今動かす（docs/development.md §6.4）
 const SCHEDULE = '確認用のスケジュール（seed_dev）'
 

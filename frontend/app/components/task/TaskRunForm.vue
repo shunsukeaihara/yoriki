@@ -5,7 +5,7 @@ import { AxiosError } from 'axios'
  * タスクの手動実行とチャットからの起動（authorization.md §6）。タスクの今の版で、決めた入力の項目の値だけを渡す（自由な
  * 依頼文は受けない）。手動実行でもチャットからの起動（`conversationId` を渡す）でも、部門・全社・システムのタスクはタスクの
  * 範囲で動く（チャットから起動できる人はタスクより狭い権限を持たない）。修正チャット（`fix`。design.md §11.11）では、タスクの範囲で動かし、出口へは送らない。型と必須はサーバーが確かめ、項目ごとに返す。
- * 修正チャットを元の実行から始める・動かし直すとき（`fromRunId`）は、型がファイルの項目の初期値に元の実行でのパスを
+ * 修正チャットを元の実行から始める・動かし直すときと、本番の実行を再実行するとき（`fromRunId`）は、型がファイルの項目の初期値に元の実行でのパスを
  * 入れ、同じファイルを渡す（外せば付け直せる）
  */
 const props = defineProps<{
@@ -14,13 +14,13 @@ const props = defineProps<{
   conversationId?: string
   /** チャットからの起動・修正チャットの要求のID。同じIDの再送には前に起動したRunが返る（二重に起動しない） */
   clientRequestId?: string
-  /** 入力の初期値（受け付けたかが分からなかった起動を、同じ入力で送り直すとき・修正チャットで動かし直すとき） */
+  /** 入力の初期値（受け付けたかが分からなかった起動を、同じ入力で送り直すとき・修正チャットで動かし直すとき・再実行） */
   initialValues?: TaskRunInputs
   /** 修正チャットで動かす */
   fix?: boolean
   /** 動かし直す修正チャット（省くと新しい修正チャットを作る） */
   fixConversationId?: string
-  /** 修正チャットの元の実行（実行記録から始める・もう一度動かす） */
+  /** 元の実行（修正チャットを実行記録から始める・もう一度動かす、本番の実行の再実行） */
   fromRunId?: string
 }>()
 const api = useAPI()
@@ -89,7 +89,7 @@ const { onSubmit, loading, errors } = createSubmit({
         ? api
             .launchableTasks(props.task.id)
             .run(props.conversationId, props.task.version ?? 0, props.clientRequestId ?? crypto.randomUUID(), data)
-        : api.tasks(props.task.id).run(props.task.version ?? 0, data),
+        : api.tasks(props.task.id).run(props.task.version ?? 0, data, props.fromRunId),
   onSuccess: (run) => {
     emit('started', run)
     toast.add({

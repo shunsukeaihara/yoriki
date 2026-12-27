@@ -60,6 +60,7 @@ from .serializers import (
     SchedulePreviewSerializer,
     TaskChatLaunchSerializer,
     TaskDefinitionDetailSerializer,
+    TaskDefinitionRevisionDetailSerializer,
     TaskDefinitionRevisionSerializer,
     TaskDefinitionSerializer,
     TaskDefinitionUpdateSerializer,
@@ -527,7 +528,36 @@ class AppTaskRevisionViewSet(TaskMixin, ReadOnlyModelViewSet):
     ordering = ("-number",)
 
     def get_queryset(self):
-        return super().get_queryset().filter(task=self.task)
+        queryset = super().get_queryset().filter(task=self.task)
+        if self.action == "retrieve":
+            queryset = queryset.select_related(
+                "created_by",
+                "model_profile__current_version__connection",
+                "destination__current_revision",
+                "destination__department",
+                "interaction_destination__current_revision",
+                "interaction_destination__department",
+            )
+        return queryset
+
+    @extend_schema(
+        description="タスクの版の中身と、ほかの版からの変更（design.md §11.9）",
+        parameters=[
+            OpenApiParameter("base", OpenApiTypes.INT, description="比べる版の番号（省略時は1つ前の版）"),
+        ],
+        responses=TaskDefinitionRevisionDetailSerializer,
+    )
+    def retrieve(self, request, *args, **kwargs):
+        revision = self.get_object()
+        value = request.query_params.get("base")
+        if value is None:
+            base = self.get_queryset().filter(number=revision.number - 1).first()
+        elif value.isdecimal() and len(value) < 10:
+            base = get_object_or_404(self.get_queryset(), number=int(value))
+        else:
+            raise ValidationError({"base": _("版の番号を送ってください")})
+        context = {**self.get_serializer_context(), "base": base}
+        return Response(TaskDefinitionRevisionDetailSerializer(revision, context=context).data)
 
 
 @extend_schema(

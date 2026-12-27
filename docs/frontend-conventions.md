@@ -412,7 +412,8 @@ export const usePermission = defineStore('permission', () => {
 | `DBtn` | `UButton` | — | サイズの既定値をそろえたボタン |
 | `DDialog` | `UModal` | `v-model:open` | `#trigger="{ on }"`、`#header`、`#content`、`#footer="{ closeDialog }"`。`openDialog` / `closeDialog` をexpose |
 | `DDrawer` | `USlideover` | `v-model:open` | 詳細表示（子ルートで開く、§8.2） |
-| `DDataTable` | `UTable` | `v-model:reload-key` | `fetch` と `params` を受け取り、カーソル方式で前後のページを読む。セルは `#<key>-cell` スロット |
+| `DDataTable` | `UTable` | `v-model:reload-key` | `fetch` と `params` を受け取り、カーソル方式で前後のページを読む。定期の読み直しは、公開している `refresh()`（今のページを、表示と最後に読んだ条件を保って読む）。セルは `#<key>-cell` スロット |
+| `DDiffLines` | （pre） | — | サーバーが作った行ごとの差分（unified diffの行）の表示 |
 | `DConfirmModal` | `UModal` | — | `useConfirmDialog()` から開く。`await confirm({ title })` が `true` / `false` を返す |
 
 ```vue
@@ -475,7 +476,7 @@ pages/
 ├── skills/[skillId]/evaluations/[evaluationId].vue  # Draftの評価の結果
 ├── runs.vue                      # タスクをまたいだ実行の履歴（本番の実行のうち結果を見られるもの。design.md §11.9）
 ├── tasks/index.vue               # 管理できるタスクの一覧と作成
-├── tasks/[taskId]/index.vue      # 設定の編集（保存のたびに版）・入口の一覧・手動実行・実行の履歴・版の履歴（ページ全体）
+├── tasks/[taskId]/index.vue      # 設定の編集（保存のたびに版）・入口の一覧・手動実行・実行の履歴・版の履歴（中身と差分、以前の版に戻す）（ページ全体）
 ├── tasks/[taskId]/runs/[runId].vue  # タスクのRunの画面（結果・作業の記録・配信の状態・再実行。画面の通知からも開く）
 ├── tasks/[taskId]/triggers/[triggerId].vue  # 入口の画面（受け取り方・試す・受付の履歴・版の履歴・鍵。一覧はタスクの画面のタブ）
 ├── manage.vue                    # definePageMeta({ layout: 'manage', middleware: 'manage' })＋<NuxtPage />

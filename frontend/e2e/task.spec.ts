@@ -184,3 +184,47 @@ test('個人のタスクを作って実行し、スケジュールの入口を�
   await expect(page).toHaveURL(/\/tasks$/)
   await expect(page.getByRole('link', { name, exact: true })).toBeHidden()
 })
+
+// 版の履歴で変わったところを見て、以前の版の中身を編集欄に読み込み、保存して戻す（design.md §11.9）
+test('版の差分を見て、以前の版に戻せる', async ({ page }) => {
+  const name = `${uniqueWord()} の版の確認`
+  await page.goto('/tasks')
+  await page.getByRole('button', { name: 'タスクを作る' }).click()
+  const create = page.getByRole('dialog', { name: 'タスクを作る' })
+  await create.getByLabel('名前').fill(name)
+  await create.getByLabel('依頼文').fill('最初の依頼文です。')
+  await create.getByRole('button', { name: '作る', exact: true }).click()
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
+  await page.getByLabel('依頼文').fill('直した依頼文です。')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('版 2', { exact: true }).filter({ visible: true })).toBeVisible()
+
+  // 1つ前の版からの変更
+  await page.getByRole('tab', { name: '版の履歴' }).click()
+  await page
+    .getByRole('row', { name: /今の版/ })
+    .getByRole('button', { name: '中身と差分' })
+    .click()
+  const detail = page.getByRole('dialog', { name: '版 2 の中身' })
+  await expect(detail.getByText('版 1 からの変更')).toBeVisible()
+  await expect(detail.getByText('-最初の依頼文です。', { exact: true })).toBeVisible()
+  await expect(detail.getByText('+直した依頼文です。', { exact: true })).toBeVisible()
+  await detail.getByRole('button', { name: '閉じる', exact: true }).last().click()
+
+  // 今の版から変わるところを確かめて読み込む。保存するまで版は増えない
+  await page.getByRole('button', { name: 'この版に戻す' }).click()
+  const restore = page.getByRole('dialog', { name: '版 1 に戻す' })
+  await expect(restore.getByText('+最初の依頼文です。', { exact: true })).toBeVisible()
+  await restore.getByRole('button', { name: '編集欄に読み込む' }).click()
+  await expect(page.getByLabel('依頼文')).toHaveValue('最初の依頼文です。')
+  await expect(page.getByLabel('変更の理由')).toHaveValue('版 1 の中身に戻す')
+  await expect(page.getByText('保存していない変更があります')).toBeVisible()
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('版 3', { exact: true }).filter({ visible: true })).toBeVisible()
+  await page.getByRole('tab', { name: '版の履歴' }).click()
+  await expect(page.getByRole('row', { name: /今の版/ })).toContainText('版 1 の中身に戻す')
+
+  await page.getByRole('button', { name: '削除', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
+  await expect(page).toHaveURL(/\/tasks$/)
+})

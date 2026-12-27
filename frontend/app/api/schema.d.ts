@@ -1294,7 +1294,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description タスクの版の履歴 */
+        /** @description タスクの版の中身と、ほかの版からの変更（design.md §11.9） */
         get: operations["app_v1_tasks_revisions_retrieve"];
         put?: never;
         post?: never;
@@ -4505,13 +4505,6 @@ export interface components {
          * @enum {integer}
          */
         EvaluationVerdictEnum: 1 | 2 | 3;
-        /**
-         * @description * `prompt_template` - 依頼文
-         *     * `notification_instructions` - 通知の書き方
-         *     * `input_description` - 入力の項目の説明
-         * @enum {string}
-         */
-        FieldEnum: "prompt_template" | "notification_instructions" | "input_description";
         /** @description 出口へ渡したファイルの取得の記録（身に覚えのない取得に気づけるように） */
         FileFetch: {
             readonly file: string;
@@ -6859,12 +6852,19 @@ export interface components {
             readonly changes: components["schemas"]["RunTaskFieldChange"][];
         };
         RunTaskFieldChange: {
-            readonly field: components["schemas"]["FieldEnum"];
+            readonly field: components["schemas"]["RunTaskFieldChangeFieldEnum"];
             /** @description 入力の項目の説明では、項目の表示名 */
             readonly input: string;
             readonly before: string;
             readonly after: string;
         };
+        /**
+         * @description * `prompt_template` - 依頼文
+         *     * `notification_instructions` - 通知の書き方
+         *     * `input_description` - 入力の項目の説明
+         * @enum {string}
+         */
+        RunTaskFieldChangeFieldEnum: "prompt_template" | "notification_instructions" | "input_description";
         /** @description タスクのRunの、受付時のタスクと版、起動のしかた、通知（Manifestに固定したもの） */
         RunTaskInfo: {
             readonly id: string;
@@ -7903,6 +7903,52 @@ export interface components {
             /** Format: date-time */
             readonly created: string;
         };
+        /** @description 版の中身と、`base` の版からの変更（design.md §11.9）。以前の版を編集欄に読み込むときの名前も返す */
+        TaskDefinitionRevisionDetail: {
+            readonly id: string;
+            /** 版 */
+            readonly number: number;
+            /** 説明 */
+            readonly description: string;
+            /** プロンプトのテンプレート */
+            readonly prompt_template: string;
+            readonly skills: components["schemas"]["TaskSkill"][];
+            /** 使うConnector */
+            readonly connectors: string[];
+            readonly model_profile: string;
+            readonly effort: string;
+            /** 個人情報・機密情報を扱う */
+            readonly handles_sensitive_data: boolean;
+            readonly inputs: components["schemas"]["TaskInput"][];
+            /** 業務結果のSchema */
+            readonly output_schema: unknown;
+            readonly destination: string | null;
+            /** 通知するイベント */
+            readonly notify_events: string[];
+            /** 通知の内容 */
+            readonly notify_content: string;
+            /** 通知の書き方 */
+            readonly notification_instructions: string;
+            readonly interaction_destination: string | null;
+            /** 変更理由 */
+            readonly change_reason: string;
+            readonly created_by: components["schemas"]["MinimumUser"];
+            /** Format: date-time */
+            readonly created: string;
+            /** @description 登録したSkillの名前 */
+            readonly skills_info: components["schemas"]["TaskReference"][];
+            /** @description 登録したConnectorの名前 */
+            readonly connectors_info: components["schemas"]["TaskReference"][];
+            readonly model_profile_info: components["schemas"]["AppModelProfile"];
+            readonly destination_info: components["schemas"]["DestinationChoice"] | null;
+            readonly interaction_destination_info: components["schemas"]["DestinationChoice"] | null;
+            /** @description 比べた版の番号。最初の版で、前の版がなければ空 */
+            readonly base: number | null;
+            /** @description 版の中身（画面に出す値） */
+            readonly contents: components["schemas"]["TaskRevisionContent"][];
+            /** @description `base` の版から変わった項目 */
+            readonly changes: components["schemas"]["TaskRevisionChange"][];
+        };
         /** @description タスクの更新。範囲と部門は変えられないので、読み取り専用にする */
         TaskDefinitionUpdateRequest: {
             name?: string;
@@ -8009,6 +8055,40 @@ export interface components {
             name: string;
             deleted: boolean;
         };
+        TaskRevisionChange: {
+            field: components["schemas"]["TaskRevisionFieldEnum"];
+            /** @description 長い文の項目の行ごとの差分（unified diff。`+`・`-`・`@@`） */
+            lines: string[];
+            /** @description 外れた値（長い文の項目では空） */
+            before: string[];
+            /** @description 加わった値（長い文の項目では空） */
+            after: string[];
+        };
+        TaskRevisionContent: {
+            field: components["schemas"]["TaskRevisionFieldEnum"];
+            /** @description 長い文の項目か（そのまま改行して見せる） */
+            is_text: boolean;
+            /** @description 画面に出す値。空なら未設定 */
+            values: string[];
+        };
+        /**
+         * @description * `description` - description
+         *     * `prompt_template` - prompt_template
+         *     * `skills` - skills
+         *     * `connectors` - connectors
+         *     * `model_profile` - model_profile
+         *     * `effort` - effort
+         *     * `handles_sensitive_data` - handles_sensitive_data
+         *     * `inputs` - inputs
+         *     * `output_schema` - output_schema
+         *     * `destination` - destination
+         *     * `notify_events` - notify_events
+         *     * `notify_content` - notify_content
+         *     * `notification_instructions` - notification_instructions
+         *     * `interaction_destination` - interaction_destination
+         * @enum {string}
+         */
+        TaskRevisionFieldEnum: "description" | "prompt_template" | "skills" | "connectors" | "model_profile" | "effort" | "handles_sensitive_data" | "inputs" | "output_schema" | "destination" | "notify_events" | "notify_content" | "notification_instructions" | "interaction_destination";
         /**
          * @description タスクのRun（結果とログを見られる人。authorization.md §7.1）。起動のしかた、受付時のタスクの版と入力、
          *     配信の状態を足す
@@ -11671,7 +11751,10 @@ export interface operations {
     };
     app_v1_tasks_revisions_retrieve: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 比べる版の番号（省略時は1つ前の版） */
+                base?: number;
+            };
             header?: never;
             path: {
                 number: number;
@@ -11686,7 +11769,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaskDefinitionRevision"];
+                    "application/json": components["schemas"]["TaskDefinitionRevisionDetail"];
                 };
             };
         };

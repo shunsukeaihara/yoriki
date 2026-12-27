@@ -289,6 +289,7 @@ SPECTACULAR_SETTINGS = {
         "ConnectorOperationEnum": "connector.models.Operation",
         "ToolStatusEnum": "run.models.ToolStatus",
         "TaskInputTypeEnum": "task.models.TaskInputType",
+        "TaskRevisionFieldEnum": "task.serializers.REVISION_FIELD_CHOICES",
         "NotifyEventEnum": "delivery.models.NotifyEvent",
         "NotifyContentEnum": "delivery.models.NotifyContent",
         "DeliveryStatusEnum": "delivery.models.DeliveryStatus",

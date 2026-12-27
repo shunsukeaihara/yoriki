@@ -3422,8 +3422,13 @@ paths:
   /api/app/v1/tasks/{task}/revisions/{number}/:
     get:
       operationId: app_v1_tasks_revisions_retrieve
-      description: タスクの版の履歴
+      description: タスクの版の中身と、ほかの版からの変更（design.md §11.9）
       parameters:
+      - in: query
+        name: base
+        schema:
+          type: integer
+        description: 比べる版の番号（省略時は1つ前の版）
       - in: path
         name: number
         schema:
@@ -3447,7 +3452,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskDefinitionRevision'
+                $ref: '#/components/schemas/TaskDefinitionRevisionDetail'
           description: ''
   /api/app/v1/tasks/{task}/runs/:
     get:
@@ -11848,16 +11853,6 @@ components:
         * `1` - 良くなった
         * `2` - 同じ
         * `3` - 悪くなった
-    FieldEnum:
-      enum:
-      - prompt_template
-      - notification_instructions
-      - input_description
-      type: string
-      description: |-
-        * `prompt_template` - 依頼文
-        * `notification_instructions` - 通知の書き方
-        * `input_description` - 入力の項目の説明
     FileFetch:
       type: object
       description: 出口へ渡したファイルの取得の記録（身に覚えのない取得に気づけるように）
@@ -16638,7 +16633,7 @@ components:
       properties:
         field:
           allOf:
-          - $ref: '#/components/schemas/FieldEnum'
+          - $ref: '#/components/schemas/RunTaskFieldChangeFieldEnum'
           readOnly: true
         input:
           type: string
@@ -16655,6 +16650,16 @@ components:
       - before
       - field
       - input
+    RunTaskFieldChangeFieldEnum:
+      enum:
+      - prompt_template
+      - notification_instructions
+      - input_description
+      type: string
+      description: |-
+        * `prompt_template` - 依頼文
+        * `notification_instructions` - 通知の書き方
+        * `input_description` - 入力の項目の説明
     RunTaskInfo:
       type: object
       description: タスクのRunの、受付時のタスクと版、起動のしかた、通知（Manifestに固定したもの）
@@ -19190,6 +19195,167 @@ components:
       - output_schema
       - prompt_template
       - skills
+    TaskDefinitionRevisionDetail:
+      type: object
+      description: 版の中身と、`base` の版からの変更（design.md §11.9）。以前の版を編集欄に読み込むときの名前も返す
+      properties:
+        id:
+          type: string
+          readOnly: true
+        number:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          readOnly: true
+          title: 版
+        description:
+          type: string
+          readOnly: true
+          title: 説明
+        prompt_template:
+          type: string
+          readOnly: true
+          title: プロンプトのテンプレート
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskSkill'
+          readOnly: true
+        connectors:
+          type: array
+          items:
+            type: string
+            maxLength: 30
+          readOnly: true
+          title: 使うConnector
+        model_profile:
+          type: string
+          readOnly: true
+        effort:
+          type: string
+          readOnly: true
+          maxLength: 50
+        handles_sensitive_data:
+          type: boolean
+          readOnly: true
+          title: 個人情報・機密情報を扱う
+        inputs:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskInput'
+          readOnly: true
+        output_schema:
+          readOnly: true
+          nullable: true
+          title: 業務結果のSchema
+        destination:
+          type: string
+          readOnly: true
+          nullable: true
+        notify_events:
+          type: array
+          items:
+            type: string
+            maxLength: 30
+          readOnly: true
+          title: 通知するイベント
+        notify_content:
+          type: string
+          readOnly: true
+          title: 通知の内容
+          maxLength: 30
+        notification_instructions:
+          type: string
+          readOnly: true
+          title: 通知の書き方
+        interaction_destination:
+          type: string
+          readOnly: true
+          nullable: true
+        change_reason:
+          type: string
+          readOnly: true
+          title: 変更理由
+          maxLength: 500
+        created_by:
+          allOf:
+          - $ref: '#/components/schemas/MinimumUser'
+          readOnly: true
+        created:
+          type: string
+          format: date-time
+          readOnly: true
+        skills_info:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskReference'
+          readOnly: true
+          description: 登録したSkillの名前
+        connectors_info:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskReference'
+          readOnly: true
+          description: 登録したConnectorの名前
+        model_profile_info:
+          allOf:
+          - $ref: '#/components/schemas/AppModelProfile'
+          readOnly: true
+        destination_info:
+          allOf:
+          - $ref: '#/components/schemas/DestinationChoice'
+          readOnly: true
+          nullable: true
+        interaction_destination_info:
+          allOf:
+          - $ref: '#/components/schemas/DestinationChoice'
+          readOnly: true
+          nullable: true
+        base:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: 比べた版の番号。最初の版で、前の版がなければ空
+        contents:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskRevisionContent'
+          readOnly: true
+          description: 版の中身（画面に出す値）
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskRevisionChange'
+          readOnly: true
+          description: '`base` の版から変わった項目'
+      required:
+      - base
+      - change_reason
+      - changes
+      - connectors
+      - connectors_info
+      - contents
+      - created
+      - created_by
+      - description
+      - destination
+      - destination_info
+      - effort
+      - handles_sensitive_data
+      - id
+      - inputs
+      - interaction_destination
+      - interaction_destination_info
+      - model_profile
+      - model_profile_info
+      - notification_instructions
+      - notify_content
+      - notify_events
+      - number
+      - output_schema
+      - prompt_template
+      - skills
+      - skills_info
     TaskDefinitionUpdateRequest:
       type: object
       description: タスクの更新。範囲と部門は変えられないので、読み取り専用にする
@@ -19429,6 +19595,80 @@ components:
       - deleted
       - id
       - name
+    TaskRevisionChange:
+      type: object
+      properties:
+        field:
+          $ref: '#/components/schemas/TaskRevisionFieldEnum'
+        lines:
+          type: array
+          items:
+            type: string
+          description: 長い文の項目の行ごとの差分（unified diff。`+`・`-`・`@@`）
+        before:
+          type: array
+          items:
+            type: string
+          description: 外れた値（長い文の項目では空）
+        after:
+          type: array
+          items:
+            type: string
+          description: 加わった値（長い文の項目では空）
+      required:
+      - after
+      - before
+      - field
+      - lines
+    TaskRevisionContent:
+      type: object
+      properties:
+        field:
+          $ref: '#/components/schemas/TaskRevisionFieldEnum'
+        is_text:
+          type: boolean
+          description: 長い文の項目か（そのまま改行して見せる）
+        values:
+          type: array
+          items:
+            type: string
+          description: 画面に出す値。空なら未設定
+      required:
+      - field
+      - is_text
+      - values
+    TaskRevisionFieldEnum:
+      enum:
+      - description
+      - prompt_template
+      - skills
+      - connectors
+      - model_profile
+      - effort
+      - handles_sensitive_data
+      - inputs
+      - output_schema
+      - destination
+      - notify_events
+      - notify_content
+      - notification_instructions
+      - interaction_destination
+      type: string
+      description: |-
+        * `description` - description
+        * `prompt_template` - prompt_template
+        * `skills` - skills
+        * `connectors` - connectors
+        * `model_profile` - model_profile
+        * `effort` - effort
+        * `handles_sensitive_data` - handles_sensitive_data
+        * `inputs` - inputs
+        * `output_schema` - output_schema
+        * `destination` - destination
+        * `notify_events` - notify_events
+        * `notify_content` - notify_content
+        * `notification_instructions` - notification_instructions
+        * `interaction_destination` - interaction_destination
     TaskRun:
       type: object
       description: |-

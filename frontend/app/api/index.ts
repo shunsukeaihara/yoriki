@@ -234,10 +234,14 @@ const createAPI = () => {
         }),
       // チャットから起動できるかの切り替え（版を作らない）
       chatLaunch: (data: TaskChatLaunch) => http.post<TaskDetail, TaskDetail>(`app/v1/tasks/${id}/chat_launch/`, data),
-      // 版は版番号で識別する
-      revisions: () => ({
+      // 版は版番号で識別する。1つの版は、中身と、base の版（省くと1つ前の版）からの変更を返す（design.md §11.9）
+      revisions: (number?: number) => ({
         list: (params?: ListParams) =>
           http.get<Paginated<TaskRevision>, Paginated<TaskRevision>>(`app/v1/tasks/${id}/revisions/`, { params }),
+        get: (base?: number) =>
+          http.get<TaskRevisionDetail, TaskRevisionDetail>(`app/v1/tasks/${id}/revisions/${number}/`, {
+            params: { base },
+          }),
       }),
       // Runの履歴（結果とログを見られるもの）。会話のメッセージは、タスクのRunでは会話のAPIに出ないのでここで読む
       runs: (rid?: string) => ({

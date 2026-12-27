@@ -41,13 +41,6 @@ const infoLines = computed(() => {
   if (typeof value.slides === 'number') lines.push(t('スライド{n}枚', { n: value.slides }))
   return lines
 })
-
-const lineClass = (line: string) => {
-  if (line.startsWith('+')) return 'bg-success/10 text-success'
-  if (line.startsWith('-')) return 'bg-error/10 text-error'
-  if (line.startsWith('@@')) return 'text-muted'
-  return ''
-}
 </script>
 
 <template>
@@ -101,10 +94,7 @@ const lineClass = (line: string) => {
             <p class="text-sm">{{ assetDiffText(diff, $t) }}</p>
 
             <!-- MD -->
-            <pre
-              v-if="diff.text?.length"
-              class="max-h-96 overflow-auto rounded-md bg-elevated p-2 text-xs"
-            ><span v-for="(line, i) in diff.text" :key="i" class="block whitespace-pre-wrap" :class="lineClass(line)">{{ line || ' ' }}</span></pre>
+            <DDiffLines v-if="diff.text?.length" :lines="diff.text" />
 
             <!-- CSV -->
             <p v-if="diff.columnsAdded?.length" class="text-xs">

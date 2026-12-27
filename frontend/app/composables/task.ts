@@ -37,6 +37,9 @@ export const MAX_TASK_SKILLS = 5
 export const MAX_TASK_CONNECTORS = 10
 export const MAX_TASK_INPUTS = 30
 
+// 実行の履歴を表示している間に読み直す間隔（design.md §11.9）
+export const TASK_RUNS_REFRESH_MS = 15_000
+
 type T = (key: string, params?: Record<string, unknown>) => string
 
 /** 範囲の選択肢（検索条件と作成）。一覧の表示はサーバーの scopeDisplay を使う。システムは管理画面だけで使う */
@@ -99,6 +102,25 @@ export const notifyContentItems = (t: T) =>
       description: t('状態に加えて、業務結果と成果物の取得用のURL'),
     },
   ] satisfies { value: NotifyContentEnum; title: string; description: string }[]
+
+/** 版の項目の表示名（版の中身と差分。編集欄の名前と合わせる） */
+export const taskRevisionFieldLabel = (field: TaskRevisionFieldEnum, t: T): string =>
+  ({
+    description: t('説明'),
+    prompt_template: t('依頼文'),
+    skills: t('Skill'),
+    connectors: t('Connector'),
+    model_profile: t('モデル'),
+    effort: t('effort'),
+    handles_sensitive_data: t('個人情報・機密情報を扱う'),
+    inputs: t('入力の項目'),
+    output_schema: t('業務結果のSchema'),
+    destination: t('通知先'),
+    notify_events: t('通知するとき'),
+    notify_content: t('通知の内容'),
+    notification_instructions: t('通知の書き方'),
+    interaction_destination: t('対話の出口'),
+  })[field]
 
 /** タスクの持ち主（個人は本人、部門は部門名、全社・システムは範囲の名前） */
 export const taskOwnerLabel = (task: Task, t: T): string => {

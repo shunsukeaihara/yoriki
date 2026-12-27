@@ -3,6 +3,7 @@
  * API と連動した表。fetch に ViewSet の list、params に検索条件を渡す。
  * DRF のカーソル方式のページングで前後のページに移動する。
  * reloadKey を変えると、検索条件で1ページ目から読み直す。
+ * 公開している refresh() は、今のページを最後に読んだ条件のまま、表示を保って読み直す（定期の読み直し）。
  */
 import type { TableColumn } from '@nuxt/ui'
 import type { Ref } from 'vue'
@@ -15,12 +16,12 @@ const props = defineProps<{
 const reloadKey = defineModel<number>('reloadKey', { default: 0 })
 defineOptions({ inheritAttrs: false })
 
-const { items, loading, error, hasNext, hasPrevious, loadNext, loadPrevious, reload } = useCursorList(
+const { items, loading, error, hasNext, hasPrevious, loadNext, loadPrevious, reload, refresh } = useCursorList(
   props.fetch,
   toRef(props, 'params') as Ref<P>,
 )
 watch(reloadKey, reload, { immediate: true })
-defineExpose({ reload })
+defineExpose({ reload, refresh })
 </script>
 
 <template>

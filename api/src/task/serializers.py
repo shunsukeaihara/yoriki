@@ -8,6 +8,7 @@ from django.conf import settings
 from django.core.files.uploadedfile import UploadedFile
 from django.db import models, transaction
 from django.utils import timezone
+from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -60,6 +61,7 @@ from .models import (
     TriggerBindingRevision,
     TriggerReceipt,
 )
+from .revisions import RevisionNames, revision_changes, revision_contents
 from .signature import check_secret
 from .webhook import PayloadError, dedup_key, input_values, parse_path, parse_payload
 
@@ -140,6 +142,9 @@ class TaskTriggerSerializer(ReadOnlyModelSerializer):
 
 # 入口の種類（OpenAPIの TriggerExtensionEnum）
 TRIGGER_EXTENSION_CHOICES = [(builtin.WEBHOOK_TRIGGER, "Webhook"), (SCHEDULE_TRIGGER, _("スケジュール"))]
+
+# 版の項目（OpenAPIの TaskRevisionFieldEnum）
+REVISION_FIELD_CHOICES = [(name, name) for name in REVISION_FIELDS]
 
 # タスク単位の上限（版の外。design.md §9.3）
 RUN_LIMIT_FIELDS = ("hourly_runs_limit", "concurrent_runs_limit", "run_cost_limit")
@@ -690,6 +695,83 @@ class TaskDefinitionRevisionSerializer(ReadOnlyModelSerializer):
     class Meta:
         model = TaskDefinitionRevision
         fields = ["id", "number", *REVISION_FIELDS, "change_reason", "created_by", "created"]
+
+
+class TaskRevisionContentSerializer(serializers.Serializer):
+    field = serializers.ChoiceField(choices=REVISION_FIELD_CHOICES)
+    is_text = serializers.BooleanField(help_text=_("長い文の項目か（そのまま改行して見せる）"))
+    values = serializers.ListField(child=serializers.CharField(), help_text=_("画面に出す値。空なら未設定"))
+
+
+class TaskRevisionChangeSerializer(serializers.Serializer):
+    field = serializers.ChoiceField(choices=REVISION_FIELD_CHOICES)
+    lines = serializers.ListField(
+        child=serializers.CharField(allow_blank=True),
+        help_text=_("長い文の項目の行ごとの差分（unified diff。`+`・`-`・`@@`）"),
+    )
+    before = serializers.ListField(child=serializers.CharField(), help_text=_("外れた値（長い文の項目では空）"))
+    after = serializers.ListField(child=serializers.CharField(), help_text=_("加わった値（長い文の項目では空）"))
+
+
+class TaskDefinitionRevisionDetailSerializer(TaskDefinitionRevisionSerializer):
+    """版の中身と、`base` の版からの変更（design.md §11.9）。以前の版を編集欄に読み込むときの名前も返す"""
+
+    skills_info = serializers.SerializerMethodField(help_text=_("登録したSkillの名前"))
+    connectors_info = serializers.SerializerMethodField(help_text=_("登録したConnectorの名前"))
+    model_profile_info = AppModelProfileSerializer(source="model_profile", read_only=True)
+    destination_info = DestinationChoiceSerializer(source="destination", read_only=True, allow_null=True)
+    interaction_destination_info = DestinationChoiceSerializer(
+        source="interaction_destination", read_only=True, allow_null=True
+    )
+    base = serializers.SerializerMethodField(help_text=_("比べた版の番号。最初の版で、前の版がなければ空"))
+    contents = serializers.SerializerMethodField(help_text=_("版の中身（画面に出す値）"))
+    changes = serializers.SerializerMethodField(help_text=_("`base` の版から変わった項目"))
+
+    class Meta(TaskDefinitionRevisionSerializer.Meta):
+        fields = [
+            *TaskDefinitionRevisionSerializer.Meta.fields,
+            "skills_info",
+            "connectors_info",
+            "model_profile_info",
+            "destination_info",
+            "interaction_destination_info",
+            "base",
+            "contents",
+            "changes",
+        ]
+
+    @cached_property
+    def _names(self) -> RevisionNames:
+        base = self.context.get("base")
+        return RevisionNames([self.instance, *([base] if base else [])])  # type: ignore[list-item]
+
+    @extend_schema_field(TaskReferenceSerializer(many=True))
+    def get_skills_info(self, obj: TaskDefinitionRevision) -> list[dict[str, Any]]:
+        uids = {entry["skill"] for entry in obj.skills}
+        return [
+            {"id": s.uid, "name": s.name, "deleted": s.deleted} for s in self._names.skills.values() if s.uid in uids
+        ]
+
+    @extend_schema_field(TaskReferenceSerializer(many=True))
+    def get_connectors_info(self, obj: TaskDefinitionRevision) -> list[dict[str, Any]]:
+        return [
+            {"id": c.uid, "name": c.name, "deleted": c.deleted}
+            for c in self._names.connectors.values()
+            if c.uid in obj.connectors
+        ]
+
+    def get_base(self, obj: TaskDefinitionRevision) -> int | None:
+        base = self.context.get("base")
+        return base.number if base else None
+
+    @extend_schema_field(TaskRevisionContentSerializer(many=True))
+    def get_contents(self, obj: TaskDefinitionRevision) -> list[dict[str, Any]]:
+        return revision_contents(obj, self._names)
+
+    @extend_schema_field(TaskRevisionChangeSerializer(many=True))
+    def get_changes(self, obj: TaskDefinitionRevision) -> list[dict[str, Any]]:
+        base = self.context.get("base")
+        return revision_changes(base, obj, self._names) if base else []
 
 
 class TaskSuspendSerializer(serializers.Serializer):

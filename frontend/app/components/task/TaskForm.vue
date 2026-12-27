@@ -12,23 +12,27 @@ const toast = useToast()
 const { t } = useI18n()
 const emit = defineEmits<{ updated: [value: TaskDetail]; failed: [error: unknown] }>()
 
+/** 版に入る項目。今の版（タスク）からも、以前の版からも作る */
+const toContent = (source: TaskDetail | TaskRevisionDetail) => ({
+  description: source.description,
+  promptTemplate: source.promptTemplate,
+  inputs: toInputRows(source.inputs),
+  skills: (source.skills ?? []).map((s) => ({ ...s })),
+  connectors: [...(source.connectors ?? [])],
+  modelProfile: source.modelProfile,
+  effort: source.effort,
+  handlesSensitiveData: source.handlesSensitiveData,
+  outputSchema: schemaToText(source.outputSchema),
+  destination: source.destination ?? null,
+  notifyEvents: [...(source.notifyEvents ?? [])] as string[],
+  notifyContent: source.notifyContent as NotifyContentEnum,
+  notificationInstructions: source.notificationInstructions ?? '',
+  interactionDestination: source.interactionDestination ?? null,
+})
 const toForm = (task: TaskDetail) => ({
   name: task.name,
   budgetDepartment: task.budgetDepartment ?? null,
-  description: task.description,
-  promptTemplate: task.promptTemplate,
-  inputs: toInputRows(task.inputs),
-  skills: (task.skills ?? []).map((s) => ({ ...s })),
-  connectors: [...(task.connectors ?? [])],
-  modelProfile: task.modelProfile,
-  effort: task.effort,
-  handlesSensitiveData: task.handlesSensitiveData,
-  outputSchema: schemaToText(task.outputSchema),
-  destination: task.destination ?? null,
-  notifyEvents: [...(task.notifyEvents ?? [])] as string[],
-  notifyContent: task.notifyContent,
-  notificationInstructions: task.notificationInstructions ?? '',
-  interactionDestination: task.interactionDestination ?? null,
+  ...toContent(task),
   hourlyRunsLimit: task.hourlyRunsLimit ?? null,
   concurrentRunsLimit: task.concurrentRunsLimit ?? null,
   runCostLimit: task.runCostLimit ?? null,
@@ -85,6 +89,9 @@ const runCostHint = computed(() =>
       }),
 )
 
+// 編集欄に読み込んだ以前の版（design.md §11.9）。候補にない（今は使えない）Skill・Connector・出口・モデルの名前を引く
+const restored = ref<TaskRevisionDetail | null>(null)
+
 /** 中身を入れ直す（保存の後、最新の状態を読み込んだ後） */
 const reset = (task: TaskDetail = props.task) => {
   form.value = toForm(task)
@@ -98,7 +105,18 @@ const reset = (task: TaskDetail = props.task) => {
     runCostLimit: task.runCostLimit ?? null,
   }
   errors.value = {}
+  restored.value = null
   loadChoices()
+}
+/** 以前の版の中身を読み込む。保存するまでタスクは変わらない。保存していない変更は捨てる（親が確かめる） */
+const restore = (revision: TaskRevisionDetail) => {
+  reset()
+  restored.value = revision
+  form.value = {
+    ...form.value,
+    ...toContent(revision),
+    changeReason: t('版 {number} の中身に戻す', { number: revision.number }),
+  }
 }
 const dirty = computed(() => JSON.stringify(form.value) !== saved.value)
 
@@ -139,7 +157,7 @@ const connectorItems = computed(() => {
     description: c.description,
   }))
   // 候補にない（無効・削除・範囲の外になった）登録済みのものも、外せるように出す
-  for (const info of props.task.connectorsInfo) {
+  for (const info of [...props.task.connectorsInfo, ...(restored.value?.connectorsInfo ?? [])]) {
     if (!items.some((i) => i.value === info.id) && form.value.connectors.includes(info.id))
       items.push({ value: info.id, title: `${info.name}（${t('このタスクでは使えません')}）`, description: '' })
   }
@@ -152,8 +170,8 @@ const modelItems = computed(() => {
     value: m.id,
     title: m.isLocal ? `${m.name}（${t('ローカルLLM')}）` : m.name,
   }))
-  const current = props.task.modelProfileInfo
-  if (current && !items.some((i) => i.value === current.id)) items.push({ value: current.id, title: current.name })
+  for (const current of [props.task.modelProfileInfo, restored.value?.modelProfileInfo])
+    if (current && !items.some((i) => i.value === current.id)) items.push({ value: current.id, title: current.name })
   return items
 })
 const effortItems = computed(() => [
@@ -170,18 +188,24 @@ watch(
 )
 
 /** 出口の選択肢。候補にない（停止・削除・範囲の外になった）登録済みのものも、外せるように出す */
-const destinationItemsOf = (choices: DestinationChoice[], current: DestinationChoice | null | undefined) => {
+const destinationItemsOf = (choices: DestinationChoice[], registered: (DestinationChoice | null | undefined)[]) => {
   const items = choices.map((d) => ({
     value: d.id,
     title: d.allowsSensitiveResults ? `${d.name}（${t('機密の結果を送れます')}）` : d.name,
   }))
-  if (current && !items.some((i) => i.value === current.id))
-    items.push({ value: current.id, title: `${current.name}（${t('このタスクでは使えません')}）` })
+  for (const current of registered)
+    if (current && !items.some((i) => i.value === current.id))
+      items.push({ value: current.id, title: `${current.name}（${t('このタスクでは使えません')}）` })
   return items
 }
-const destinationItems = computed(() => destinationItemsOf(destinationChoices.value, props.task.destinationInfo))
+const destinationItems = computed(() =>
+  destinationItemsOf(destinationChoices.value, [props.task.destinationInfo, restored.value?.destinationInfo]),
+)
 const interactionItems = computed(() =>
-  destinationItemsOf(interactionChoices.value, props.task.interactionDestinationInfo),
+  destinationItemsOf(interactionChoices.value, [
+    props.task.interactionDestinationInfo,
+    restored.value?.interactionDestinationInfo,
+  ]),
 )
 watch(
   () => form.value.destination,
@@ -254,7 +278,7 @@ const canPost = computed(
     !outputSchema.value.error,
 )
 
-defineExpose({ onSubmit, loading, canPost, dirty, reset })
+defineExpose({ onSubmit, loading, canPost, dirty, reset, restore })
 </script>
 
 <template>
@@ -308,7 +332,7 @@ defineExpose({ onSubmit, loading, canPost, dirty, reset })
         :label="$t('Skill')"
         :hint="$t('版を固定します。Skillが新しい版を公開しても、タスクを保存し直すまで変わりません')"
         :choices="skillChoices"
-        :info="task.skillsInfo"
+        :info="[...task.skillsInfo, ...(restored?.skillsInfo ?? [])]"
         :error-messages="flattenRowErrors(errors.skills)"
       />
       <DSelect

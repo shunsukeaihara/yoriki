@@ -75,6 +75,17 @@ const reloadLatest = async () => {
   await reloadAll()
 }
 
+// 以前の版の中身を設定の編集欄に読み込む（design.md §11.9）。保存はいつもの保存で行う
+const onRestore = (revision: TaskRevisionDetail) => {
+  formRef.value?.restore(revision)
+  tab.value = 'settings'
+  toast.add({
+    title: t('版 {number} の中身を読み込みました', { number: revision.number }),
+    description: t('確かめて保存すると、新しい版になります'),
+    color: 'info',
+  })
+}
+
 // 手動実行が版の違いで断られた。読み直せるまで実行を止め、最新の状態を読み込む操作を出す
 const onRunConflicted = async () => {
   conflicted.value = true
@@ -330,13 +341,19 @@ const onDelete = async () => {
 
           <template #runs>
             <div class="pt-4">
-              <TaskRunList v-model:reload-key="runsReloadKey" :task-id="taskId" />
+              <TaskRunList v-model:reload-key="runsReloadKey" :task-id="taskId" :active="tab === 'runs'" />
             </div>
           </template>
 
           <template #revisions>
             <div class="pt-4">
-              <TaskRevisionList v-model:reload-key="revisionsReloadKey" :task-id="taskId" :current="task.version" />
+              <TaskRevisionList
+                v-model:reload-key="revisionsReloadKey"
+                :task-id="taskId"
+                :current="task.version"
+                :dirty="formRef?.dirty"
+                @restore="onRestore"
+              />
             </div>
           </template>
         </UTabs>

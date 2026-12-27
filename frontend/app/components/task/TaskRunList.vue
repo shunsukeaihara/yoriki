@@ -2,25 +2,40 @@
 /**
  * タスクのRunの履歴（結果とログを見られるもの。authorization.md §7.1）。起動のしかた、処理の状態、通知の配信の状態を
  * 並べ、受付の日時からRunの画面（中身・配信の詳細・通知の再試行）へ移る。taskId がなければ、タスクをまたいだ実行の
- * 履歴（/runs。結果を見られるもの。design.md §11.9）にし、タスクの名前と版の列を足す
+ * 履歴（/runs。結果を見られるもの。design.md §11.9）にし、タスクの名前と版の列を足す。
+ * 表示している間は15秒ごとに読み直す（active は、画面の中のタブで隠れているときに偽にする）
  */
 import type { TableColumn } from '@nuxt/ui'
 
-const props = withDefaults(defineProps<{ taskId?: string; params?: TaskRunHistoryParams }>(), {
+const props = withDefaults(defineProps<{ taskId?: string; params?: TaskRunHistoryParams; active?: boolean }>(), {
   taskId: undefined,
   params: () => ({}),
+  active: true,
 })
 const reloadKey = defineModel<number>('reloadKey', { default: 0 })
 const api = useAPI()
 const { t } = useI18n()
 const reload = () => (reloadKey.value = Date.now())
-// 自分が手動実行したRunの状態の変化はログインユーザー宛ての通知で届くので、読み直す（ほかの人・入口からのRunは
-// 届かないので、読み直すボタンでも読む）
+// 今のページのまま、表示を保って読み直す。ほかの人・入口からのRunの状態は通知が届かないので、表示している間は定期的に
+// 読む。隠れている間は止め、また見えたときにすぐ読む
+const table = ref<{ refresh: () => Promise<void> } | null>(null)
+const visibility = useDocumentVisibility()
+const shown = computed(() => props.active && visibility.value === 'visible')
+const refresh = () => {
+  if (shown.value) table.value?.refresh()
+}
+const { pause, resume } = useIntervalFn(refresh, TASK_RUNS_REFRESH_MS, { immediate: shown.value })
+watch(shown, (value) => {
+  if (!value) return pause()
+  refresh()
+  resume()
+})
+// 自分が手動実行したRunの状態の変化はログインユーザー宛ての通知で届くので、すぐ読み直す
 useUserEvents(
   (event) => {
-    if (event.type === 'run.status') reload()
+    if (event.type === 'run.status') refresh()
   },
-  { onReconnect: reload },
+  { onReconnect: refresh },
 )
 
 const fetch = (params: TaskRunHistoryParams) =>
@@ -45,7 +60,7 @@ const launchedBy = (run: TaskRun) =>
   <div class="mb-2 flex justify-end">
     <DBtn color="neutral" variant="ghost" icon="i-lucide-refresh-cw" @click="reload">{{ $t('読み直す') }}</DBtn>
   </div>
-  <DDataTable v-model:reload-key="reloadKey" :columns="columns" :fetch="fetch" :params="props.params">
+  <DDataTable ref="table" v-model:reload-key="reloadKey" :columns="columns" :fetch="fetch" :params="props.params">
     <template #created-cell="{ row }">
       <NuxtLink :to="`/tasks/${row.original.task}/runs/${row.original.id}`" class="text-primary">
         {{ formatDatetime(row.original.created) }}

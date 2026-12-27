@@ -1544,8 +1544,8 @@ class Runner:
                     finished_jobs=saved.finished,
                 )
             # /workspace/output のファイルは、利用者が会話の画面から取得できる成果物にする（design.md §7.4）
-            for output in saved.outputs:
-                Artifact.create_output(run, output.path, BlobObject.register(output.stored, saved.backend_id))
+            for saved_file in saved.outputs:
+                Artifact.create_output(run, saved_file.path, BlobObject.register(saved_file.stored, saved.backend_id))
         if checkpoint is not None:
             Checkpoint.discard_older(checkpoint, restored=self.session.restored)
 

@@ -35,6 +35,8 @@ jobs:
       YORIKI_ENV_FILE: ${{ github.workspace }}/ci/yoriki.env
       YORIKI_DB_ENV_FILE: ${{ github.workspace }}/ci/postgres.env
       YORIKI_NGINX_CERTS_DIR: ${{ github.workspace }}/ci/certs
+      # GitHubのランナーで443番ポートが時々使用中になり、nginxを起動できないため、別のポートで公開する
+      YORIKI_HTTPS_PORT: 8443
       COMPOSE: docker compose -f deploy/compose.yaml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,12 +66,12 @@ jobs:
           $COMPOSE run --rm migrate
           $COMPOSE up -d
           # static はコピーして終わるサービスなので、--wait ではなく nginx 経由の応答を待つ
-          curl -fsk --retry 40 --retry-delay 3 --retry-all-errors https://localhost/api/ping/
+          curl -fsk --retry 40 --retry-delay 3 --retry-all-errors https://localhost:$YORIKI_HTTPS_PORT/api/ping/
 
       - name: 疎通を確認する
         run: |
           set -eux
-          base=https://localhost
+          base=https://localhost:$YORIKI_HTTPS_PORT
           # ヘルスチェック
           test "$(curl -fsSk $base/api/ping/)" = '{"status":"ok"}'
           # HTTPはHTTPSへリダイレクトする
@@ -107,7 +109,7 @@ jobs:
       - name: 偽装した X-Forwarded-For でログインの試行回数の制限を逃れられない
         run: |
           set -eux
-          base=https://localhost
+          base=https://localhost:$YORIKI_HTTPS_PORT
           curl -fsSk -c login.txt -o /dev/null $base/api/app/v1/auth/session/
           csrf=$(awk '$6 == "csrftoken" { print $7 }' login.txt)
           login() {
@@ -127,6 +129,7 @@ jobs:
         run: |
           $COMPOSE ps -a
           $COMPOSE logs --no-color --tail 200
+          sudo ss -ltnp
 
       - name: 後片付け
         if: always()

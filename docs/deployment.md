@@ -130,7 +130,7 @@ networks:
   egress: {}         # 外へ通信するためのネットワーク（api、qcluster、channel-listener）
 ```
 
-- **公開するポートはnginxの443（と80のリダイレクト）だけ。** api、postgres等のポートはホストへpublishしない。
+- **公開するポートはnginxの443（と80のリダイレクト）だけ。** api、postgres等のポートはホストへpublishしない。443番のホスト側のポートは `YORIKI_HTTPS_PORT` で変えられるが、CIのように443番が使えないところのためのもので、80番からのリダイレクト先は443番のまま変わらない。
 - **Dockerソケットはqclusterにだけ渡す。** apiには渡さない（design.md §7.3）。Dockerソケットはホストのroot権限と同等なので、qclusterのコンテナには必要なもの以外をmountしない。将来は、Launcherをホスト上の専用プロセスに分けるか、rootless Dockerにする。
 - **workspacesはホストとコンテナで同じパスにする。** qclusterの中から見たパスで、ホストのdockerdにbind mountを指示するため。パスがずれると、Sandboxに空のディレクトリがmountされる。ディレクトリは、qclusterのコンテナの利用者（uid 10001）が書けるように前もって作る（§7.1。ないとDockerがrootの持ち物として作り、Workspaceを保存できない）。
 - **Sandboxはcomposeのサービスにしない。** LauncherがAttemptごとに `network_mode: none` 等の制限付きで起動する（サブエージェントがあれば1つのRunで同時に複数）（design.md §7.2）。

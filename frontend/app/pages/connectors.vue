@@ -96,7 +96,7 @@ const columns: TableColumn<AppConnector>[] = [
             {{ $t('接続できるサービスはありません。管理者が連携先を登録すると接続できます') }}
           </div>
           <div v-else class="grid gap-3 md:grid-cols-2">
-            <UCard v-for="entry in services" :key="entry.service">
+            <UCard v-for="entry in services" :key="entry.service" :data-testid="`personal-connector-${entry.service}`">
               <template #header>
                 <div class="flex items-center gap-2">
                   <span class="font-semibold">{{ entry.connector?.name ?? entry.serviceDisplay }}</span>

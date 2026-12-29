@@ -34,6 +34,66 @@ const deleteFrom = async (page: Page, dialog: Locator, name: string) => {
   await expect(page.getByRole('link', { name, exact: true })).toBeHidden()
 }
 
+/** 全社の画面の通知の出口を作る（タスクを管理できる人の通知欄に載る） */
+const createDestination = async (page: Page, name: string) => {
+  const dialog = await openAdd(page, '/manage/destinations', '出口を追加')
+  await dialog.getByLabel('名前').fill(name)
+  await dialog.getByRole('radio', { name: /^画面の通知/ }).check()
+  await dialog.getByRole('radio', { name: /^全社/ }).check()
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(dialog).toBeHidden()
+}
+
+/** 全社のタスクを作り、その画面を開く */
+const createCompanyTask = async (page: Page, name: string, prompt: string) => {
+  await page.goto('/tasks')
+  await page.getByRole('button', { name: 'タスクを作る' }).click()
+  const dialog = page.getByRole('dialog', { name: 'タスクを作る' })
+  await dialog.getByRole('radio', { name: /^全社/ }).check()
+  await dialog.getByLabel('名前').fill(name)
+  await dialog.getByLabel('依頼文').fill(prompt)
+  await dialog.getByRole('button', { name: '作る', exact: true }).click()
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
+}
+
+/** 開いているタスクに Webhook の入口（鍵）を足し、送り先と鍵を返す */
+const addWebhook = async (page: Page, name: string) => {
+  await page.getByRole('tab', { name: '入口' }).click()
+  await page.getByRole('button', { name: '入口を追加' }).click()
+  const add = page.getByRole('dialog', { name: '入口を追加' })
+  await add.getByLabel('名前').fill(name)
+  await add.getByRole('button', { name: '保存', exact: true }).click()
+  const created = page.getByRole('dialog', { name: '入口を追加しました' })
+  const key = (await created.getByRole('code').first().textContent())?.trim() ?? ''
+  const url = (await created.getByRole('code').nth(1).textContent())?.trim() ?? ''
+  expect(key).toMatch(/^yrk_wh_/)
+  await created.getByRole('button', { name: '閉じる' }).last().click()
+  return { url, key }
+}
+
+/** タスクを開いて、入口、タスクの順に削除する */
+const deleteTask = async (page: Page, name: string, webhook: string) => {
+  await page.goto('/tasks')
+  await page.getByRole('link', { name, exact: true }).click()
+  await page.getByRole('tab', { name: '入口' }).click()
+  await page.getByRole('link', { name: webhook }).click()
+  await expect(page.getByRole('heading', { name: webhook, level: 1 })).toBeVisible()
+  await page.getByRole('button', { name: '削除', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
+  await expect(page).toHaveURL(/\/tasks\/[^/]+\?tab=triggers$/)
+  await expect(page.getByRole('link', { name: webhook })).toBeHidden()
+  await page.getByRole('button', { name: '削除', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
+  await expect(page).toHaveURL(/\/tasks$/)
+  await expect(page.getByRole('link', { name, exact: true })).toBeHidden()
+}
+
+const deleteDestination = async (page: Page, name: string) => {
+  await page.goto('/manage/destinations')
+  await page.getByRole('link', { name, exact: true }).click()
+  await deleteFrom(page, page.getByRole('dialog', { name }), name)
+}
+
 test('接続先と Connector を作って公開する表を選び、会話で照会して、削除できる', async ({ page }) => {
   const word = uniqueWord()
   const connectionName = `${word} の接続`
@@ -112,22 +172,8 @@ test('出口を作り、全社のタスクの Webhook の入口で起動した�
   const destinationName = `${word} の通知`
   const taskName = `${word} の全社のタスク`
 
-  // 全社のタスクが使う画面の通知（タスクを管理できる人の通知欄に載る）
-  const destination = await openAdd(page, '/manage/destinations', '出口を追加')
-  await destination.getByLabel('名前').fill(destinationName)
-  await destination.getByRole('radio', { name: /^画面の通知/ }).check()
-  await destination.getByRole('radio', { name: /^全社/ }).check()
-  await destination.getByRole('button', { name: '保存', exact: true }).click()
-  await expect(destination).toBeHidden()
-
-  await page.goto('/tasks')
-  await page.getByRole('button', { name: 'タスクを作る' }).click()
-  const create = page.getByRole('dialog', { name: 'タスクを作る' })
-  await create.getByRole('radio', { name: /^全社/ }).check()
-  await create.getByLabel('名前').fill(taskName)
-  await create.getByLabel('依頼文').fill('受け取った値を確かめて答えてください。')
-  await create.getByRole('button', { name: '作る', exact: true }).click()
-  await expect(page.getByRole('heading', { name: taskName, level: 1 })).toBeVisible()
+  await createDestination(page, destinationName)
+  await createCompanyTask(page, taskName, '受け取った値を確かめて答えてください。')
 
   // 作った出口に、完了と失敗を知らせる（Webhook の入口には失敗の通知先が要る）
   await choose(page, page.getByRole('button', { name: '通知先' }), destinationName)
@@ -136,16 +182,8 @@ test('出口を作り、全社のタスクの Webhook の入口で起動した�
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.getByText('版 2', { exact: true }).filter({ visible: true })).toBeVisible()
 
-  await page.getByRole('tab', { name: '入口' }).click()
-  await page.getByRole('button', { name: '入口を追加' }).click()
-  const add = page.getByRole('dialog', { name: '入口を追加' })
   const webhook = `${word} の送り元`
-  await add.getByLabel('名前').fill(webhook)
-  await add.getByRole('button', { name: '保存', exact: true }).click()
-  const created = page.getByRole('dialog', { name: '入口を追加しました' })
-  const key = (await created.getByRole('code').first().textContent())?.trim() ?? ''
-  const url = (await created.getByRole('code').nth(1).textContent())?.trim() ?? ''
-  expect(key).toMatch(/^yrk_wh_/)
+  const { url, key } = await addWebhook(page, webhook)
 
   // 送り元の代わりに、鍵を付けて送る
   const response = await page.request.post(url, {
@@ -154,7 +192,6 @@ test('出口を作り、全社のタスクの Webhook の入口で起動した�
   })
   expect(response.status()).toBe(202)
   const runId: string = (await response.json()).run_id
-  await created.getByRole('button', { name: '閉じる' }).last().click()
 
   // 入口の受付の履歴から、起動した実行の結果を開く
   await page.getByRole('link', { name: webhook }).click()
@@ -192,20 +229,79 @@ test('出口を作り、全社のタスクの Webhook の入口で起動した�
   await updated.getByRole('button', { name: '閉じる' }).click()
 
   // 入口、タスク、出口の順に削除する
-  await page.goto('/tasks')
-  await page.getByRole('link', { name: taskName, exact: true }).click()
-  await page.getByRole('tab', { name: '入口' }).click()
+  await deleteTask(page, taskName, webhook)
+  await deleteDestination(page, renamed)
+})
+
+// 送り元の決めた形の payload から、イベントIDとタスクの入力の項目を取り出す（design.md §4.2）
+test('Webhook の入口で payload の取り出しを決めて試し、取り出した値でタスクを動かせる', async ({ page }) => {
+  const word = uniqueWord()
+  const destinationName = `${word} の通知`
+  const taskName = `${word} の取り出しのタスク`
+  const webhook = `${word} の送り元`
+  const vendor = `${word} 商店`
+
+  await createDestination(page, destinationName)
+  await createCompanyTask(page, taskName, '取引先を確かめて答えてください。')
+  // 必須の入力の項目を足して依頼文に埋め込む。Webhook の入口には失敗の通知先が要る
+  await page.getByRole('button', { name: '項目を足す' }).click()
+  await page.getByLabel('名前', { exact: true }).last().fill('vendor')
+  await page.getByLabel('画面に出す名前').fill('取引先')
+  await page.getByRole('checkbox', { name: '必須' }).check()
+  await page.getByLabel('依頼文').fill('{{ inputs.vendor }}')
+  await choose(page, page.getByRole('button', { name: '通知先' }), destinationName)
+  await page.getByRole('checkbox', { name: '失敗' }).check()
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('版 2', { exact: true }).filter({ visible: true })).toBeVisible()
+
+  const { url, key } = await addWebhook(page, webhook)
   await page.getByRole('link', { name: webhook }).click()
   await expect(page.getByRole('heading', { name: webhook, level: 1 })).toBeVisible()
-  await page.getByRole('button', { name: '削除', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
-  await expect(page).toHaveURL(/\/tasks\/[^/]+\?tab=triggers$/)
-  await expect(page.getByRole('link', { name: webhook })).toBeHidden()
-  await page.getByRole('button', { name: '削除', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
-  await expect(page).toHaveURL(/\/tasks$/)
-  await expect(page.getByRole('link', { name: taskName, exact: true })).toBeHidden()
-  await page.goto('/manage/destinations')
-  await page.getByRole('link', { name: renamed, exact: true }).click()
-  await deleteFrom(page, page.getByRole('dialog', { name: renamed }), renamed)
+  await page.getByLabel('イベントIDの場所').fill('$.event.id')
+  await page.getByRole('button', { name: '項目を足す' }).click()
+  const row = page.getByTestId('trigger-input-row')
+  await choose(page, row.getByRole('button', { name: 'タスクの項目' }), '取引先')
+  await row.getByLabel('payloadの中の場所').fill('$.data.vendor_name')
+
+  // 保存する前に、編集中の設定をサンプルで試す
+  const payload = { event: { id: `${word}-1` }, data: { vendor_name: vendor } }
+  const preview = page.getByTestId('trigger-preview-result')
+  await page.getByRole('tab', { name: '取り出しを試す' }).click()
+  await page.getByLabel('サンプルのpayload（JSON）').fill(JSON.stringify(payload))
+  await page.getByRole('button', { name: '取り出しを試す' }).click()
+  await expect(preview.getByText('この要求は受け付けられます')).toBeVisible()
+  await expect(preview.getByText(`${word}-1`, { exact: true })).toBeVisible()
+  await expect(preview.getByRole('definition').filter({ hasText: vendor })).toBeVisible()
+  // 必須の項目の値がなければ、断る理由が出る
+  await page.getByLabel('サンプルのpayload（JSON）').fill(JSON.stringify({ event: { id: `${word}-2` }, data: {} }))
+  await page.getByRole('button', { name: '取り出しを試す' }).click()
+  await expect(preview.getByText('この要求は、受付で断ります')).toBeVisible()
+  await expect(preview.getByRole('listitem').filter({ hasText: 'vendor' })).toBeVisible()
+
+  await page.getByRole('tab', { name: '設定' }).click()
+  await page.getByLabel('変更理由').fill('取引先を取り出す')
+  await page.getByRole('button', { name: '更新', exact: true }).click()
+  await page.getByRole('tab', { name: '版の履歴' }).click()
+  await expect(page.getByText('取引先を取り出す')).toBeVisible()
+
+  // 送り元の代わりに送る。同じイベントIDの再送には同じ実行を返し、必須の値がない要求は断る
+  const send = (data: object) => page.request.post(url, { headers: { Authorization: `Bearer ${key}` }, data })
+  const accepted = await send(payload)
+  expect(accepted.status()).toBe(202)
+  const runId: string = (await accepted.json()).run_id
+  const again = await send(payload)
+  expect(again.status()).toBe(200)
+  expect((await again.json()).run_id).toBe(runId)
+  expect((await send({ event: { id: `${word}-2` }, data: {} })).status()).toBe(400)
+
+  // 取り出した値が、依頼文に埋め込まれて動く
+  await page.getByRole('tab', { name: '受付の履歴' }).click()
+  await page.getByRole('button', { name: '読み直す' }).click()
+  await page.locator(`a[href$="/runs/${runId}"]`).click()
+  await expect(page.getByText(/を受け取りました。/)).toContainText(vendor)
+  await expect(page.getByRole('complementary').getByText(vendor)).toBeVisible()
+  await expect(runStatus(page)).toHaveText('完了')
+
+  await deleteTask(page, taskName, webhook)
+  await deleteDestination(page, destinationName)
 })

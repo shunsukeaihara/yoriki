@@ -1,5 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
-import { AUTH_FILE, expectFinished, runStatus, SEED, sendWith, startConversation, uniqueWord } from './support'
+import {
+  ADMIN_AUTH_FILE,
+  AUTH_FILE,
+  expectFinished,
+  runStatus,
+  SEED,
+  sendWith,
+  startConversation,
+  uniqueWord,
+} from './support'
 
 test.use({ storageState: AUTH_FILE })
 
@@ -106,4 +115,82 @@ test('個人の Skill を作り、評価して公開し、会話で直して削�
   await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
   await expect(page).toHaveURL(/\/skills$/)
   await expect(page.getByRole('link', { name, exact: true })).toBeHidden()
+})
+
+// 公開の前に必須の評価ケース（design.md §3.7.1）。必須の印は部門・全社の Skill で公開の権限を持つ人だけが付けられるので、
+// 確認用の全社の担当が部門の Skill を作って確かめる。作ったものは削除する
+test.describe('公開の前に必須の評価ケース', () => {
+  test.use({ storageState: ADMIN_AUTH_FILE })
+
+  /** 「評価」のタブから Draft を評価し、1つのケースの結果を確かめて、Skill の「編集中のDraft」に戻る */
+  const evaluateDraft = async (page: Page, expected: '通過' | '通過せず') => {
+    await page.getByRole('tab', { name: '評価' }).click()
+    await page.getByRole('button', { name: 'Draftを評価' }).click()
+    await page.getByRole('dialog', { name: 'Draftを評価' }).getByRole('button', { name: '評価する' }).click()
+    await expect(page).toHaveURL(/\/skills\/[^/]+\/evaluations\/[^/]+$/)
+    await expect(page.getByText(expected, { exact: true })).toBeVisible()
+    await page.getByRole('link', { name: 'Skillへ' }).click()
+    await page.getByRole('tab', { name: '編集中のDraft' }).click()
+  }
+
+  test('必須のケースが今の Draft で通過するまで、部門の Skill を公開できない', async ({ page }) => {
+    test.setTimeout(240_000)
+    const name = `${uniqueWord()} の部門のSkill`
+    const caseName = '取引先の確認'
+    const publish = page.getByRole('button', { name: '公開', exact: true })
+    const blocked = page.getByText('公開の前に必須の評価ケースが、今のDraftで通過していません', { exact: true })
+
+    await page.goto('/skills')
+    await page.getByRole('button', { name: 'Skillを作る' }).click()
+    const create = page.getByRole('dialog', { name: 'Skillを作る' })
+    await create.getByRole('radio', { name: /^部門/ }).check()
+    await create.getByRole('button', { name: '部門' }).click()
+    await page.getByRole('option', { name: SEED.department, exact: true }).click()
+    await create.getByLabel('名前').fill(name)
+    await create.getByLabel('説明').fill('E2Eで作った部門のSkill')
+    await create.getByRole('button', { name: '作る', exact: true }).click()
+    await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
+    await page.getByLabel('手順').fill('依頼を確かめて答える。')
+    await saveDraft(page)
+    await expect(publish).toBeEnabled()
+
+    // 必須のケースを足すと、評価するまで公開できない
+    await page.getByRole('tab', { name: '評価' }).click()
+    await page.getByRole('button', { name: '評価ケースを追加' }).click()
+    const add = page.getByRole('dialog', { name: '評価ケースを追加' })
+    await add.getByLabel('名前').fill(caseName)
+    await add.getByLabel('依頼の文').fill(`${uniqueWord()} の取引先を確かめて`)
+    await add.getByRole('checkbox', { name: '公開の前に必須' }).check()
+    await add.getByRole('button', { name: '追加', exact: true }).click()
+    await expect(add).toBeHidden()
+    await page.getByRole('tab', { name: '編集中のDraft' }).click()
+    await expect(blocked).toBeVisible()
+    await expect(publish).toBeDisabled()
+
+    // 通過すると公開できるようになるが、その後に Draft を変えると、評価し直して通過するまで公開できない
+    await evaluateDraft(page, '通過')
+    await expect(publish).toBeEnabled()
+    await expect(blocked).toBeHidden()
+    // 業務結果の Schema があると、結果を出さない偽の LLM の答えでは通過しない
+    const resultSchema = page.getByLabel('業務結果のSchema')
+    await resultSchema.fill('{"type": "object", "properties": {"vendor": {"type": "string"}}, "required": ["vendor"]}')
+    await saveDraft(page)
+    await expect(blocked).toBeVisible()
+    await expect(publish).toBeDisabled()
+    await evaluateDraft(page, '通過せず')
+    await expect(blocked).toBeVisible()
+    await expect(publish).toBeDisabled()
+
+    await resultSchema.fill('')
+    await saveDraft(page)
+    await evaluateDraft(page, '通過')
+    await expect(publish).toBeEnabled()
+    await publishDraft(page, '必須のケースを通過')
+    await expect(page.getByText('版 1 を公開中')).toBeVisible()
+
+    await page.getByRole('button', { name: '削除', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
+    await expect(page).toHaveURL(/\/skills$/)
+    await expect(page.getByRole('link', { name, exact: true })).toBeHidden()
+  })
 })

@@ -76,7 +76,7 @@ VS Codeを標準のエディタとし、リポジトリの `.vscode/settings.jso
 - `any` は使わない。どうしても必要な場合は、理由をコメントに書いて `// eslint-disable-next-line` で1行だけ外す。
 - 単体テスト（Vitest）は導入済み（書き方は frontend-conventions.md §13）。E2E（Playwright）は `frontend/e2e/` に置く（設定は `frontend/playwright.config.ts`）。
 - 単体テストは、`composables/`（`createSubmit`、`getValidationError`、日付の変換等）と `D*` ラッパーの値の受け渡しを対象にする。
-- E2Eは、ログイン、会話の送信、Runの停止・回答、タスクの手動実行と再実行、版の差分と以前の版に戻す操作、会話でのConnector・Skill・サブエージェント、個人Connector（偽の連携先で接続・会話でのファイル・切断）、スケジュールの入口（今動かして、受付の履歴とRunの結果。§6.4）、Skillの作成・評価・公開と会話からの編集、タスク・入口（Webhook・スケジュール）・接続先・Connector・出口の作成と変更、個人Connectorの個人のタスク・スケジュールでの利用、管理画面（permissionでの出し分け、一覧と詳細、部門の所属、監査ログ）など、主要な流れだけに絞る。使うもの（タスク・Skill・Connector・管理画面のユーザー等）は画面から作らず、`seed_dev`（§6.1）で用意する（E2Eのデータは消さないので、作ると流すたびに増える）。作成・変更の流れを確かめるE2Eでは、名前に実行ごとに違う語を付けて画面から作り、同じテストの最後に画面から削除する（途中で失敗したときは残るが、名前が違うので次の実行には影響しない）。APIはテスト用のバックエンドを起動して使い、モックで置き換えない。モデルだけは偽のLLM（§6.2）を使う。
+- E2Eは、ログイン、会話の送信、Runの停止・回答、タスクの手動実行と再実行、版の差分と以前の版に戻す操作、会話でのConnector・Skill・サブエージェント、個人Connector（偽の連携先（Google・Microsoft）で接続・会話でのファイル・切断）、スケジュールの入口（今動かして、受付の履歴とRunの結果。§6.4）、Skillの作成・評価・公開と会話からの編集、部門のSkillの必須の評価ケースと公開の条件、Webhookの入口の項目の取り出し（サンプルで試す・受付・重複・必須の値がない要求）、タスク・入口（Webhook・スケジュール）・接続先・Connector・出口の作成と変更、個人Connectorの個人のタスク・スケジュールでの利用、管理画面（permissionでの出し分け、一覧と詳細、部門の所属、監査ログ）など、主要な流れだけに絞る。使うもの（タスク・Skill・Connector・管理画面のユーザー等）は画面から作らず、`seed_dev`（§6.1）で用意する（E2Eのデータは消さないので、作ると流すたびに増える）。作成・変更の流れを確かめるE2Eでは、名前に実行ごとに違う語を付けて画面から作り、同じテストの最後に画面から削除する（途中で失敗したときは残るが、名前が違うので次の実行には影響しない）。APIはテスト用のバックエンドを起動して使い、モックで置き換えない。モデルだけは偽のLLM（§6.2）を使う。
 - E2Eは、起動済みのYoriki（`YORIKI_E2E_BASE_URL`。既定は `http://localhost:3000`）に対して動かす。手元では、§6の手順でデータ（`seed_dev --sandbox-image ...`）を入れ、`fake_llm`・api・qcluster・`pnpm dev` を起動してから `pnpm test:e2e` を流す（ブラウザは初回に `pnpm exec playwright install --only-shell chromium`）。CIと同じ構成は `deploy/compose.e2e.yaml` と `.github/workflows/e2e.yml` を見る。
 - E2Eのデータは消さずに残る（会話等）。ほかのデータと重なっても結果が変わらないよう、依頼ごとに違う語を付けて確かめる。失敗を隠さないよう、やり直し（retries）はしない。
 - E2Eの要素は、役割・ラベル・文言で探す。それで決められないときだけ `data-testid` を付ける。
@@ -190,7 +190,7 @@ docker push localhost:5001/yoriki-sandbox-docs:dev
 | スキーマ | `devtools_check` | YorikiのDBの中に作る。表 `vendors`（取引先3件）・`invoices`（請求3件）は毎回作り直す。2つの表だけを読むロール `devtools_check_ro` を作る（PostgreSQLのクラスタで共有。DBの利用者にロールを作る権限が要る。`deploy/compose.dev.yaml` のものは持っている）。E2Eは、このロール（パスワード `check-ro-pass`）で同じDBにつなぐ接続先を画面から作る |
 | Connector | 確認用DB（seed_dev） | 全社。上のスキーマの2つの表を公開する。接続先は「確認用DBの接続（seed_dev）」。`--skip-database` でスキーマと一緒に飛ばす |
 | タスク | 確認用のタスク（seed_dev） | `check-member` の個人のタスク。入力は「依頼」（文字・必須）と「資料」（ファイル・任意）で、依頼をそのままプロンプトに埋め込む。依頼に台本の語（§6.2）を書くと、その動きをする（E2Eの手動実行）。中身を変えた・停止したときは元に戻す |
-| 個人Connectorの連携先 | 偽のGoogle | `YORIKI_DEV_FAKE_OAUTH=true`（§6.3）のときだけ。client ID `seed-dev-fake-google`、自社のドメイン `example.co.jp`。ほかのGoogleの連携先があれば止まる。`check-member` の接続を切り、個人Connector「Google Drive」の名前と説明を戻す（E2Eは未接続から始める） |
+| 個人Connectorの連携先 | 偽のGoogle・偽のMicrosoft | `YORIKI_DEV_FAKE_OAUTH=true`（§6.3）のときだけ。client IDは `seed-dev-fake-google`・`seed-dev-fake-microsoft`。自社のアカウントは、Googleではドメイン `example.co.jp`、Microsoftでは決まった偽のテナントIDで確かめる（許可するメールアドレスのドメインはどちらも `example.co.jp`）。同じサービスのほかの連携先があれば止まる。`check-member` の接続を切り、個人Connector「Google Drive」「OneDrive・SharePoint」の名前と説明を戻す（E2Eは未接続から始める） |
 | スケジュールの入口 | 確認用のスケジュール（seed_dev） | 確認用のタスクの入口。年1回（1月1日 0:00）で、依頼の値は台本の語。E2Eは §6.4 で今動かす。停止・版を変えたときは元に戻す。確認用のタスクの失敗の通知先は画面の通知にする |
 | Skill | 確認用のSkill（seed_dev） | 確認用の部門のSkill（公開済み。評価ケースなし）。Tool `read` と、資料 `vendors`（取引先の確認の手順.md）を1つ持つ。会話で指定して `[skill]`（§6.2）と送ると資料を読む（E2E）。公開中の版の中身・資料が違うとき・停止したときは新しい版を公開して元に戻し、開いたDraftは消す |
 
@@ -216,7 +216,7 @@ OpenAI互換の `POST /v1/chat/completions`（ストリーミングだけ）と 
 | `[todo]` | `todo_write` で作業の計画を書く |
 | `[query]` | `datasource_query` で、使えるConnectorの最初の1つの `vendors` を照会する（会話では `@` で「確認用DB（seed_dev）」を指定する） |
 | `[script]` | `shell` のスクリプトから `yoriki_connector` で「確認用DB（seed_dev）」を照会する（会話では `@` で指定する） |
-| `[files]` | 指定した個人Connectorで `files_search`（「取引先」）し、見つけたCSVを `files_download` して `read` で読み、中身を答える（会話では `@` で「Google Drive」を指定する。§6.3） |
+| `[files]` | 指定した個人Connectorで `files_search`（「取引先」）し、見つけたCSVを `files_download` して `read` で読み、中身を答える（会話では `@` で「Google Drive」か「OneDrive・SharePoint」を指定する。§6.3） |
 | `[notify]` | `prepare_notification` で通知を用意し、結果を答える（タスクの依頼文に書く）。業務結果のSchemaのあるタスクでは先に `submit_result` が要り、引数がSchemaで決まるので、台本を書く |
 | `[subagent]` | `subagent` で作業領域の確認を子に任せて待つ。子は2秒待ってから、5秒かかる `shell` で作業領域を一覧して報告し、親は報告を受けて答える（作業の記録の子の入れ子の確認） |
 | `[slow]` | 2秒待ってから、少しずつ答える |
@@ -250,11 +250,12 @@ OpenAI互換の `POST /v1/chat/completions`（ストリーミングだけ）と 
 
 ### 6.3 偽の連携先（`YORIKI_DEV_FAKE_OAUTH`）
 
-個人Connector（design.md §4.9.7）の接続から会話での利用までを、本物のGoogleなしで確かめる（E2E）。`YORIKI_DEV_FAKE_OAUTH=true` のとき（`YORIKI_DEBUG=true` のときだけ効く）、apiとqclusterの起動時に次を差し替える（`api/src/devtools/fake_oauth.py`）。
+個人Connector（design.md §4.9.7）の接続から会話での利用までを、本物のGoogle・Microsoftなしで確かめる（E2E）。`YORIKI_DEV_FAKE_OAUTH=true` のとき（`YORIKI_DEBUG=true` のときだけ効く）、apiとqclusterの起動時に次を差し替える（`api/src/devtools/fake_oauth.py`）。
 
-- 同意の画面：Googleの代わりに、Yorikiの中の確認用のページ `/api/dev/fake_oauth/authorize/` へ移る。ログインしている本人のアカウントで「許可」か「拒否」を選び、コールバックへ戻る。
-- tokenの要求・失効とDrive APIの要求：偽のtransportが返す。Google以外への要求は、そのまま送る。Microsoftは偽にしない。
-- Driveには決まったファイルだけがある（フォルダ「確認用のフォルダ（seed_dev）」と、その中の「取引先の一覧（seed_dev）.csv」）。
+- 同意の画面：サービスの代わりに、Yorikiの中の確認用のページ `/api/dev/fake_oauth/<google|microsoft>/authorize/` へ移る。ログインしている本人のアカウントで「許可」か「拒否」を選び、コールバックへ戻る。
+- tokenの要求・失効と、Drive API・Microsoft Graphの要求：偽のtransportが返す。ほかのホストへの要求は、そのまま送る。あるサービスの同意で得たcode・tokenは、もう一方では使えない。Microsoftのファイルの中身は、本物と同じく別のホストへリダイレクトして返し、そこへtokenを付けて取りに来たら断る。
+- Google Driveには決まったファイルだけがある（フォルダ「確認用のフォルダ（seed_dev）」と、その中の「取引先の一覧（seed_dev）.csv」）。
+- Microsoftも決まったファイルだけがある（OneDriveのフォルダ「確認用のフォルダ（seed_dev）」の中の「メモ（seed_dev）.txt」と、SharePointのサイト「確認用のサイト（seed_dev）」のドキュメントライブラリの「取引先の支店（seed_dev）.csv」）。検索の条件（KQL）は、`"` で囲んだ語だけを見る。
 
 連携先は `seed_dev` が登録する（§6.1）。CI（`.github/workflows/e2e.yml`）でも設定している。
 

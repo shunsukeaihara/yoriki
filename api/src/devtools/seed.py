@@ -216,10 +216,14 @@ TABLES = [
 ]
 
 
-# 偽の連携先（Google。devtools/fake_oauth.py）。YORIKI_DEV_FAKE_OAUTH=true のときだけ登録する
-OAUTH_CLIENT_ID = "seed-dev-fake-google"
-OAUTH_CLIENT_SECRET = "seed-dev-fake-secret"
+# 偽の連携先（devtools/fake_oauth.py）。YORIKI_DEV_FAKE_OAUTH=true のときだけ登録する。サービスごとの、client IDと、
+# 自社のアカウントの決め方（Googleはドメイン、Microsoftはテナント）
 OAUTH_DOMAIN = "example.co.jp"
+OAUTH_CLIENT_SECRET = "seed-dev-fake-secret"
+OAUTH_APPS: dict[OAuthService, tuple[str, dict[str, str]]] = {
+    OAuthService.GOOGLE: ("seed-dev-fake-google", {"hosted_domain": OAUTH_DOMAIN}),
+    OAuthService.MICROSOFT: ("seed-dev-fake-microsoft", {"tenant_id": "5eed0000-0000-4000-8000-000000000001"}),
+}
 OAUTH_USER = "check-member"
 
 
@@ -262,9 +266,13 @@ class Seeder:
         self._schedule(task, users[TASK_OWNER])
         self._skill(department, actor)
         if self.fake_oauth:
-            self._oauth_app(actor, users[OAUTH_USER])
+            for service in OAUTH_APPS:
+                self._oauth_app(service, actor, users[OAUTH_USER])
         else:
-            self._log("個人Connectorの連携先", "飛ばしました（YORIKI_DEV_FAKE_OAUTH=true で偽のGoogleを登録します）")
+            self._log(
+                "個人Connectorの連携先",
+                "飛ばしました（YORIKI_DEV_FAKE_OAUTH=true で偽のGoogle・Microsoftを登録します）",
+            )
         return self.lines
 
     def _log(self, kind: str, message: str) -> None:
@@ -509,41 +517,42 @@ class Seeder:
             state += "。再開しました"
         self._log("スケジュールの入口", f"{SCHEDULE}（{state}）")
 
-    def _oauth_app(self, actor: User, member: User) -> None:
-        """偽の連携先（Google）。確認用の社員の接続は切り、個人Connectorの名前と説明を戻す（E2Eは未接続から始める）"""
-        app = OAuthApp.objects.filter(service=OAuthService.GOOGLE, deleted=False).first()
-        if app is not None and (app.created_by_id != actor.pk or app.client_id != OAUTH_CLIENT_ID):
-            raise SeedError("個人Connectorの連携先（Google）は seed_dev が作ったものではありません")
+    def _oauth_app(self, service: OAuthService, actor: User, member: User) -> None:
+        """偽の連携先。確認用の社員の接続は切り、個人Connectorの名前と説明を戻す（E2Eは未接続から始める）"""
+        client_id, account = OAUTH_APPS[service]
+        app = OAuthApp.objects.filter(service=service, deleted=False).first()
+        if app is not None and (app.created_by_id != actor.pk or app.client_id != client_id):
+            raise SeedError(f"個人Connectorの連携先（{service.label}）は seed_dev が作ったものではありません")
         values = {
             "client_secret": OAUTH_CLIENT_SECRET,
-            "hosted_domain": OAUTH_DOMAIN,
+            **account,
             "allowed_email_domains": [OAUTH_DOMAIN],
             "is_active": True,
         }
         if app is None:
-            OAuthApp.objects.create(service=OAuthService.GOOGLE, client_id=OAUTH_CLIENT_ID, created_by=actor, **values)
+            OAuthApp.objects.create(service=service, client_id=client_id, created_by=actor, **values)
             state = "作成"
         else:
             for key, value in values.items():
                 setattr(app, key, value)
             app.save()
             state = "そのまま"
-        disconnected, _ = UserOAuthToken.objects.filter(user=member, service=OAuthService.GOOGLE).delete()
+        disconnected, _ = UserOAuthToken.objects.filter(user=member, service=service).delete()
         connector = Connector.objects.filter(
-            scope=ConnectorScope.PERSONAL, owner=member, service=OAuthService.GOOGLE, deleted=False
+            scope=ConnectorScope.PERSONAL, owner=member, service=service, deleted=False
         ).first()
         if connector is not None:
             connector.revise(
                 actor=member,
                 expected_version=connector.version_number,
-                **personal_version(description=DEFAULT_DESCRIPTIONS[OAuthService.GOOGLE]),
+                **personal_version(description=DEFAULT_DESCRIPTIONS[service]),
             )
-            if connector.name != DEFAULT_NAMES[OAuthService.GOOGLE]:
-                connector.name = DEFAULT_NAMES[OAuthService.GOOGLE]
+            if connector.name != DEFAULT_NAMES[service]:
+                connector.name = DEFAULT_NAMES[service]
                 connector.save(update_fields=["name", "updated"])
         if disconnected:
             state += f"。{member.username} の接続を切りました"
-        self._log("個人Connectorの連携先", f"偽のGoogle（{state}）")
+        self._log("個人Connectorの連携先", f"偽の{service.label}（{state}）")
 
     def _skill(self, department: Department, actor: User) -> None:
         """確認用の部門のSkill。公開中の版の中身・資料が違えば（停止していれば）、新しい版を公開して元に戻す。

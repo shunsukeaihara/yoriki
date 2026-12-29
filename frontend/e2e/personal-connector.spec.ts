@@ -1,27 +1,53 @@
 import { expect, test, type Page } from '@playwright/test'
 import { AUTH_FILE, fireSchedule, MEMBER, runStatus, SEED, sendWith, uniqueWord } from './support'
 
-// 個人Connector（本人のファイル）。seed_dev の偽の連携先（Google。docs/development.md §6.3）で、同意の画面から
-// 接続し、会話と個人のタスク（手動実行・スケジュール）でファイルを読んで、切断する。seed_dev が確認用の社員の接続を
+// 個人Connector（本人のファイル）。seed_dev の偽の連携先（Google・Microsoft。docs/development.md §6.3）で、同意の画面
+// から接続し、会話と個人のタスク（手動実行・スケジュール）でファイルを読んで、切断する。seed_dev が確認用の社員の接続を
 // 切っておくので、未接続から始まる。前のテストの状態を引き継ぐので、順に動かす
 test.use({ storageState: AUTH_FILE })
 test.describe.configure({ mode: 'serial' })
 
-const status = (page: Page, label: string) => page.getByText(label, { exact: true })
+type Service = 'google' | 'microsoft'
 
-/** 偽の Drive の CSV を読んだ答え（台本の [files]）を待つ。Sandbox の起動を待つ */
-const expectFileContent = async (page: Page) => {
+const card = (page: Page, service: Service) => page.getByTestId(`personal-connector-${service}`)
+const status = (page: Page, label: string, service: Service = 'google') =>
+  card(page, service).getByText(label, { exact: true })
+
+/** 偽の連携先の CSV を読んだ答え（台本の [files]）を待つ。Sandbox の起動を待つ */
+const expectFileContent = async (page: Page, names = ['北の森商店', '南風物流']) => {
   await expect(page.getByText('ファイルの中身です。')).toBeVisible({ timeout: 180_000 })
-  for (const name of ['北の森商店', '南風物流']) await expect(page.getByText(name).first()).toBeVisible()
+  for (const name of names) await expect(page.getByText(name).first()).toBeVisible()
   await expect(runStatus(page)).toHaveText('完了')
 }
 
 /** /connectors の「接続」から偽の同意の画面を開く */
-const openConsent = async (page: Page) => {
+const openConsent = async (page: Page, service: Service = 'google') => {
   await page.goto('/connectors')
-  await expect(status(page, '未接続')).toBeVisible()
-  await page.getByRole('button', { name: '接続', exact: true }).click()
-  await expect(page.getByRole('heading', { name: '確認用の同意の画面（偽のGoogle）' })).toBeVisible()
+  await expect(status(page, '未接続', service)).toBeVisible()
+  await card(page, service).getByRole('button', { name: '接続', exact: true }).click()
+  const label = service === 'google' ? 'Google' : 'Microsoft'
+  await expect(page.getByRole('heading', { name: `確認用の同意の画面（偽の${label}）` })).toBeVisible()
+}
+
+/** 偽の同意の画面で許可して接続し、/connectors に戻る */
+const connect = async (page: Page, service: Service = 'google') => {
+  await openConsent(page, service)
+  await expect(page.getByText(`アカウント：${MEMBER.email}`)).toBeVisible()
+  await page.getByRole('link', { name: '許可' }).click()
+  await expect(page).toHaveURL(/\/connectors$/)
+  await expect(page.getByText('接続しました', { exact: true })).toBeVisible()
+  await expect(status(page, '接続済み', service)).toBeVisible()
+  await expect(card(page, service).getByText(`アカウント：${MEMBER.email}`)).toBeVisible()
+}
+
+/** /connectors で切断する */
+const disconnect = async (page: Page, service: Service = 'google') => {
+  await page.goto('/connectors')
+  await expect(status(page, '接続済み', service)).toBeVisible()
+  await card(page, service).getByRole('button', { name: '切断', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '切断', exact: true }).click()
+  await expect(page.getByText('切断しました', { exact: true })).toBeVisible()
+  await expect(status(page, '未接続', service)).toBeVisible()
 }
 
 test('同意しなければ、接続せずに理由を知らせる', async ({ page }) => {
@@ -34,13 +60,7 @@ test('同意しなければ、接続せずに理由を知らせる', async ({ pa
 
 test('接続した個人Connectorのファイルを会話で読める', async ({ page }) => {
   test.setTimeout(240_000)
-  await openConsent(page)
-  await expect(page.getByText(`アカウント：${MEMBER.email}`)).toBeVisible()
-  await page.getByRole('link', { name: '許可' }).click()
-  await expect(page).toHaveURL(/\/connectors$/)
-  await expect(page.getByText('接続しました', { exact: true })).toBeVisible()
-  await expect(status(page, '接続済み')).toBeVisible()
-  await expect(page.getByText(`アカウント：${MEMBER.email}`)).toBeVisible()
+  await connect(page)
 
   // 偽のDriveで探して、CSVを取得し、読む
   await sendWith(page, `${uniqueWord()} [files]`, { connector: SEED.personalConnector })
@@ -113,10 +133,14 @@ test('個人のタスクの手動実行とスケジュールで、個人Connecto
 })
 
 test('個人Connectorを切断できる', async ({ page }) => {
-  await page.goto('/connectors')
-  await expect(status(page, '接続済み')).toBeVisible()
-  await page.getByRole('button', { name: '切断', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: '切断', exact: true }).click()
-  await expect(page.getByText('切断しました', { exact: true })).toBeVisible()
-  await expect(status(page, '未接続')).toBeVisible()
+  await disconnect(page)
+})
+
+// Microsoft は、検索で見つけた SharePoint のファイルを、リダイレクト先から取って読む（design.md §4.9.7）
+test('Microsoft の個人Connectorで接続し、SharePoint のファイルを会話で読んで、切断できる', async ({ page }) => {
+  test.setTimeout(240_000)
+  await connect(page, 'microsoft')
+  await sendWith(page, `${uniqueWord()} [files]`, { connector: SEED.microsoftConnector })
+  await expectFileContent(page, ['東町工務店', '西川製作所'])
+  await disconnect(page, 'microsoft')
 })

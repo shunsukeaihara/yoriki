@@ -362,13 +362,20 @@ def test_seed_stops_on_a_connection_it_did_not_make(seeder):
         Seeder(db_role=seeder.db_role).run()
 
 
-def test_seed_fake_oauth_app_resets_the_member_connection():
-    """偽の連携先（Google）を登録し、確認用の社員の接続を切って、個人Connectorの名前と説明を戻す"""
+@pytest.mark.parametrize(
+    ("service", "name", "description"),
+    [
+        (OAuthService.GOOGLE, "Google Drive", "自分のGoogle Drive"),
+        (OAuthService.MICROSOFT, "OneDrive・SharePoint", "自分のOneDrive"),
+    ],
+)
+def test_seed_fake_oauth_app_resets_the_member_connection(service, name, description):
+    """偽の連携先を登録し、確認用の社員の接続を切って、個人Connectorの名前と説明を戻す"""
     Seeder(database=False).run()
     assert not OAuthApp.objects.exists()
     Seeder(database=False, fake_oauth=True).run()
-    app = OAuthApp.objects.get(service=OAuthService.GOOGLE)
-    assert app.client_id == seed.OAUTH_CLIENT_ID
+    app = OAuthApp.objects.get(service=service)
+    assert app.client_id == seed.OAUTH_APPS[service][0]
     assert app.allows_email("check-member@example.co.jp")
     member = User.objects.get(username=seed.OAUTH_USER)
     # 接続して、個人Connectorの名前と説明を変え、連携先を無効にする（E2Eの途中で止まったとき等）
@@ -385,16 +392,16 @@ def test_seed_fake_oauth_app_resets_the_member_connection():
     assert any("接続を切りました" in line for line in seeder.lines)
     assert not UserOAuthToken.objects.filter(user=member).exists()
     connector.refresh_from_db()
-    assert connector.name == "Google Drive"
+    assert connector.name == name
     assert connector.current_version is not None
-    assert connector.current_version.description.startswith("自分のGoogle Drive")
-    assert OAuthApp.objects.get().is_active
+    assert connector.current_version.description.startswith(description)
+    assert not OAuthApp.objects.filter(is_active=False).exists()
     # もう一度流しても同じ
     number = connector.version_number
     Seeder(database=False, fake_oauth=True).run()
     connector.refresh_from_db()
     assert connector.version_number == number
-    assert OAuthApp.objects.count() == 1
+    assert OAuthApp.objects.count() == 2
 
 
 def test_seed_stops_on_an_oauth_app_it_did_not_make():

@@ -142,18 +142,16 @@ const tabs = computed(() => [
         <UAlert
           v-if="destination?.suspended"
           color="error"
-          variant="subtle"
-          icon="i-lucide-pause"
+          icon="i-lucide-circle-pause"
           :title="$t('停止中です。この出口へは送りません')"
         />
         <UAlert
           v-if="conflicted"
           color="warning"
-          variant="subtle"
           icon="i-lucide-refresh-cw"
           :title="$t('編集の間に、他の人が新しい版を作りました')"
           :actions="[
-            { label: $t('最新の状態を読み込む'), color: 'warning', variant: 'outline', onClick: reloadLatest },
+            { label: $t('最新の状態を読み込む'), color: 'neutral', variant: 'outline', onClick: reloadLatest },
           ]"
         />
         <IntegrationIssuedSecret
@@ -181,7 +179,7 @@ const tabs = computed(() => [
     </template>
     <template #footer>
       <!-- 削除はサーバー側でも権限を確認し、権限がなければ403になる -->
-      <DBtn v-if="hasPermission(PermissionCode.DELETE_DESTINATION)" color="error" variant="ghost" @click="onDelete">
+      <DBtn v-if="hasPermission(PermissionCode.DELETE_DESTINATION)" color="neutral" variant="ghost" @click="onDelete">
         {{ $t('削除') }}
       </DBtn>
       <template v-if="canChange && destination">

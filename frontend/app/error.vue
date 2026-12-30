@@ -45,7 +45,7 @@ const reload = () => window.location.reload()
       <UCard class="w-full max-w-md">
         <template #header>
           <p class="text-sm text-muted">{{ error.statusCode }}</p>
-          <h1 class="mt-1 text-xl font-bold">{{ title }}</h1>
+          <h1 class="mt-1 text-xl font-semibold">{{ title }}</h1>
         </template>
         <p v-if="detail" class="mb-2 text-sm">{{ detail }}</p>
         <p class="text-sm text-muted">{{ guide }}</p>

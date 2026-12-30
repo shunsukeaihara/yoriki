@@ -183,7 +183,7 @@ defineExpose({ onSubmit, loading, canPost })
       <DTextField v-model="form.modelName" :label="$t('モデル名')" required :error-messages="errors.modelName">
         <template #append>
           <DBtn
-            size="xs"
+            size="sm"
             color="neutral"
             variant="link"
             :disabled="!form.connection"
@@ -198,7 +198,7 @@ defineExpose({ onSubmit, loading, canPost })
         <DBtn
           v-for="name in models"
           :key="name"
-          size="xs"
+          size="sm"
           :color="name === form.modelName ? 'primary' : 'neutral'"
           variant="soft"
           @click="form.modelName = name"

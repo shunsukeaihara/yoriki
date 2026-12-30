@@ -362,7 +362,7 @@ export const usePermission = defineStore('permission', () => {
 - ページの権限は `definePageMeta({ permission: PermissionCode.X })` で宣言し、`middleware/permission.global.ts` で確認する。権限がなければ403のエラー画面にする。
 - `permission` に配列を指定した場合は、いずれか1つを持っていればよい（`hasAny`）。
 - `definePageMeta` で `permission`・`auth` を型付きで書けるよう、`app/types/page-meta.d.ts` で `PageMeta` を拡張している。
-- 管理画面のサイドメニューは `composables/manage.ts` の `useManageMenu()` に1か所で定義する。各リンクに `permission`（リンク先のページの `definePageMeta` と同じもの）を持たせ、権限のない項目は表示しない。見出し（`children` を持つ項目。例：Connector → DB Connector → 接続先・Connector）で入れ子にでき、表示できるリンクが1つもない見出しは出さない。`items` はメニューの木、`links` は表示できるリンクを平らにしたもので、見出しの文字・`/manage` の最初の移動先・入口の判定には `links` を使う。
+- 管理画面のサイドメニューは `composables/manage.ts` の `useManageMenu()` に1か所で定義する。各リンクに `permission`（リンク先のページの `definePageMeta` と同じもの）を持たせ、権限のない項目は表示しない。リンクは組（エージェント・Connector・連携・組織・運用）に分けて1階層で並べ、入れ子にしない。表示できるリンクが1つもない組は出さない。`groups` は組の一覧、`links` は表示できるリンクを平らにしたもので、見出しの文字・`/manage` の最初の移動先・入口の判定には `links` を使う。
 - `pages/manage.vue` の `definePageMeta({ layout: 'manage', middleware: 'manage' })` は `/manage` 以下の全ページに適用される（route metaは親から子に引き継がれる）。`middleware/manage.ts` は、表示できるリンクが1つもなければ403にする。`/manage` に入れる権限の一覧を別に持たず、メニューの定義から決める。`/manage` 自体はメニューの最初の項目へ移動する。
 - 社員向けのlayoutの「管理」の入口も、表示できるメニュー項目があるときだけ出す。
 - 画面は層で分ける（authorization.md §7.3）。業務画面（ルート直下）は利用と業務の管理（個人・部門・全社のSkill・タスク）で、一覧は所属で絞られる。管理画面（`/manage`）は基盤の管理（Connector・接続・出口、入口の一覧、システムのSkill・タスク、LLM・Runtime Profile・SSO・ユーザー・部門）で、所属を問わず全件を扱う。部門のSkillの公開者や部門のタスク管理者は、管理画面に入らない。
@@ -409,7 +409,8 @@ export const usePermission = defineStore('permission', () => {
 | `DFileInputField` | `UFileUpload` | `File \| File[] \| null` | ファイル選択とドラッグ＆ドロップ、画像のプレビュー |
 | `DFormAlert` | `UAlert` | — | `errors.nonFieldErrors` の表示 |
 | `DFormStack` / `DFormSection` | （div / section） | — | 入力の縦並び、見出し付きの区切り |
-| `DBtn` | `UButton` | — | サイズの既定値をそろえたボタン |
+| `DBtn` | `UButton` | — | サイズの既定値をそろえたボタン（§7.6） |
+| `DMoreMenu` | `UDropdownMenu` | — | 画面の上部の「…」のメニュー。毎回は使わない操作（停止・削除・名前の変更等）をまとめる（§7.6） |
 | `DDialog` | `UModal` | `v-model:open` | `#trigger="{ on }"`、`#header`、`#content`、`#footer="{ closeDialog }"`。`openDialog` / `closeDialog` をexpose |
 | `DDrawer` | `USlideover` | `v-model:open` | 詳細表示（子ルートで開く、§8.2） |
 | `DDataTable` | `UTable` | `v-model:reload-key` | `fetch` と `params` を受け取り、カーソル方式で前後のページを読む。定期の読み直しは、公開している `refresh()`（今のページを、表示と最後に読んだ条件を保って読む）。セルは `#<key>-cell` スロット |
@@ -439,7 +440,7 @@ export const usePermission = defineStore('permission', () => {
 |---|---|
 | トースト通知 | Nuxt UIの `useToast()`（`color`、`title`、`description`） |
 | 確認ダイアログ | `useConfirmDialog()`（`useOverlay()` で作る） |
-| 見た目の一括調整 | `app.config.ts` の `ui` でテーマを調整する |
+| 見た目の一括調整 | `app.config.ts` の `ui` でテーマを調整する。決まりは §7.6 |
 | 色 | 意味の色（primary・neutral・success・info・warning・error）だけを使い、Tailwindの色（`red-500` 等）を直接書かない。secondary は使わない。パレットはLP（`site/assets/style.css`）に合わせる（primary は朱色、neutral は暖かい灰色、success はLPの完了の緑）。変えるときは両方を揃える |
 | 日付の入力 | `UInputDate` / `UCalendar`（`@internationalized/date`）。DRFの文字列との変換は `composables/date.ts` |
 | メニュー・サイドバー | `UDashboardGroup`、`UDashboardSidebar`、`UNavigationMenu` |
@@ -456,6 +457,36 @@ export const usePermission = defineStore('permission', () => {
 - リンクは、markdown-itが `javascript:` 等の危険なURLを除き、`target="_blank"`・`rel="noopener noreferrer"` で開く。
 - `@nuxtjs/mdc`（Nuxt Content・Nuxt UIのProseで使うもの）は使わない。執筆者を信頼する前提の仕組みで、生のHTML（`<style>`・`<form>`・`<iframe>`）、Vueのコンポーネントの記法、`@click` 等の束縛をそのまま描くため。
 - `v-html` を使うのは `MarkdownContent` の中だけにする。
+
+### 7.6 見た目の決まり
+
+見た目の既定は `app.config.ts` の `ui` と `assets/css/main.css` に1か所で決め、画面ごとに上書きしない。余白・文字・アイコンの一部は `test/nuxt/design-tokens.test.ts` が、画面のソースに書いた class で確かめる（Nuxt UIの部品の内部の値は対象外）。
+
+| 項目 | 決まり |
+|---|---|
+| 余白 | 4・8・12・16・24・32・48px（`1`・`2`・`3`・`4`・`6`・`8`・`12`）だけ。`gap-1.5` や `p-[10px]` のような値は使わない |
+| 文字の大きさ | 12px（`text-xs`。補足・表の見出し）、14px（`text-sm`。本文・入力・ボタン）、16px（`text-base`。画面の見出し・会話の本文）、20px（`text-xl`。ログイン・エラー画面の見出し）だけ。行間は大きさごとの既定のままにし、`leading-*`・`tracking-*` は使わない |
+| 文字の太さ | 400（本文）、500（ボタン・ラベル・メニュー）、600（見出し）だけ |
+| 操作部品の高さ | 32px（既定）と24px（`size="sm"`。表や一覧の行の中）だけ。例外はログインの48px（`lg`）と、タブの36px |
+| アイコン | lucideだけ。16px。例外は警告の帯（20px）とバッジの中（12px） |
+| 角丸 | 4px（バッジ等の小さいもの）、8px（操作部品）、12px（カード・ダイアログ等の面） |
+| 影 | 浮くもの（メニュー・ダイアログ・ドロワー）だけに1段。面は影ではなく枠線で分ける |
+
+色は役割で使い分ける。
+
+| 色 | 役割 |
+|---|---|
+| 朱（primary） | 主な操作、リンク、未読。塗りのボタンは1画面に1つを目安にし、ほかは `color="neutral"` の `outline` か `ghost` にする |
+| 墨（neutral） | 現在地、選択中 |
+| 藍（info） | 動いている途中 |
+| 紅（error） | 失敗と、危険な操作（削除・停止の確認） |
+
+- 同じ意味には同じアイコンを使う（Skill＝`book-open-check`、タスク＝`workflow`、Connector＝`cable`、DBの接続先＝`database`、停止＝`circle-pause`、再開＝`circle-play`、読み直し＝`refresh-cw`）。
+- 本文の左端は、上部のバーの見出しの左端にそろえる。中央に置くのは会話だけ。
+- 画面の見出しは上部のバーに1つだけ出す。
+- バッジは状態にだけ使う。範囲・版などの属性は文字で出す。
+- 詳細画面の上部に出すのは主な操作だけにし、毎回は使わない操作は `DMoreMenu` に入れる。
+- 一覧の検索条件は左に詰め、選んでいない選択欄は「すべて」と出す（`TableSearchForm` が決める）。
 
 ---
 
@@ -506,7 +537,7 @@ pages/
 
 一覧画面は次の構成にする。
 
-- 一覧ページ（例：`manage/users.vue`）に、`ListPageTitle`、`TableSearchForm`、`DDataTable`、`<NuxtPage @changed="reload" />` を置く。
+- 一覧ページ（例：`manage/users.vue`）に、`ListPageHeader`、`TableSearchForm`、`DDataTable`、`<NuxtPage @changed="reload" />` を置く。`ListPageHeader` は説明だけを出し、画面の見出しは書かない（上部のバーに出る）。`#end` に書いた追加ボタン等は、管理画面の上部のバーの右端に出る。
 - 詳細は子ルート（`manage/users/[userId].vue`）で `DDrawer` として開き、閉じたら一覧のURLに戻す。詳細のURLを共有すれば、そのまま同じ表示を開ける。
 - 詳細で更新したら `changed` をemitし、一覧を再読込する。
 - 検索条件は `params` の `ref` にまとめ、`TableSearchForm` の「絞り込む」で `reload()` する。

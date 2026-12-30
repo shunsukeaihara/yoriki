@@ -61,14 +61,14 @@ const { onSubmit, loading, errors } = createSubmit({
   <div class="flex min-h-svh items-center justify-center p-4">
     <UCard class="w-full max-w-sm">
       <template #header>
-        <h1 class="text-xl font-bold">Yoriki</h1>
+        <h1 class="text-xl font-semibold">Yoriki</h1>
         <p class="mt-1 text-sm text-muted">
           {{ providers.length ? $t('会社のアカウントでログインしてください。') : $t('ログインしてください。') }}
         </p>
       </template>
 
       <div class="flex flex-col gap-3">
-        <UAlert v-if="errorMessage" color="error" variant="subtle" :title="errorMessage" />
+        <UAlert v-if="errorMessage" color="error" :title="errorMessage" />
         <USkeleton v-if="status === 'pending'" class="h-10 w-full" />
         <template v-else>
           <DBtn v-for="provider in providers" :key="provider.id" block size="lg" @click="loginWithSSO(provider)">
@@ -98,7 +98,6 @@ const { onSubmit, loading, errors } = createSubmit({
           <UAlert
             v-if="!providers.length && !showPassword"
             color="warning"
-            variant="subtle"
             :title="$t('ログインの方法が設定されていません。基盤管理者に連絡してください。')"
           />
         </template>

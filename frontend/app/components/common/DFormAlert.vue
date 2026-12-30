@@ -5,7 +5,7 @@ const messages = computed(() => props.errors?.nonFieldErrors ?? [])
 </script>
 
 <template>
-  <UAlert v-if="messages.length" color="error" variant="subtle" icon="i-lucide-circle-alert">
+  <UAlert v-if="messages.length" color="error" icon="i-lucide-circle-alert">
     <template #description>
       <p v-for="(m, i) in messages" :key="i">{{ m }}</p>
     </template>

@@ -59,12 +59,12 @@ const columns: TableColumn<TriggerBinding>[] = [
         row.original.authDisplay
       }}</span>
       <code v-else class="text-xs text-muted">{{ row.original.keyPrefix }}…</code>
-      <UBadge v-if="row.original.keyNeedsRotation" color="warning" variant="subtle" size="sm" class="ml-2">
+      <UBadge v-if="row.original.keyNeedsRotation" color="warning" class="ml-2">
         {{ isSignatureAuth(row.original.auth) ? $t('秘密の確認') : $t('鍵の確認') }}
       </UBadge>
     </template>
     <template #suspended-cell="{ row }">
-      <UBadge :color="row.original.suspended ? 'error' : 'success'" variant="subtle">
+      <UBadge :color="row.original.suspended ? 'error' : 'success'">
         {{ row.original.suspended ? $t('停止中') : $t('動いている') }}
       </UBadge>
     </template>

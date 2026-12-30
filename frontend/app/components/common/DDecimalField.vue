@@ -42,6 +42,8 @@ const numberValue = computed<number | null>({
       :max="max"
       :step="10 ** -decimalPlaces"
       :format-options="{ minimumFractionDigits: 0, maximumFractionDigits: decimalPlaces }"
+      :increment="{ color: 'neutral' }"
+      :decrement="{ color: 'neutral' }"
       class="w-full"
       v-bind="$attrs"
     />

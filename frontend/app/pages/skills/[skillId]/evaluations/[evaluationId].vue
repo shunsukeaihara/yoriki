@@ -66,7 +66,7 @@ const onCancel = async () => {
         <template #right>
           <DBtn
             v-if="running"
-            color="error"
+            color="neutral"
             variant="ghost"
             icon="i-lucide-square"
             :loading="cancelling"
@@ -83,7 +83,7 @@ const onCancel = async () => {
         <div class="grid gap-2">
           <div class="flex flex-wrap items-center gap-2">
             <span class="font-semibold">{{ skill.name }}</span>
-            <UBadge :color="evaluationStatusColor(evaluation.status)" variant="subtle">
+            <UBadge :color="evaluationStatusColor(evaluation.status)">
               {{ evaluation.statusDisplay }}
             </UBadge>
             <span class="text-sm font-medium">{{ evaluationSummary(evaluation, t) }}</span>
@@ -103,7 +103,6 @@ const onCancel = async () => {
           <UAlert
             v-if="!evaluation.current"
             color="neutral"
-            variant="subtle"
             icon="i-lucide-history"
             :title="$t('この評価の後にDraftが変わったか、公開されました。今のDraftの評価ではありません')"
           />

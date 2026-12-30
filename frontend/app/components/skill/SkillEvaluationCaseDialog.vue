@@ -108,7 +108,7 @@ const canPost = computed(() => Boolean(form.value.name.trim() && form.value.prom
               :file="file"
               :class="{ 'line-through opacity-60': form.removeFiles.includes(file.id) }"
             />
-            <DBtn size="xs" color="neutral" variant="ghost" @click="toggleRemove(file.id)">
+            <DBtn size="sm" color="neutral" variant="ghost" @click="toggleRemove(file.id)">
               {{ form.removeFiles.includes(file.id) ? $t('外すのをやめる') : $t('外す') }}
             </DBtn>
           </div>
@@ -132,7 +132,7 @@ const canPost = computed(() => Boolean(form.value.name.trim() && form.value.prom
           v-model="form.expectedText"
           :label="$t('期待する業務結果（JSON）')"
           :rows="4"
-          class="font-mono"
+          :ui="{ base: 'font-mono' }"
           :hint="$t('書いた項目だけを、業務結果と一致するか確かめます。空なら確かめません')"
           :error-messages="expectedError ? [expectedError] : errors.expectedResult"
         />

@@ -160,6 +160,22 @@ const onSkillUpdated = (value: Skill) => {
   changesReloadKey.value = Date.now()
 }
 
+const renameOpen = ref(false)
+const suspendOpen = ref(false)
+const menuItems = computed(() => [
+  { label: t('名前を変更'), icon: 'i-lucide-pencil', onSelect: () => (renameOpen.value = true) },
+  ...(skill.value?.version || skill.value?.suspended
+    ? [
+        {
+          label: skill.value.suspended ? t('再開') : t('停止'),
+          icon: skill.value.suspended ? 'i-lucide-circle-play' : 'i-lucide-circle-pause',
+          onSelect: () => (suspendOpen.value = true),
+        },
+      ]
+    : []),
+  { label: t('削除'), icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: onDelete },
+])
+
 const onDelete = async () => {
   const ok = await confirm({
     title: t('Skillを削除しますか？'),
@@ -188,29 +204,9 @@ const onDelete = async () => {
         <template #right>
           <!-- 名前の変更・停止・削除は公開の権限が要る。サーバー側でも確認し、権限がなければ403になる -->
           <template v-if="skill && canPublish">
-            <SkillRenameDialog :skill="skill" @updated="onSkillUpdated">
-              <template #trigger="{ on }">
-                <DBtn color="neutral" variant="ghost" icon="i-lucide-pencil" :aria-label="$t('名前を変更')" v-on="on">
-                  <span class="hidden sm:inline">{{ $t('名前を変更') }}</span>
-                </DBtn>
-              </template>
-            </SkillRenameDialog>
-            <SkillSuspendDialog v-if="skill.version || skill.suspended" :skill="skill" @updated="onSkillUpdated">
-              <template #trigger="{ on }">
-                <DBtn
-                  :color="skill.suspended ? 'primary' : 'error'"
-                  variant="ghost"
-                  :icon="skill.suspended ? 'i-lucide-play' : 'i-lucide-octagon-pause'"
-                  :aria-label="skill.suspended ? $t('再開') : $t('停止')"
-                  v-on="on"
-                >
-                  <span class="hidden sm:inline">{{ skill.suspended ? $t('再開') : $t('停止') }}</span>
-                </DBtn>
-              </template>
-            </SkillSuspendDialog>
-            <DBtn color="error" variant="ghost" icon="i-lucide-trash-2" :aria-label="$t('削除')" @click="onDelete">
-              <span class="hidden sm:inline">{{ $t('削除') }}</span>
-            </DBtn>
+            <DMoreMenu :items="menuItems" />
+            <SkillRenameDialog v-model:open="renameOpen" :skill="skill" @updated="onSkillUpdated" />
+            <SkillSuspendDialog v-model:open="suspendOpen" :skill="skill" @updated="onSkillUpdated" />
           </template>
         </template>
       </UDashboardNavbar>
@@ -218,22 +214,19 @@ const onDelete = async () => {
 
     <template #body>
       <UContainer v-if="skill" class="grid max-w-4xl min-w-0 gap-4">
-        <div class="flex flex-wrap items-center gap-2 text-sm">
-          <UBadge color="neutral" variant="subtle">{{ skill.scopeDisplay }}</UBadge>
-          <span v-if="skill.scope !== SkillScope.COMPANY" class="text-muted">{{ skillOwnerLabel(skill, t) }}</span>
-          <UBadge v-if="skill.version" color="primary" variant="subtle">
-            {{ $t('版 {number} を公開中', { number: skill.version }) }}
-          </UBadge>
-          <UBadge v-else color="neutral" variant="subtle">{{ $t('未公開') }}</UBadge>
-          <UBadge v-if="skill.sensitive" color="warning" variant="subtle" icon="i-lucide-shield">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+          <span>{{ skill.scopeDisplay }}</span>
+          <span v-if="skill.scope !== SkillScope.COMPANY">{{ skillOwnerLabel(skill, t) }}</span>
+          <span v-if="skill.version">{{ $t('版 {number} を公開中', { number: skill.version }) }}</span>
+          <UBadge v-else color="neutral">{{ $t('未公開') }}</UBadge>
+          <UBadge v-if="skill.sensitive" color="warning" icon="i-lucide-shield">
             {{ $t('機密') }}
           </UBadge>
         </div>
         <UAlert
           v-if="skill.suspended"
           color="error"
-          variant="subtle"
-          icon="i-lucide-octagon-pause"
+          icon="i-lucide-circle-pause"
           :title="$t('停止中です。新しい実行でも、進行中の実行の次の呼出しでも使いません')"
         />
 
@@ -259,7 +252,6 @@ const onDelete = async () => {
                 <UAlert
                   v-if="staleDraft"
                   color="warning"
-                  variant="subtle"
                   icon="i-lucide-triangle-alert"
                   :title="
                     $t(
@@ -271,19 +263,17 @@ const onDelete = async () => {
                 <UAlert
                   v-if="unevaluated.length"
                   color="warning"
-                  variant="subtle"
                   icon="i-lucide-shield-alert"
                   :title="$t('公開の前に必須の評価ケースが、今のDraftで通過していません')"
                   :description="unevaluated.map((c) => c.name).join('、')"
                   :actions="[
-                    { label: $t('評価へ'), color: 'warning', variant: 'outline', onClick: () => (tab = 'evaluation') },
+                    { label: $t('評価へ'), color: 'neutral', variant: 'outline', onClick: () => (tab = 'evaluation') },
                   ]"
                 />
                 <UAlert
                   v-if="draft.connectorProblems.length"
                   color="warning"
-                  variant="subtle"
-                  icon="i-lucide-database"
+                  icon="i-lucide-cable"
                   :title="$t('使うConnectorに、公開できない問題があります')"
                   :description="draft.connectorProblems.join('、')"
                 />
@@ -313,15 +303,14 @@ const onDelete = async () => {
                 <UAlert
                   v-if="conflicted"
                   color="warning"
-                  variant="subtle"
                   icon="i-lucide-refresh-cw"
                   :title="$t('編集の間に、他の人がDraftを変えたか公開しました')"
                   :actions="[
-                    { label: $t('最新の状態を読み込む'), color: 'warning', variant: 'outline', onClick: reloadLatest },
+                    { label: $t('最新の状態を読み込む'), color: 'neutral', variant: 'outline', onClick: reloadLatest },
                   ]"
                 />
                 <div class="flex flex-wrap items-center gap-2 border-t border-default pt-4">
-                  <DBtn color="error" variant="ghost" icon="i-lucide-trash-2" @click="onDiscard">
+                  <DBtn color="neutral" variant="ghost" icon="i-lucide-trash-2" @click="onDiscard">
                     {{ $t('Draftを破棄') }}
                   </DBtn>
                   <div class="flex-1" />
@@ -331,6 +320,7 @@ const onDelete = async () => {
                   <DBtn
                     :disabled="!formRef?.canPost"
                     :loading="formRef?.loading"
+                    color="neutral"
                     variant="outline"
                     @click="formRef?.onSubmit()"
                   >

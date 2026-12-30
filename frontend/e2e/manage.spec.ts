@@ -27,7 +27,7 @@ test.describe('確認用の基盤の担当', () => {
     await page.getByRole('link', { name: '管理', exact: true }).click()
     // 最初の項目へ移る
     await expect(page).toHaveURL(/\/manage\/llm_connections$/)
-    for (const name of ['LLMの接続', 'モデル設定', 'Runtime Profile', '接続先', 'ユーザー', '部門', '監査ログ'])
+    for (const name of ['LLMの接続', 'モデル設定', 'Runtime Profile', 'DBの接続先', 'ユーザー', '部門', '監査ログ'])
       await expect(menuLink(page, name)).toBeVisible()
     for (const name of [
       'Pythonのpackage',

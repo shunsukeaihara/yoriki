@@ -36,12 +36,12 @@ const items = computed(() =>
     <li v-for="{ change, state, lines } in items" :key="change.skill">
       <UCard :ui="{ body: 'grid gap-1 p-3 sm:p-3' }">
         <div class="flex flex-wrap items-center gap-2">
-          <UIcon name="i-lucide-sparkles" class="size-4 text-primary" />
+          <UIcon name="i-lucide-book-open-check" class="size-4 text-muted" />
           <ULink :to="`/skills/${change.skill}`" class="font-medium">{{ change.name }}</ULink>
           <span class="text-xs text-muted">{{ change.scope }}</span>
-          <UBadge :color="state.color" variant="subtle" size="sm">{{ state.label }}</UBadge>
+          <UBadge :color="state.color">{{ state.label }}</UBadge>
         </div>
-        <ul v-if="lines.length" class="grid gap-0.5 text-xs text-muted">
+        <ul v-if="lines.length" class="grid gap-1 text-xs text-muted">
           <li v-for="line in lines" :key="line">{{ line }}</li>
         </ul>
         <p v-if="change.state === 'draft_saved' || change.state === 'created'" class="text-xs text-muted">

@@ -31,14 +31,7 @@ const onCreated = (skill: Skill) => navigateTo(`/skills/${skill.id}`)
 
 <template>
   <UContainer>
-    <ListPageTitle
-      :title="$t('システムのSkill')"
-      :description="
-        $t(
-          'システムのタスクだけが使う手順です。会話と業務画面の一覧には出しません。中身はSkillの画面で編集・公開します',
-        )
-      "
-    >
+    <ListPageHeader :description="$t('システムのタスクだけが使うSkillです。会話には出ません')">
       <template #end>
         <SkillCreateDialog :scopes="[SkillScope.SYSTEM]" @created="onCreated">
           <template #trigger="{ on }">
@@ -46,7 +39,7 @@ const onCreated = (skill: Skill) => navigateTo(`/skills/${skill.id}`)
           </template>
         </SkillCreateDialog>
       </template>
-    </ListPageTitle>
+    </ListPageHeader>
 
     <TableSearchForm :reload="reload" :clear="clearParams">
       <DTextField v-model="params.name" :label="$t('名前')" />
@@ -54,15 +47,15 @@ const onCreated = (skill: Skill) => navigateTo(`/skills/${skill.id}`)
 
     <DDataTable v-model:reload-key="reloadKey" :columns="columns" :fetch="api.skills().list" :params="params">
       <template #name-cell="{ row }">
-        <div class="flex flex-wrap items-center gap-1.5">
+        <div class="flex flex-wrap items-center gap-2">
           <NuxtLink :to="`/skills/${row.original.id}`" class="text-primary">{{ row.original.name }}</NuxtLink>
-          <UBadge v-if="row.original.suspended" color="error" variant="subtle" size="sm">{{ $t('停止中') }}</UBadge>
-          <UBadge v-if="row.original.draft" color="warning" variant="subtle" size="sm">{{ $t('編集中') }}</UBadge>
+          <UBadge v-if="row.original.suspended" color="error">{{ $t('停止中') }}</UBadge>
+          <UBadge v-if="row.original.draft" color="warning">{{ $t('編集中') }}</UBadge>
         </div>
       </template>
       <template #version-cell="{ row }">
         <span v-if="row.original.version">{{ $t('版 {number}', { number: row.original.version }) }}</span>
-        <UBadge v-else color="neutral" variant="subtle" size="sm">{{ $t('未公開') }}</UBadge>
+        <UBadge v-else color="neutral">{{ $t('未公開') }}</UBadge>
       </template>
       <template #description-cell="{ row }">
         <p class="line-clamp-2 max-w-md whitespace-normal text-sm text-muted">{{ row.original.description }}</p>

@@ -10,34 +10,34 @@ const emit = defineEmits<{ remove: [key: string]; retry: [] }>()
       <li
         v-for="item in items"
         :key="item.key"
-        class="flex max-w-64 items-center gap-1.5 rounded-md border px-2 py-1 text-xs"
+        class="flex max-w-64 items-center gap-2 rounded-md border px-2 py-1 text-xs"
         :class="item.error ? 'border-error text-error' : 'border-default'"
       >
         <UIcon
           :name="
             item.uploading ? 'i-lucide-loader-circle' : item.error ? 'i-lucide-circle-alert' : 'i-lucide-paperclip'
           "
-          class="size-3.5 shrink-0"
+          class="size-4 shrink-0"
           :class="{ 'animate-spin': item.uploading }"
         />
         <span class="truncate" :title="item.error || item.file.name">{{ item.file.name }}</span>
-        <span class="shrink-0 text-dimmed">{{ formatFileSize(item.file.size) }}</span>
+        <span class="shrink-0 text-muted">{{ formatFileSize(item.file.size) }}</span>
         <DBtn
           v-if="item.error"
-          icon="i-lucide-rotate-cw"
-          size="xs"
+          icon="i-lucide-refresh-cw"
+          size="sm"
           variant="link"
-          color="error"
-          class="p-0.5"
+          color="neutral"
+          class="p-1"
           :aria-label="$t('アップロードし直す')"
           @click="emit('retry')"
         />
         <DBtn
           icon="i-lucide-x"
-          size="xs"
+          size="sm"
           variant="link"
           color="neutral"
-          class="-me-1 p-0.5"
+          class="-me-1 p-0"
           :aria-label="$t('添付を外す')"
           @click="emit('remove', item.key)"
         />

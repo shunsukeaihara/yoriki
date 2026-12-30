@@ -48,17 +48,17 @@ const mismatchText = (m: unknown) => {
     <div class="grid gap-3">
       <div class="flex flex-wrap items-center gap-2">
         <span class="font-semibold">{{ result.caseName }}</span>
-        <UBadge v-if="result.required" color="warning" variant="subtle" size="sm" icon="i-lucide-shield-check">
+        <UBadge v-if="result.required" color="warning" icon="i-lucide-shield-check">
           {{ $t('必須') }}
         </UBadge>
-        <UBadge v-if="!done" color="primary" variant="subtle" size="sm" icon="i-lucide-loader-circle">
+        <UBadge v-if="!done" color="info" icon="i-lucide-loader-circle">
           {{ result.stateDisplay }}
         </UBadge>
-        <UBadge v-else-if="result.passed" color="success" variant="subtle" size="sm" icon="i-lucide-circle-check">
+        <UBadge v-else-if="result.passed" color="success" icon="i-lucide-circle-check">
           {{ $t('通過') }}
         </UBadge>
-        <UBadge v-else color="error" variant="subtle" size="sm" icon="i-lucide-circle-x">{{ $t('通過せず') }}</UBadge>
-        <UBadge v-if="result.verdict" :color="evaluationVerdictColor(result.verdict)" variant="outline" size="sm">
+        <UBadge v-else color="error" icon="i-lucide-circle-x">{{ $t('通過せず') }}</UBadge>
+        <UBadge v-if="result.verdict" :color="evaluationVerdictColor(result.verdict)" variant="outline">
           {{ $t('判定：{verdict}', { verdict: result.verdictDisplay }) }}
         </UBadge>
       </div>
@@ -113,28 +113,28 @@ const mismatchText = (m: unknown) => {
           </div>
           <template v-if="side.check">
             <ul class="grid gap-1 text-xs">
-              <li class="flex items-center gap-1.5">
+              <li class="flex items-center gap-2">
                 <UIcon
                   :name="side.check.completed ? 'i-lucide-circle-check' : 'i-lucide-circle-x'"
                   :class="side.check.completed ? 'text-success' : 'text-error'"
                 />
                 {{ side.check.completed ? $t('完了した') : $t('完了しなかった') }}
               </li>
-              <li v-if="side.check.resultRequired" class="flex items-center gap-1.5">
+              <li v-if="side.check.resultRequired" class="flex items-center gap-2">
                 <UIcon
                   :name="side.check.resultSubmitted ? 'i-lucide-circle-check' : 'i-lucide-circle-x'"
                   :class="side.check.resultSubmitted ? 'text-success' : 'text-error'"
                 />
                 {{ side.check.resultSubmitted ? $t('業務結果を確定した') : $t('業務結果を確定しなかった') }}
               </li>
-              <li v-if="side.check.expectedChecked" class="flex items-start gap-1.5">
+              <li v-if="side.check.expectedChecked" class="flex items-start gap-2">
                 <UIcon
                   :name="side.check.mismatches?.length ? 'i-lucide-circle-x' : 'i-lucide-circle-check'"
                   :class="side.check.mismatches?.length ? 'text-error' : 'text-success'"
-                  class="mt-0.5 shrink-0"
+                  class="shrink-0"
                 />
                 <span v-if="!side.check.mismatches?.length">{{ $t('期待する業務結果と一致した') }}</span>
-                <span v-else class="grid gap-0.5">
+                <span v-else class="grid gap-1">
                   <span>{{ $t('期待する業務結果と違う') }}</span>
                   <span v-for="(m, i) in side.check.mismatches" :key="i" class="font-mono break-all">
                     {{ mismatchText(m) }}

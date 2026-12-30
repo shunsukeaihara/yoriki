@@ -100,12 +100,12 @@ watch(modelValue, (value) => loadPreview(value), { immediate: true })
         v-model="form.cron"
         :label="$t('cron式')"
         :hint="$t('分・時・日・月・曜日の5項目を空白で区切って書きます（例：*/30 9-17 * * 1-5）')"
-        class="font-mono"
+        :ui="{ base: 'font-mono' }"
       />
       <div class="grid gap-1 text-sm" data-testid="schedule-upcoming">
         <span class="text-muted">{{ $t('これから動く時刻') }}</span>
         <span v-if="previewError" class="text-error">{{ previewError }}</span>
-        <ul v-else-if="upcoming.length" class="grid gap-0.5">
+        <ul v-else-if="upcoming.length" class="grid gap-1">
           <li v-for="time in upcoming" :key="time">{{ formatDatetime(time) }}</li>
         </ul>
         <span v-else class="text-muted">—</span>

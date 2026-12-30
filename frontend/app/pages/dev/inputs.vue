@@ -70,9 +70,9 @@ const openConfirm = async () => {
 </script>
 
 <template>
-  <UContainer class="grid gap-6 py-8">
+  <UContainer class="mx-auto grid gap-6 p-6">
     <div>
-      <h1 class="text-xl font-bold">{{ $t('入力コンポーネント一覧') }}</h1>
+      <h1 class="text-xl font-semibold">{{ $t('入力コンポーネント一覧') }}</h1>
       <p class="text-sm text-muted">{{ $t('D*ラッパーの表示確認用ページ（開発時のみ）') }}</p>
     </div>
     <DSwitch v-model="showErrors" :label="$t('エラー表示を確認する')" />

@@ -34,7 +34,7 @@ const { onSubmit, loading, errors } = createSubmit({
 <template>
   <div>
     <UContainer>
-      <ListPageTitle :title="$t('基盤の設定')" :description="$t('基盤の全体に効く設定です')" />
+      <ListPageHeader :description="$t('基盤の全体に効く設定です')" />
 
       <UCard class="max-w-2xl">
         <template #header>

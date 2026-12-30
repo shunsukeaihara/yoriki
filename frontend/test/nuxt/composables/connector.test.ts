@@ -32,9 +32,9 @@ describe('tableLabel', () => {
 })
 
 describe('connectorIcon', () => {
-  it('機密は盾、個人はフォルダ、それ以外はDB', () => {
+  it('機密は盾、個人はフォルダ、それ以外はConnectorのアイコン', () => {
     expect(connectorIcon({ isSensitive: true, scope: ConnectorScope.COMPANY })).toBe('i-lucide-shield')
     expect(connectorIcon({ isSensitive: false, scope: ConnectorScope.PERSONAL })).toBe('i-lucide-folder')
-    expect(connectorIcon({ isSensitive: false, scope: ConnectorScope.DEPARTMENT })).toBe('i-lucide-database')
+    expect(connectorIcon({ isSensitive: false, scope: ConnectorScope.DEPARTMENT })).toBe('i-lucide-cable')
   })
 })

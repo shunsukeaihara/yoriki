@@ -30,10 +30,10 @@ const items = computed(() =>
     <li v-for="{ change, fields } in items" :key="change.task">
       <UCard :ui="{ body: 'grid gap-2 p-3 sm:p-3' }">
         <div class="flex flex-wrap items-center gap-2">
-          <UIcon name="i-lucide-workflow" class="size-4 text-primary" />
+          <UIcon name="i-lucide-workflow" class="size-4 text-muted" />
           <ULink :to="`/tasks/${change.task}`" class="font-medium">{{ change.name }}</ULink>
           <span class="text-xs text-muted">{{ change.scope }}</span>
-          <UBadge color="success" variant="subtle" size="sm">
+          <UBadge color="success">
             {{ $t('第{number}版を保存・次の実行から反映', { number: change.version }) }}
           </UBadge>
         </div>

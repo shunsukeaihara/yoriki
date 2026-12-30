@@ -1,3 +1,10 @@
+import type { InjectionKey, Ref } from 'vue'
+
+/** 選択の欄（DSelect・DAutocomplete）で、選んでいない間に出す文。検索条件の中（TableSearchForm）では「すべて」にする */
+export const selectPlaceholderKey: InjectionKey<Ref<string>> = Symbol('selectPlaceholder')
+/** 入力欄を、置いた場所の幅いっぱいにするか。ダイアログ・ドロワーの中では、右端をそろえるために広げる */
+export const fieldFullWidthKey: InjectionKey<boolean> = Symbol('fieldFullWidth')
+
 /** 選択肢から値・表示名を取り出す指定。プロパティ名（`a.b` のようなパスも可）か関数 */
 // 型引数の既定を never にして、どんな型の項目を受け取る関数でも渡せるようにする
 export type ItemAccessor<T = never> = string | ((item: T) => unknown)

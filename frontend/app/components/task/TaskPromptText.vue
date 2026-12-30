@@ -15,7 +15,7 @@ const sourceLabel = (source: string) =>
     ><template v-for="(segment, index) in segments" :key="index"
       ><mark
         v-if="segment.source !== null"
-        class="rounded bg-primary/10 px-0.5 text-highlighted"
+        class="rounded-sm bg-primary/10 px-1 text-highlighted"
         :title="sourceLabel(segment.source)"
         >{{ segment.text }}</mark
       ><template v-else>{{ segment.text }}</template></template

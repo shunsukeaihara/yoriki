@@ -29,17 +29,10 @@ const onCheck = async () => {
         {{ $t('接続を確認') }}
       </DBtn>
     </div>
-    <UAlert
-      v-if="result?.ok"
-      color="success"
-      variant="subtle"
-      icon="i-lucide-circle-check"
-      :title="$t('接続できました')"
-    />
+    <UAlert v-if="result?.ok" color="success" icon="i-lucide-circle-check" :title="$t('接続できました')" />
     <UAlert
       v-else-if="result"
       color="error"
-      variant="subtle"
       icon="i-lucide-circle-x"
       :title="$t('接続できませんでした')"
       :description="result.detail"

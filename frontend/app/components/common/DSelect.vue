@@ -40,6 +40,7 @@ const props = withDefaults(
 const modelValue = defineModel<Value | Value[] | null>()
 const emit = defineEmits<{ selected: [item: unknown] }>()
 defineOptions({ inheritAttrs: false })
+const defaultPlaceholder = inject(selectPlaceholderKey, null)
 
 const options = computed(() =>
   props.items.map((item) => ({
@@ -66,7 +67,7 @@ const onUpdate = (value: unknown) => {
       :multiple="multiple"
       :clear="clearable"
       :search-input="searchable ? { placeholder: $t('検索') } : false"
-      :placeholder="placeholder ?? $t('選択してください')"
+      :placeholder="placeholder ?? defaultPlaceholder ?? $t('選択してください')"
       class="w-full"
       v-bind="$attrs"
       @update:model-value="onUpdate"

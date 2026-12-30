@@ -48,7 +48,6 @@ const onRestore = () => {
         <UAlert
           v-if="dirty"
           color="warning"
-          variant="subtle"
           icon="i-lucide-triangle-alert"
           :title="$t('設定の、保存していない変更は捨てます')"
         />
@@ -56,7 +55,7 @@ const onRestore = () => {
         <p v-else-if="!revision" class="text-sm text-muted">{{ $t('読み込み中') }}</p>
         <p v-else-if="!revision.changes.length" class="text-sm">{{ $t('今の版と同じ中身です') }}</p>
         <section v-else class="grid gap-3">
-          <h3 class="text-sm font-semibold text-muted">
+          <h3 class="text-sm font-semibold text-highlighted">
             {{ $t('今の版（版 {number}）から変わるところ', { number: current }) }}
           </h3>
           <TaskRevisionChanges :changes="revision.changes" />

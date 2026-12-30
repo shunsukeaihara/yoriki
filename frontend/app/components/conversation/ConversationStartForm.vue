@@ -101,7 +101,6 @@ const submit = () => {
     <UAlert
       v-if="form.handlesSensitiveData && !selectable.length"
       color="warning"
-      variant="subtle"
       icon="i-lucide-triangle-alert"
       :title="$t('ローカルLLMのモデルが登録されていません。基盤管理者に問い合わせてください。')"
     />
@@ -141,7 +140,6 @@ const submit = () => {
           icon="i-lucide-paperclip"
           variant="ghost"
           color="neutral"
-          size="sm"
           :disabled="!answered"
           :aria-label="$t('ファイルを添付')"
           @click="picker.open()"

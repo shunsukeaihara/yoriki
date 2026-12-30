@@ -35,14 +35,7 @@ const shortImage = (image: string) => {
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('Runtime Profile')"
-        :description="
-          $t(
-            'コマンドを動かすSandboxのイメージと資源の上限です。既定のものを、コマンドを使う実行が使います。中身を変えて保存すると新しい版になります',
-          )
-        "
-      >
+      <ListPageHeader :description="$t('コマンドを動かすSandboxのイメージと、資源の上限です')">
         <template #end>
           <RuntimeProfileDialog v-if="hasPermission(PermissionCode.ADD_RUNTIME_PROFILE)" @saved="reload">
             <template #trigger="{ on }">
@@ -50,7 +43,7 @@ const shortImage = (image: string) => {
             </template>
           </RuntimeProfileDialog>
         </template>
-      </ListPageTitle>
+      </ListPageHeader>
 
       <TableSearchForm :reload="reload" :clear="clearParams">
         <DTextField v-model="params.name" :label="$t('名前')" />
@@ -67,7 +60,7 @@ const shortImage = (image: string) => {
           <NuxtLink :to="`/manage/runtime_profiles/${row.original.id}`" class="text-primary">
             {{ row.original.name }}
           </NuxtLink>
-          <UBadge v-if="row.original.isDefault" color="primary" variant="subtle" size="sm" class="ml-2">
+          <UBadge v-if="row.original.isDefault" color="neutral" class="ml-2">
             {{ $t('既定') }}
           </UBadge>
         </template>
@@ -78,7 +71,7 @@ const shortImage = (image: string) => {
           {{ $t('メモリ {memory}MB・CPU {cpus}', { memory: row.original.memoryMb, cpus: row.original.cpus }) }}
         </template>
         <template #isActive-cell="{ row }">
-          <UBadge :color="row.original.isActive ? 'success' : 'neutral'" variant="subtle">
+          <UBadge :color="row.original.isActive ? 'success' : 'neutral'">
             {{ row.original.isActive ? $t('有効') : $t('無効') }}
           </UBadge>
         </template>

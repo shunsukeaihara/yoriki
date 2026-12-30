@@ -51,7 +51,6 @@ const errorsOf = (name: string) => {
     <UAlert
       v-if="requiredFile"
       color="error"
-      variant="subtle"
       :description="$t('このタスクには必須のファイルの項目があるので、スケジュールでは動かせません')"
     />
     <p v-if="!fields.length" class="text-sm text-muted">{{ $t('このタスクには値を渡す項目がありません') }}</p>

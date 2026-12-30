@@ -6,28 +6,28 @@ const requirementLabel = (value: number) => skillRequirementItems(t).find((i) =>
 </script>
 
 <template>
-  <div class="grid gap-5">
+  <div class="grid gap-6">
     <section class="grid gap-1">
-      <h3 class="text-sm font-semibold text-muted">{{ $t('説明') }}</h3>
+      <h3 class="text-sm font-semibold text-highlighted">{{ $t('説明') }}</h3>
       <p class="whitespace-pre-wrap text-sm">{{ version.description }}</p>
     </section>
     <section class="grid gap-1">
-      <h3 class="text-sm font-semibold text-muted">{{ $t('手順') }}</h3>
+      <h3 class="text-sm font-semibold text-highlighted">{{ $t('手順') }}</h3>
       <pre class="max-h-[32rem] overflow-auto whitespace-pre-wrap rounded-md bg-elevated p-3 text-xs">{{
         version.instructions
       }}</pre>
     </section>
     <section class="grid gap-1">
-      <h3 class="text-sm font-semibold text-muted">{{ $t('使うTool') }}</h3>
+      <h3 class="text-sm font-semibold text-highlighted">{{ $t('使うTool') }}</h3>
       <div v-if="version.tools.length" class="flex flex-wrap gap-1">
-        <UBadge v-for="tool in version.tools" :key="tool" color="neutral" variant="subtle" class="font-mono">
+        <UBadge v-for="tool in version.tools" :key="tool" color="neutral" class="font-mono">
           {{ tool }}
         </UBadge>
       </div>
       <p v-else class="text-sm text-muted">{{ $t('なし（コマンドを使わないSkill）') }}</p>
     </section>
     <section v-if="version.connectors.length" class="grid gap-1">
-      <h3 class="text-sm font-semibold text-muted">{{ $t('使うConnector') }}</h3>
+      <h3 class="text-sm font-semibold text-highlighted">{{ $t('使うConnector') }}</h3>
       <div
         v-for="declared in version.connectors"
         :key="declared.connector"
@@ -35,10 +35,10 @@ const requirementLabel = (value: number) => skillRequirementItems(t).find((i) =>
       >
         <div class="flex items-center gap-2">
           <span class="text-sm font-semibold">{{ declared.name || $t('（削除されたConnector）') }}</span>
-          <UBadge v-if="declared.isSensitive" color="warning" variant="subtle" size="sm">{{ $t('機密') }}</UBadge>
+          <UBadge v-if="declared.isSensitive" color="warning">{{ $t('機密') }}</UBadge>
         </div>
         <div class="flex flex-wrap gap-1">
-          <UBadge v-for="op in declared.operations" :key="op" color="neutral" variant="subtle" class="font-mono">
+          <UBadge v-for="op in declared.operations" :key="op" color="neutral" class="font-mono">
             {{ op }}
           </UBadge>
         </div>
@@ -48,7 +48,7 @@ const requirementLabel = (value: number) => skillRequirementItems(t).find((i) =>
       </div>
     </section>
     <section v-if="version.sensitive" class="grid gap-1">
-      <h3 class="text-sm font-semibold text-muted">{{ $t('機密') }}</h3>
+      <h3 class="text-sm font-semibold text-highlighted">{{ $t('機密') }}</h3>
       <p class="text-sm">
         {{
           version.isSensitive
@@ -58,24 +58,24 @@ const requirementLabel = (value: number) => skillRequirementItems(t).find((i) =>
       </p>
     </section>
     <section v-if="version.requires.length" class="grid gap-1">
-      <h3 class="text-sm font-semibold text-muted">{{ $t('必要な能力') }}</h3>
+      <h3 class="text-sm font-semibold text-highlighted">{{ $t('必要な能力') }}</h3>
       <div class="flex flex-wrap gap-1">
-        <UBadge v-for="r in version.requires" :key="r" color="neutral" variant="subtle">
+        <UBadge v-for="r in version.requires" :key="r" color="neutral">
           {{ requirementLabel(r) }}
         </UBadge>
       </div>
     </section>
     <section class="grid gap-1">
-      <h3 class="text-sm font-semibold text-muted">{{ $t('資料') }}</h3>
+      <h3 class="text-sm font-semibold text-highlighted">{{ $t('資料') }}</h3>
       <p v-if="!version.assets.length" class="text-sm text-muted">{{ $t('資料はありません') }}</p>
       <div
         v-for="asset in version.assets"
         :key="asset.key"
-        class="grid gap-0.5 rounded-md border border-default px-3 py-2"
+        class="grid gap-1 rounded-md border border-default px-3 py-2"
       >
         <div class="flex items-center gap-2">
           <span class="font-mono text-sm font-semibold">{{ asset.key }}</span>
-          <UBadge color="neutral" variant="subtle" size="sm">{{ asset.roleDisplay }}</UBadge>
+          <UBadge color="neutral">{{ asset.roleDisplay }}</UBadge>
         </div>
         <p v-if="asset.description" class="text-xs text-muted">{{ asset.description }}</p>
         <SkillFileLink :skill-id="skillId" :file="asset.file" />
@@ -83,7 +83,7 @@ const requirementLabel = (value: number) => skillRequirementItems(t).find((i) =>
           <SkillAssetCheckSummary :validation="asset.validation" />
           <SkillAssetCheckDialog :asset-key="asset.key" :validation="asset.validation" :base-label="$t('前の版')">
             <template #trigger="{ on }">
-              <DBtn size="xs" color="neutral" variant="link" icon="i-lucide-file-diff" v-on="on">
+              <DBtn size="sm" color="neutral" variant="link" icon="i-lucide-file-diff" v-on="on">
                 {{ $t('検証・差分') }}
               </DBtn>
             </template>
@@ -92,11 +92,11 @@ const requirementLabel = (value: number) => skillRequirementItems(t).find((i) =>
       </div>
     </section>
     <section v-if="version.inputSchema" class="grid gap-1">
-      <h3 class="text-sm font-semibold text-muted">{{ $t('入力のSchema') }}</h3>
+      <h3 class="text-sm font-semibold text-highlighted">{{ $t('入力のSchema') }}</h3>
       <pre class="overflow-auto rounded-md bg-elevated p-3 text-xs">{{ schemaToText(version.inputSchema) }}</pre>
     </section>
     <section v-if="version.outputSchema" class="grid gap-1">
-      <h3 class="text-sm font-semibold text-muted">{{ $t('業務結果のSchema') }}</h3>
+      <h3 class="text-sm font-semibold text-highlighted">{{ $t('業務結果のSchema') }}</h3>
       <pre class="overflow-auto rounded-md bg-elevated p-3 text-xs">{{ schemaToText(version.outputSchema) }}</pre>
     </section>
   </div>

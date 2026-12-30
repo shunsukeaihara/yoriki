@@ -38,11 +38,11 @@ onBeforeUnmount(() => timer && clearInterval(timer))
         :to="`/skills/${skillId}/evaluations/${e.id}`"
         class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-default px-3 py-2 hover:bg-elevated/50"
       >
-        <UBadge :color="evaluationStatusColor(e.status)" variant="subtle" size="sm">{{ e.statusDisplay }}</UBadge>
+        <UBadge :color="evaluationStatusColor(e.status)">{{ e.statusDisplay }}</UBadge>
         <span class="text-sm font-medium">{{ evaluationSummary(e, t) }}</span>
-        <UBadge v-if="e.current" color="primary" variant="subtle" size="sm">{{ $t('今のDraft') }}</UBadge>
+        <UBadge v-if="e.current" color="neutral">{{ $t('今のDraft') }}</UBadge>
         <span v-else class="text-xs text-muted">{{ $t('前のDraft（revision {r}）', { r: e.draftRevision }) }}</span>
-        <UBadge v-if="e.fromConversation" color="neutral" variant="subtle" size="sm" icon="i-lucide-message-square">
+        <UBadge v-if="e.fromConversation" color="neutral" icon="i-lucide-message-square">
           {{ $t('会話から') }}
         </UBadge>
         <div class="flex-1" />
@@ -51,7 +51,7 @@ onBeforeUnmount(() => timer && clearInterval(timer))
             e.requestedByInfo.displayName || e.requestedByInfo.email
           }}
         </span>
-        <UIcon name="i-lucide-chevron-right" class="size-4 text-dimmed" />
+        <UIcon name="i-lucide-chevron-right" class="size-4 text-muted" />
       </NuxtLink>
     </div>
   </DFormSection>

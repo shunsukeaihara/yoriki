@@ -1,7 +1,6 @@
 <script setup lang="ts">
 // サイドバーの通知のボタン。未読の数を出し、開くと最近の通知を一覧にする。通知を押すと既読にして、そのタスクの Run の
 // 画面を開く。予算の通知（design.md §9.6）は利用量の画面（業務画面で見られない予算の管理者は管理画面の予算）を開く
-defineProps<{ collapsed?: boolean }>()
 const store = useNotificationStore()
 const toast = useToast()
 const { t } = useI18n()
@@ -68,20 +67,13 @@ const colors: Record<NotificationEventTypeEnum, string> = {
 
 <template>
   <UPopover v-model:open="open" :content="{ side: 'right', align: 'start' }">
-    <UChip :show="collapsed && store.unread > 0" size="3xl" inset :class="collapsed ? undefined : 'w-full'">
+    <UChip :show="store.unread > 0" :text="unreadLabel" size="3xl" inset>
       <DBtn
         icon="i-lucide-bell"
         variant="ghost"
         color="neutral"
-        :label="collapsed ? undefined : $t('通知')"
         :aria-label="store.unread > 0 ? $t('通知（未読{count}件）', { count: store.unread }) : $t('通知')"
-        :block="!collapsed"
-        :class="collapsed ? undefined : 'justify-start'"
-      >
-        <template v-if="!collapsed && store.unread > 0" #trailing>
-          <UBadge :label="unreadLabel" size="sm" class="ms-auto" />
-        </template>
-      </DBtn>
+      />
     </UChip>
 
     <template #content>
@@ -90,7 +82,7 @@ const colors: Record<NotificationEventTypeEnum, string> = {
           <span class="text-sm font-medium">{{ $t('通知') }}</span>
           <DBtn
             v-if="store.unread > 0"
-            size="xs"
+            size="sm"
             variant="link"
             color="neutral"
             :label="$t('すべて既読にする')"
@@ -108,7 +100,7 @@ const colors: Record<NotificationEventTypeEnum, string> = {
             class="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-elevated"
             @click="select(item)"
           >
-            <UIcon :name="icons[item.eventType]" :class="['mt-0.5 size-4 shrink-0', colors[item.eventType]]" />
+            <UIcon :name="icons[item.eventType]" :class="['h-5 w-4 shrink-0', colors[item.eventType]]" />
             <span class="flex min-w-0 flex-1 flex-col">
               <span :class="['truncate text-sm', item.read ? 'text-muted' : 'font-medium text-highlighted']">
                 {{ title(item) }}
@@ -122,7 +114,9 @@ const colors: Record<NotificationEventTypeEnum, string> = {
                 {{ $t('{event}・{time}', { event: item.eventDisplay, time: formatDatetime(item.created) }) }}
               </span>
             </span>
-            <span v-if="!item.read" class="mt-1.5 size-2 shrink-0 rounded-full bg-primary" :aria-label="$t('未読')" />
+            <span v-if="!item.read" class="flex h-5 shrink-0 items-center" :aria-label="$t('未読')">
+              <span class="size-2 rounded-full bg-primary" />
+            </span>
           </button>
         </div>
       </div>

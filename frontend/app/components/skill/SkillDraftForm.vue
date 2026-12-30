@@ -113,7 +113,8 @@ defineExpose({ onSubmit, loading, canPost, dirty, reset })
       :rows="14"
       :hint="$t('エージェントに渡す手順と判断の基準。Markdownで書けます')"
       :error-messages="errors.instructions"
-      class="max-w-none font-mono"
+      class="max-w-none"
+      :ui="{ base: 'font-mono' }"
     />
     <DCheckboxGroup
       v-model="form.tools"
@@ -155,14 +156,16 @@ defineExpose({ onSubmit, loading, canPost, dirty, reset })
         :label="$t('入力のSchema')"
         :rows="4"
         :error-messages="inputSchema.error ? [inputSchema.error] : errors.inputSchema"
-        class="max-w-none font-mono"
+        class="max-w-none"
+        :ui="{ base: 'font-mono' }"
       />
       <DTextarea
         v-model="form.outputSchema"
         :label="$t('業務結果のSchema')"
         :rows="4"
         :error-messages="outputSchema.error ? [outputSchema.error] : errors.outputSchema"
-        class="max-w-none font-mono"
+        class="max-w-none"
+        :ui="{ base: 'font-mono' }"
       />
     </DFormSection>
   </DFormStack>

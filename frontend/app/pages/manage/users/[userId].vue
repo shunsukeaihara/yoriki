@@ -45,7 +45,6 @@ const onIssue = async () => {
         <UAlert
           v-if="!canChange"
           color="warning"
-          variant="subtle"
           icon="i-lucide-lock"
           :title="$t('このアカウントは変更できません')"
           :description="$t('自分の持たない権限を持つアカウント（基盤管理者を含む）は、変更できません')"

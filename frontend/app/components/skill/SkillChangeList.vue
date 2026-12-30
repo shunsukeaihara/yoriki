@@ -40,7 +40,7 @@ const summaryLines = (change: SkillChange): string[] => [
       </span>
     </template>
     <template #summary-cell="{ row }">
-      <div class="grid gap-0.5 text-xs">
+      <div class="grid gap-1 text-xs">
         <span v-for="line in summaryLines(row.original)" :key="line">{{ line }}</span>
         <span v-if="row.original.reason" class="whitespace-pre-wrap text-muted">{{ row.original.reason }}</span>
       </div>

@@ -132,13 +132,13 @@ defineExpose({ onSubmit, loading, canPost })
       :hint="$t('プロバイダのアプリの登録に、このURLをリダイレクトURIとして登録します')"
     >
       <div class="flex items-center gap-2">
-        <code class="min-w-0 flex-1 truncate rounded bg-elevated px-2 py-1.5 text-xs">{{ callbackUrl }}</code>
-        <DBtn size="xs" color="neutral" variant="outline" icon="i-lucide-copy" @click="copyCallbackUrl">
+        <code class="min-w-0 flex-1 truncate rounded-sm bg-elevated px-2 py-1 text-xs">{{ callbackUrl }}</code>
+        <DBtn size="sm" color="neutral" variant="outline" icon="i-lucide-copy" @click="copyCallbackUrl">
           {{ $t('コピー') }}
         </DBtn>
       </div>
     </DFormField>
-    <UAlert color="neutral" variant="subtle" icon="i-lucide-info" :description="scopeHint" />
+    <UAlert color="neutral" icon="i-lucide-info" :description="scopeHint" />
 
     <DTextField v-model="form.clientId" :label="$t('client ID')" required :error-messages="errors.clientId" />
     <DTextField

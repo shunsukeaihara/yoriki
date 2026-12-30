@@ -22,13 +22,8 @@ const columns: TableColumn<OAuthApp>[] = [
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('個人Connectorの連携先')"
-        :description="
-          $t(
-            '社員が自分のファイル（Google Drive、OneDrive・SharePoint）を接続するときのOAuthのアプリを登録します。種類ごとに1つ登録でき、社員は業務画面の「Connector」で接続します',
-          )
-        "
+      <ListPageHeader
+        :description="$t('社員が自分のファイルを接続するときに使う、OAuthのアプリです。種類ごとに1つ登録できます')"
       >
         <template #end>
           <OauthAppDialog v-if="hasPermission(PermissionCode.ADD_OAUTH_APP)" @saved="reload">
@@ -37,7 +32,7 @@ const columns: TableColumn<OAuthApp>[] = [
             </template>
           </OauthAppDialog>
         </template>
-      </ListPageTitle>
+      </ListPageHeader>
 
       <DDataTable
         v-model:reload-key="reloadKey"
@@ -55,7 +50,7 @@ const columns: TableColumn<OAuthApp>[] = [
         </template>
         <template #allowedEmailDomains-cell="{ row }">{{ row.original.allowedEmailDomains.join('、') }}</template>
         <template #isActive-cell="{ row }">
-          <UBadge :color="row.original.isActive ? 'success' : 'neutral'" variant="subtle">
+          <UBadge :color="row.original.isActive ? 'success' : 'neutral'">
             {{ row.original.isActive ? $t('有効') : $t('無効') }}
           </UBadge>
         </template>

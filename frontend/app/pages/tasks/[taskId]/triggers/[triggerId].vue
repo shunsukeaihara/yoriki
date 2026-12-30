@@ -140,6 +140,26 @@ const tabs = computed(() => [
   { label: t('受付の履歴'), value: 'receipts', slot: 'receipts' as const },
   { label: t('版の履歴'), value: 'revisions', slot: 'revisions' as const },
 ])
+
+const secretOpen = ref(false)
+const menuItems = computed(() => [
+  binding.value?.suspended
+    ? { label: t('停止を解く'), icon: 'i-lucide-circle-play', disabled: busy.value, onSelect: () => onResume() }
+    : { label: t('停止'), icon: 'i-lucide-circle-pause', disabled: busy.value, onSelect: () => onSuspend() },
+  ...(isSignature.value
+    ? [
+        {
+          label: t('秘密を作り直す'),
+          icon: 'i-lucide-key-round',
+          disabled: busy.value,
+          onSelect: () => (secretOpen.value = true),
+        },
+      ]
+    : isSchedule.value
+      ? []
+      : [{ label: t('鍵を作り直す'), icon: 'i-lucide-key-round', disabled: busy.value, onSelect: () => onRotate() }]),
+  { label: t('削除'), icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => onDelete() },
+])
 </script>
 
 <template>
@@ -157,21 +177,13 @@ const tabs = computed(() => [
         </template>
         <template #right>
           <template v-if="binding">
-            <DBtn v-if="binding.suspended" color="neutral" variant="outline" :loading="busy" @click="onResume">
-              {{ $t('停止を解く') }}
-            </DBtn>
-            <DBtn v-else color="neutral" variant="outline" :loading="busy" @click="onSuspend">{{ $t('停止') }}</DBtn>
-            <TriggerBindingSecretDialog v-if="isSignature" :binding="binding" @rotated="onSecretRotated">
-              <template #trigger="{ on }">
-                <DBtn color="neutral" variant="outline" :loading="busy" v-on="on">{{ $t('秘密を作り直す') }}</DBtn>
-              </template>
-            </TriggerBindingSecretDialog>
-            <DBtn v-else-if="!isSchedule" color="neutral" variant="outline" :loading="busy" @click="onRotate">
-              {{ $t('鍵を作り直す') }}
-            </DBtn>
-            <DBtn color="error" variant="ghost" icon="i-lucide-trash-2" :aria-label="$t('削除')" @click="onDelete">
-              <span class="hidden sm:inline">{{ $t('削除') }}</span>
-            </DBtn>
+            <DMoreMenu :items="menuItems" :loading="busy" />
+            <TriggerBindingSecretDialog
+              v-if="isSignature"
+              v-model:open="secretOpen"
+              :binding="binding"
+              @rotated="onSecretRotated"
+            />
           </template>
         </template>
       </UDashboardNavbar>
@@ -182,8 +194,7 @@ const tabs = computed(() => [
         <UAlert
           v-if="binding.suspended"
           color="error"
-          variant="subtle"
-          icon="i-lucide-pause"
+          icon="i-lucide-circle-pause"
           :title="
             isSchedule ? $t('停止中です。予定時刻になっても動きません') : $t('停止中です。新しい要求を受け付けません')
           "
@@ -196,11 +207,10 @@ const tabs = computed(() => [
         <UAlert
           v-if="conflicted"
           color="warning"
-          variant="subtle"
           icon="i-lucide-refresh-cw"
           :title="$t('編集の間に、他の人が新しい版を作りました')"
           :actions="[
-            { label: $t('最新の状態を読み込む'), color: 'warning', variant: 'outline', onClick: reloadLatest },
+            { label: $t('最新の状態を読み込む'), color: 'neutral', variant: 'outline', onClick: reloadLatest },
           ]"
         />
         <IntegrationIssuedSecret
@@ -217,7 +227,7 @@ const tabs = computed(() => [
           <dt class="text-muted">{{ $t('起動するタスク') }}</dt>
           <dd>
             <NuxtLink :to="backPath" class="text-primary">{{ binding.taskInfo.name }}</NuxtLink>
-            <UBadge v-if="binding.taskInfo.suspended" color="error" variant="subtle" size="sm" class="ml-1">
+            <UBadge v-if="binding.taskInfo.suspended" color="error" class="ml-1">
               {{ $t('タスクは停止中') }}
             </UBadge>
           </dd>

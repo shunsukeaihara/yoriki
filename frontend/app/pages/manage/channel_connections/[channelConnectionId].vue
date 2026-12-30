@@ -88,8 +88,7 @@ const onDelete = async () => {
         <UAlert
           v-if="connection?.suspended"
           color="error"
-          variant="subtle"
-          icon="i-lucide-pause"
+          icon="i-lucide-circle-pause"
           :title="$t('停止中です。この接続を使う出口へは投稿せず、回答も受け付けません')"
         />
         <ChannelConnectionReceiveUrl v-if="connection" :url="connection.receiveUrl" :extension="connection.extension" />
@@ -102,7 +101,7 @@ const onDelete = async () => {
       <!-- 削除はサーバー側でも権限を確認し、権限がなければ403になる -->
       <DBtn
         v-if="hasPermission(PermissionCode.DELETE_CHANNEL_CONNECTION)"
-        color="error"
+        color="neutral"
         variant="ghost"
         @click="onDelete"
       >

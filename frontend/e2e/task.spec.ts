@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { AUTH_FILE, expectFinished, fireSchedule, runStatus, uniqueWord } from './support'
+import { AUTH_FILE, chooseMenu, expectFinished, fireSchedule, runStatus, uniqueWord } from './support'
 
 // 確認用の社員の個人のタスク（seed_dev。docs/development.md §6.1）。依頼に偽の LLM の台本の語を書いて動きを選ぶ
 test.use({ storageState: AUTH_FILE })
@@ -175,11 +175,11 @@ test('個人のタスクを作って実行し、スケジュールの入口を�
   await expect(page.getByText('平日の10時にする')).toBeVisible()
 
   // 入口を削除し、タスクも削除すると一覧から消える
-  await page.getByRole('button', { name: '削除', exact: true }).click()
+  await chooseMenu(page, '削除')
   await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
   await expect(page).toHaveURL(/\/tasks\/[^/]+\?tab=triggers$/)
   await expect(page.getByRole('link', { name: schedule })).toBeHidden()
-  await page.getByRole('button', { name: '削除', exact: true }).click()
+  await chooseMenu(page, '削除')
   await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
   await expect(page).toHaveURL(/\/tasks$/)
   await expect(page.getByRole('link', { name, exact: true })).toBeHidden()
@@ -224,7 +224,7 @@ test('版の差分を見て、以前の版に戻せる', async ({ page }) => {
   await page.getByRole('tab', { name: '版の履歴' }).click()
   await expect(page.getByRole('row', { name: /今の版/ })).toContainText('版 1 の中身に戻す')
 
-  await page.getByRole('button', { name: '削除', exact: true }).click()
+  await chooseMenu(page, '削除')
   await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
   await expect(page).toHaveURL(/\/tasks$/)
 })

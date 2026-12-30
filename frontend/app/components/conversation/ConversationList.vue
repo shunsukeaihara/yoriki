@@ -36,21 +36,22 @@ const toggleArchived = async () => {
 </script>
 
 <template>
-  <div v-if="!collapsed" class="grid gap-0.5">
-    <div class="flex min-w-0 items-center justify-between gap-2 px-2 pt-2 pb-1">
+  <div v-if="!collapsed" class="grid grid-cols-1 gap-1">
+    <div class="flex h-8 min-w-0 items-center justify-between gap-2 ps-3">
       <span class="text-xs font-medium whitespace-nowrap text-muted">{{
         store.archived ? $t('アーカイブ') : $t('会話')
       }}</span>
       <DBtn
-        size="xs"
-        variant="link"
+        size="sm"
+        variant="ghost"
         color="neutral"
         :icon="store.archived ? 'i-lucide-arrow-left' : 'i-lucide-archive'"
-        :label="store.archived ? $t('戻る') : $t('アーカイブ')"
+        :aria-label="store.archived ? $t('会話の一覧へ戻る') : $t('アーカイブを見る')"
+        :title="store.archived ? $t('会話の一覧へ戻る') : $t('アーカイブを見る')"
         @click="toggleArchived"
       />
     </div>
-    <p v-if="store.archived && !store.loading && store.items.length === 0" class="px-2 py-1.5 text-sm text-muted">
+    <p v-if="store.archived && !store.loading && store.items.length === 0" class="px-3 py-1 text-sm text-muted">
       {{ $t('アーカイブした会話はありません') }}
     </p>
     <NuxtLink
@@ -58,21 +59,21 @@ const toggleArchived = async () => {
       :key="conversation.id"
       :to="`/conversations/${conversation.id}`"
       :class="[
-        'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-elevated',
+        'flex h-8 items-center gap-2 rounded-md px-3 text-sm hover:bg-elevated',
         conversation.id === currentId ? 'bg-elevated font-medium text-highlighted' : 'text-default',
       ]"
     >
       <UIcon
         v-if="conversation.task"
         name="i-lucide-messages-square"
-        class="size-3.5 shrink-0 text-muted"
+        class="size-4 shrink-0 text-muted"
         :aria-label="$t('修正チャット')"
       />
       <span class="flex-1 truncate">{{ conversation.title || $t('新しい会話') }}</span>
       <UIcon
         v-if="conversation.handlesSensitiveData"
         name="i-lucide-shield"
-        class="size-3.5 shrink-0 text-muted"
+        class="size-4 shrink-0 text-muted"
         :aria-label="$t('個人情報・機密情報を扱う')"
       />
       <UIcon
@@ -84,7 +85,7 @@ const toggleArchived = async () => {
       <UIcon
         v-else-if="conversation.activeRun"
         name="i-lucide-loader-circle"
-        class="size-4 shrink-0 animate-spin text-primary"
+        class="size-4 shrink-0 animate-spin text-info"
         :aria-label="conversation.activeRun.statusDisplay"
       />
     </NuxtLink>

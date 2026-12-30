@@ -72,15 +72,11 @@ const onCreated = (task: TaskDetail) => navigateTo(`/tasks/${task.id}`)
     </template>
     <template #body>
       <UContainer>
-        <p class="mb-4 text-sm text-muted">
-          {{
-            $t(
-              '決まった依頼文・Skill・モデルで動く業務です。画面からの手動実行やWebhookで起動し、結果を通知先へ送ります。ここには管理できるタスクだけが出ます',
-            )
-          }}
-        </p>
+        <ListPageHeader
+          :description="$t('決まった依頼を、手動・Webhook・スケジュールで動かします。管理できるタスクだけが出ます')"
+        />
         <div class="mb-4 flex flex-wrap items-center gap-4">
-          <DSelectButton v-model="scopeTab" :label="$t('範囲')" :show-label="false" :items="scopeTabs" />
+          <DSelectButton v-model="scopeTab" :label="$t('範囲')" :show-label="false" :items="scopeTabs" class="w-auto" />
           <DSelect
             v-if="params.scope === TaskScope.DEPARTMENT"
             v-model="params.department"
@@ -100,10 +96,10 @@ const onCreated = (task: TaskDetail) => navigateTo(`/tasks/${task.id}`)
 
         <DDataTable v-model:reload-key="reloadKey" :columns="columns" :fetch="api.tasks().list" :params="params">
           <template #name-cell="{ row }">
-            <div class="flex flex-wrap items-center gap-1.5">
+            <div class="flex flex-wrap items-center gap-2">
               <NuxtLink :to="`/tasks/${row.original.id}`" class="text-primary">{{ row.original.name }}</NuxtLink>
-              <UBadge v-if="row.original.suspended" color="error" variant="subtle" size="sm">{{ $t('停止中') }}</UBadge>
-              <UBadge v-if="row.original.handlesSensitiveData" color="warning" variant="subtle" size="sm">
+              <UBadge v-if="row.original.suspended" color="error">{{ $t('停止中') }}</UBadge>
+              <UBadge v-if="row.original.handlesSensitiveData" color="warning">
                 {{ $t('機密') }}
               </UBadge>
             </div>
@@ -119,15 +115,16 @@ const onCreated = (task: TaskDetail) => navigateTo(`/tasks/${task.id}`)
             <p class="line-clamp-2 max-w-md whitespace-normal text-sm text-muted">{{ row.original.description }}</p>
           </template>
           <template #triggers-cell="{ row }">
-            <div class="grid gap-0.5 text-sm">
-              <span v-for="trigger in row.original.triggers" :key="trigger.id">
-                <UIcon name="i-lucide-webhook" class="align-middle" /> {{ trigger.name }}
+            <div class="grid gap-1 text-sm">
+              <span v-for="trigger in row.original.triggers" :key="trigger.id" class="flex items-center gap-1">
+                <UIcon name="i-lucide-webhook" class="size-4 shrink-0 text-muted" /> {{ trigger.name }}
               </span>
-              <span v-if="row.original.destinationInfo">
-                <UIcon name="i-lucide-send" class="align-middle" /> {{ row.original.destinationInfo.name }}
+              <span v-if="row.original.destinationInfo" class="flex items-center gap-1">
+                <UIcon name="i-lucide-send" class="size-4 shrink-0 text-muted" />
+                {{ row.original.destinationInfo.name }}
               </span>
-              <span v-if="row.original.interactionDestinationInfo">
-                <UIcon name="i-lucide-message-square" class="align-middle" />
+              <span v-if="row.original.interactionDestinationInfo" class="flex items-center gap-1">
+                <UIcon name="i-lucide-message-square" class="size-4 shrink-0 text-muted" />
                 {{ row.original.interactionDestinationInfo.name }}
               </span>
             </div>

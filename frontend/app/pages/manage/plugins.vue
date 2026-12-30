@@ -85,13 +85,8 @@ const setEnabled = async (plugin: PluginInfo, enabled: boolean) => {
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('Plugin')"
-        :description="
-          $t(
-            'サーバーに配備した拡張（入口・出口・保存先・Connector）です。本体のものと、自社で足したものが並びます。自社のPluginは、見つかったときは停止の状態なので、確かめてから有効にします',
-          )
-        "
+      <ListPageHeader
+        :description="$t('入口・出口・保存先・Connectorの拡張です。自社のPluginは、確かめてから有効にします')"
       />
 
       <TableSearchForm :reload="reload" :clear="clearParams">
@@ -110,7 +105,7 @@ const setEnabled = async (plugin: PluginInfo, enabled: boolean) => {
 
       <DDataTable v-model:reload-key="reloadKey" :columns="columns" :fetch="api.manage.plugins().list" :params="params">
         <template #name-cell="{ row }">
-          <div class="grid gap-0.5">
+          <div class="grid gap-1">
             <span class="font-medium">{{ row.original.name }}</span>
             <span class="font-mono text-xs text-muted">{{ row.original.id }}</span>
             <span v-if="row.original.problem" class="text-xs text-error whitespace-pre-wrap">
@@ -126,20 +121,20 @@ const setEnabled = async (plugin: PluginInfo, enabled: boolean) => {
         </template>
         <template #extensions-cell="{ row }">
           <div class="flex flex-wrap gap-1">
-            <UBadge v-for="e in row.original.extensions" :key="e.id" color="neutral" variant="subtle" size="sm">
+            <UBadge v-for="e in row.original.extensions" :key="e.id" color="neutral">
               {{ typeLabels[e.type] ?? e.type }}
             </UBadge>
-            <UBadge v-if="!row.original.builtin" color="primary" variant="subtle" size="sm">{{ $t('自社') }}</UBadge>
+            <UBadge v-if="!row.original.builtin" color="neutral">{{ $t('自社') }}</UBadge>
           </div>
         </template>
         <template #version-cell="{ row }">
           <span class="font-mono text-xs">{{ row.original.version }}</span>
         </template>
         <template #usable-cell="{ row }">
-          <UBadge :color="state(row.original).color" variant="subtle">{{ state(row.original).label }}</UBadge>
+          <UBadge :color="state(row.original).color">{{ state(row.original).label }}</UBadge>
         </template>
         <template #failures-cell="{ row }">
-          <span v-if="failureCount(row.original) === 0" class="text-dimmed">0</span>
+          <span v-if="failureCount(row.original) === 0" class="text-muted">0</span>
           <UTooltip v-else :text="lastFailure(row.original)?.lastError ?? ''">
             <span class="text-error">
               {{ failureCount(row.original) }}
@@ -156,7 +151,7 @@ const setEnabled = async (plugin: PluginInfo, enabled: boolean) => {
             <DBtn
               v-if="row.original.enabled"
               size="sm"
-              color="error"
+              color="neutral"
               variant="outline"
               :loading="busy === row.original.id"
               @click="setEnabled(row.original, false)"

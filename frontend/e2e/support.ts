@@ -106,3 +106,9 @@ export const fireSchedule = (page: Page, triggerId: string) =>
     const response = await fetch(path, { method: 'POST', headers: { 'X-CSRFToken': token } })
     return { status: response.status, body: await response.json() }
   }, `/api/dev/schedules/${triggerId}/fire/`)
+
+/** 画面の上部の「…」のメニューから操作を選ぶ */
+export async function chooseMenu(page: Page, name: string) {
+  await page.getByRole('button', { name: 'メニュー', exact: true }).click()
+  await page.getByRole('menuitem', { name, exact: true }).click()
+}

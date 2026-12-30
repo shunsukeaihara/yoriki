@@ -193,21 +193,21 @@ const unsentNotice = computed(() => {
   <div class="grid gap-3">
     <div class="flex flex-wrap items-center gap-2 text-sm">
       <RunStatusBadge :run="run" data-testid="run-status" />
-      <UBadge v-if="run.kind === RunKind.SKILL_EDIT" color="warning" variant="subtle" icon="i-lucide-pencil">
+      <UBadge v-if="run.kind === RunKind.SKILL_EDIT" color="warning" icon="i-lucide-pencil">
         {{ $t('Skillの編集') }}
       </UBadge>
-      <UBadge v-if="run.kind === RunKind.TASK_EDIT" color="warning" variant="subtle" icon="i-lucide-pencil">
+      <UBadge v-if="run.kind === RunKind.TASK_EDIT" color="warning" icon="i-lucide-pencil">
         {{ $t('タスクの編集') }}
       </UBadge>
-      <UBadge v-if="run.taskInfo" color="info" variant="subtle" icon="i-lucide-workflow">
+      <UBadge v-if="run.taskInfo" color="info" icon="i-lucide-workflow">
         {{ $t('タスク「{name}」・版 {number}', { name: run.taskInfo.name, number: run.taskInfo.number }) }}
       </UBadge>
       <UChatShimmer v-if="run.status === RunStatus.RUNNING && !streamingText" :text="$t('作業しています')" />
       <!-- 裏の作業（design.md §11.2）。1つずつ止める操作は置かない -->
-      <UBadge v-if="liveSubagents" color="primary" variant="outline" size="sm" icon="i-lucide-bot">
+      <UBadge v-if="liveSubagents" color="neutral" variant="outline" icon="i-lucide-bot">
         {{ $t('サブエージェント {n}件が作業中', { n: liveSubagents }) }}
       </UBadge>
-      <span class="text-xs text-dimmed"
+      <span class="text-xs text-muted"
         >{{ run.modelProfileName }}<template v-if="run.effort"> · {{ run.effort }}</template
         ><template v-if="run.cost !== null">
           · <RunCost :cost="run.cost" :limit="run.costLimit" :estimated="run.costEstimated" /></template
@@ -217,7 +217,6 @@ const unsentNotice = computed(() => {
     <UAlert
       v-if="run.status === RunStatus.FAILED"
       color="error"
-      variant="subtle"
       icon="i-lucide-circle-x"
       :title="run.endReasonDisplay || run.statusDisplay"
       :description="run.error || undefined"
@@ -227,7 +226,7 @@ const unsentNotice = computed(() => {
     <ul v-if="run.skills.length" class="flex flex-wrap gap-1">
       <li v-for="skill in run.skills" :key="skill.skill">
         <UTooltip :text="skill.chosen ? $t('指定したSkill') : $t('エージェントが選んだSkill')">
-          <UBadge :variant="skill.chosen ? 'subtle' : 'outline'" color="primary" size="sm" icon="i-lucide-sparkles">
+          <UBadge :variant="skill.chosen ? 'soft' : 'outline'" color="neutral" icon="i-lucide-book-open-check">
             {{ $t('{name}（第{number}版）', { name: skill.name, number: skill.number }) }}
           </UBadge>
         </UTooltip>
@@ -248,7 +247,7 @@ const unsentNotice = computed(() => {
           v-if="partFailed"
           variant="link"
           color="warning"
-          size="xs"
+          size="sm"
           class="px-0"
           icon="i-lucide-refresh-cw"
           @click="refreshParts"
@@ -267,7 +266,7 @@ const unsentNotice = computed(() => {
           {{ $t('作業の記録') }}
         </DBtn>
         <template #content>
-          <div class="mt-2 border-l-2 border-default pl-3">
+          <div class="mt-2 border-l border-default pl-4">
             <USkeleton v-if="loading && !events.length" class="h-6 w-48" />
             <template v-else>
               <RunEventLog :events="events" :script-calls="scriptCalls" :subagents="subagents" />
@@ -275,7 +274,7 @@ const unsentNotice = computed(() => {
                 v-if="partFailed"
                 variant="link"
                 color="warning"
-                size="xs"
+                size="sm"
                 class="px-0"
                 icon="i-lucide-refresh-cw"
                 @click="refreshParts"
@@ -323,7 +322,6 @@ const unsentNotice = computed(() => {
       <UAlert
         v-if="clarification.kind === ClarificationKind.EVALUATION"
         color="primary"
-        variant="subtle"
         icon="i-lucide-flask-conical"
         :title="
           $t('SkillのDraftを評価しています（{n}件）。終わると作業を再開します', { n: clarification.target?.cases ?? 0 })

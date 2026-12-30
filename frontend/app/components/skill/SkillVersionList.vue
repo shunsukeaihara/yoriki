@@ -35,8 +35,8 @@ const toggle = async (number: number) => {
     <UCard v-for="v in versions" :key="v.id" :ui="{ body: 'p-3 sm:p-3' }">
       <div class="flex flex-wrap items-center gap-2">
         <span class="font-semibold">{{ $t('版 {number}', { number: v.number }) }}</span>
-        <UBadge v-if="v.number === skill.version" color="primary" variant="subtle" size="sm">{{ $t('公開中') }}</UBadge>
-        <UBadge v-if="v.rolledBackFrom" color="neutral" variant="subtle" size="sm">
+        <UBadge v-if="v.number === skill.version" color="success">{{ $t('公開中') }}</UBadge>
+        <UBadge v-if="v.rolledBackFrom" color="neutral">
           {{ $t('版 {number} に戻した', { number: v.rolledBackFrom }) }}
         </UBadge>
         <span class="text-xs text-muted">

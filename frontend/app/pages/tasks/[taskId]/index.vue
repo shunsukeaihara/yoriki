@@ -170,6 +170,14 @@ const onChatLaunch = async (value: boolean) => {
   }
 }
 
+// 毎回は使わない操作。停止中は、再開を上部の警告にも出す
+const menuItems = computed(() => [
+  task.value?.suspended
+    ? { label: t('再開'), icon: 'i-lucide-circle-play', disabled: changing.value, onSelect: onSuspend }
+    : { label: t('停止'), icon: 'i-lucide-circle-pause', disabled: changing.value, onSelect: onSuspend },
+  { label: t('削除'), icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: onDelete },
+])
+
 const onDelete = async () => {
   const ok = await confirm({
     title: t('タスクを削除しますか？'),
@@ -214,6 +222,7 @@ const onDelete = async () => {
                 <UTooltip :text="$t('会話の中でタスクを動かし、作業を見ながら直します（結果は通知先に送りません）')">
                   <DBtn
                     icon="i-lucide-messages-square"
+                    color="neutral"
                     variant="outline"
                     :disabled="!task.version || formRef?.dirty || conflicted"
                     :aria-label="$t('修正チャット')"
@@ -224,19 +233,7 @@ const onDelete = async () => {
                 </UTooltip>
               </template>
             </TaskFixChatDialog>
-            <DBtn
-              :color="task.suspended ? 'primary' : 'error'"
-              variant="ghost"
-              :icon="task.suspended ? 'i-lucide-play-circle' : 'i-lucide-octagon-pause'"
-              :loading="changing"
-              :aria-label="task.suspended ? $t('再開') : $t('停止')"
-              @click="onSuspend"
-            >
-              <span class="hidden sm:inline">{{ task.suspended ? $t('再開') : $t('停止') }}</span>
-            </DBtn>
-            <DBtn color="error" variant="ghost" icon="i-lucide-trash-2" :aria-label="$t('削除')" @click="onDelete">
-              <span class="hidden sm:inline">{{ $t('削除') }}</span>
-            </DBtn>
+            <DMoreMenu :items="menuItems" :loading="changing" />
           </template>
         </template>
       </UDashboardNavbar>
@@ -244,25 +241,26 @@ const onDelete = async () => {
 
     <template #body>
       <UContainer v-if="task" class="grid max-w-4xl min-w-0 gap-4">
-        <div class="flex flex-wrap items-center gap-2 text-sm">
-          <UBadge color="neutral" variant="subtle">{{ task.scopeDisplay }}</UBadge>
-          <span v-if="task.scope !== TaskScope.COMPANY" class="text-muted">{{ taskOwnerLabel(task, t) }}</span>
-          <UBadge color="primary" variant="subtle">{{ $t('版 {number}', { number: task.version }) }}</UBadge>
-          <UBadge v-if="task.handlesSensitiveData" color="warning" variant="subtle" icon="i-lucide-shield">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+          <span>{{ task.scopeDisplay }}</span>
+          <span v-if="task.scope !== TaskScope.COMPANY">{{ taskOwnerLabel(task, t) }}</span>
+          <span>{{ $t('版 {number}', { number: task.version }) }}</span>
+          <UBadge v-if="task.handlesSensitiveData" color="warning" icon="i-lucide-shield">
             {{ $t('機密') }}
           </UBadge>
         </div>
         <UAlert
           v-if="task.suspended"
           color="error"
-          variant="subtle"
-          icon="i-lucide-octagon-pause"
+          icon="i-lucide-circle-pause"
           :title="$t('停止中です。手動実行も入口（Webhook・スケジュール）からの起動も受け付けません')"
+          :actions="[
+            { label: $t('再開'), color: 'neutral', variant: 'outline', loading: changing, onClick: onSuspend },
+          ]"
         />
         <UAlert
           v-if="task.problems.length"
           color="warning"
-          variant="subtle"
           icon="i-lucide-triangle-alert"
           :title="
             $t(
@@ -274,7 +272,6 @@ const onDelete = async () => {
         <UAlert
           v-if="triggersToRotate.length"
           color="warning"
-          variant="subtle"
           icon="i-lucide-key-round"
           :title="$t('鍵の作り直しを確かめてください')"
           :description="
@@ -283,35 +280,17 @@ const onDelete = async () => {
             })
           "
           :actions="[
-            { label: $t('入口を見る'), color: 'warning', variant: 'outline', onClick: () => (tab = 'triggers') },
+            { label: $t('入口を見る'), color: 'neutral', variant: 'outline', onClick: () => (tab = 'triggers') },
           ]"
         />
-
-        <div v-if="task.scope !== TaskScope.SYSTEM" class="grid gap-1 rounded-md border border-default p-3 text-sm">
-          <DSwitch
-            :model-value="task.chatLaunchable"
-            :label="$t('チャットから起動できる')"
-            :disabled="changingChatLaunch"
-            @update:model-value="onChatLaunch"
-          />
-          <p class="text-xs text-muted">
-            {{ chatLaunchLabel }}
-            <template v-if="task.scope !== TaskScope.PERSONAL">{{
-              $t(
-                '起動した人が使うSkill・Connectorをすべて使えなければ断ります。入力と処理の記録はタスクの管理者も見られます',
-              )
-            }}</template>
-          </p>
-        </div>
 
         <UAlert
           v-if="conflicted"
           color="warning"
-          variant="subtle"
           icon="i-lucide-refresh-cw"
           :title="$t('編集の間に、他の人がタスクを保存しました')"
           :actions="[
-            { label: $t('最新の状態を読み込む'), color: 'warning', variant: 'outline', onClick: reloadLatest },
+            { label: $t('最新の状態を読み込む'), color: 'neutral', variant: 'outline', onClick: reloadLatest },
           ]"
         />
         <UTabs
@@ -323,6 +302,22 @@ const onDelete = async () => {
         >
           <template #settings>
             <div class="grid gap-4 pt-4">
+              <div v-if="task.scope !== TaskScope.SYSTEM" class="grid gap-1">
+                <DSwitch
+                  :model-value="task.chatLaunchable"
+                  :label="$t('チャットから起動できる')"
+                  :disabled="changingChatLaunch"
+                  @update:model-value="onChatLaunch"
+                />
+                <p class="text-xs text-muted">
+                  {{ chatLaunchLabel }}
+                  <template v-if="task.scope !== TaskScope.PERSONAL">{{
+                    $t(
+                      '起動した人が使うSkill・Connectorをすべて使えなければ断ります。入力と処理の記録はタスクの管理者も見られます',
+                    )
+                  }}</template>
+                </p>
+              </div>
               <TaskForm ref="formRef" :task="task" @updated="onUpdated" @failed="onFailed" />
               <div class="flex flex-wrap items-center justify-end gap-2 border-t border-default pt-4">
                 <span v-if="formRef?.dirty" class="text-xs text-warning">{{ $t('保存していない変更があります') }}</span>

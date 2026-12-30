@@ -20,7 +20,7 @@ const exportCsv = async () => {
 </script>
 
 <template>
-  <DBtn icon="i-lucide-download" color="neutral" variant="outline" size="sm" :loading="exporting" @click="exportCsv()">
+  <DBtn icon="i-lucide-download" color="neutral" variant="outline" :loading="exporting" @click="exportCsv()">
     {{ label ?? $t('CSVで書き出す') }}
   </DBtn>
 </template>

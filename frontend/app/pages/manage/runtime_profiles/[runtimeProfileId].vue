@@ -96,17 +96,15 @@ const tabs = computed(() => [
             <UAlert
               v-if="conflicted"
               color="warning"
-              variant="subtle"
               icon="i-lucide-refresh-cw"
               :title="$t('編集の間に、他の人が新しい版を作りました')"
               :actions="[
-                { label: $t('最新の状態を読み込む'), color: 'warning', variant: 'outline', onClick: reloadLatest },
+                { label: $t('最新の状態を読み込む'), color: 'neutral', variant: 'outline', onClick: reloadLatest },
               ]"
             />
             <UAlert
               v-if="profile?.isDefault"
               color="primary"
-              variant="subtle"
               icon="i-lucide-star"
               :title="$t('既定のRuntime Profileです。コマンドを使う実行は、始まった時点のこの版を使います')"
             />
@@ -122,7 +120,12 @@ const tabs = computed(() => [
     </template>
     <template #footer>
       <!-- 削除・既定の変更はサーバー側でも権限を確認し、権限がなければ403になる -->
-      <DBtn v-if="hasPermission(PermissionCode.DELETE_RUNTIME_PROFILE)" color="error" variant="ghost" @click="onDelete">
+      <DBtn
+        v-if="hasPermission(PermissionCode.DELETE_RUNTIME_PROFILE)"
+        color="neutral"
+        variant="ghost"
+        @click="onDelete"
+      >
         {{ $t('削除') }}
       </DBtn>
       <template v-if="hasPermission(PermissionCode.CHANGE_RUNTIME_PROFILE)">

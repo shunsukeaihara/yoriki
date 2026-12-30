@@ -19,6 +19,7 @@ const props = withDefaults(
   }>(),
   { showLabel: true, required: false },
 )
+const fullWidth = inject(fieldFullWidthKey, false)
 const error = useFieldError(() => props.errorMessages)
 </script>
 
@@ -30,7 +31,7 @@ const error = useFieldError(() => props.errorMessages)
     :help="hint"
     :error="error"
     :required="required"
-    :class="['w-full max-w-96', props.class]"
+    :class="['w-full', fullWidth ? undefined : 'max-w-96', props.class]"
     :ui="{ error: 'whitespace-pre-line' }"
   >
     <template v-if="$slots.label" #label><slot name="label" /></template>

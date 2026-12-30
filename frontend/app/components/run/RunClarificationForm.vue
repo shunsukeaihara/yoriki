@@ -68,7 +68,7 @@ const canPost = computed(() =>
     <DFormAlert :errors="alertErrors" />
     <div v-for="(question, index) in clarification.questions" :key="index" class="grid gap-2">
       <div class="flex items-center gap-2">
-        <UBadge v-if="question.header" color="neutral" variant="subtle">{{ question.header }}</UBadge>
+        <UBadge v-if="question.header" color="neutral">{{ question.header }}</UBadge>
         <p class="text-sm font-medium whitespace-pre-wrap">{{ question.question }}</p>
       </div>
       <DCheckboxGroup

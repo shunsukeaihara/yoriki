@@ -29,10 +29,7 @@ const columns: TableColumn<ModelProfile>[] = [
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('モデル設定')"
-        :description="$t('Agentが選ぶモデルです。中身を変えて保存すると新しい版になり、履歴が残ります')"
-      >
+      <ListPageHeader :description="$t('エージェントが使うモデルです。保存のたびに新しい版になります')">
         <template #end>
           <ModelProfileDialog v-if="hasPermission(PermissionCode.ADD_MODEL_PROFILE)" @saved="reload">
             <template #trigger="{ on }">
@@ -40,7 +37,7 @@ const columns: TableColumn<ModelProfile>[] = [
             </template>
           </ModelProfileDialog>
         </template>
-      </ListPageTitle>
+      </ListPageHeader>
 
       <TableSearchForm :reload="reload" :clear="clearParams">
         <DTextField v-model="params.name" :label="$t('名前')" />
@@ -72,7 +69,7 @@ const columns: TableColumn<ModelProfile>[] = [
           <span class="font-mono">{{ row.original.modelName }}</span>
         </template>
         <template #isActive-cell="{ row }">
-          <UBadge :color="row.original.isActive ? 'success' : 'neutral'" variant="subtle">
+          <UBadge :color="row.original.isActive ? 'success' : 'neutral'">
             {{ row.original.isActive ? $t('有効') : $t('無効') }}
           </UBadge>
         </template>

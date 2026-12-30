@@ -6,7 +6,6 @@ const active = computed(() => isActiveRun(props.run))
 <template>
   <UBadge
     :color="runStatusColor(run.status)"
-    variant="subtle"
     :icon="active ? 'i-lucide-loader-circle' : undefined"
     :ui="{ leadingIcon: 'animate-spin' }"
   >

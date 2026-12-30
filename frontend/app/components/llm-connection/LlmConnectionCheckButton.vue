@@ -30,7 +30,6 @@ const onCheck = async () => {
     <UAlert
       v-if="result?.ok"
       color="success"
-      variant="subtle"
       icon="i-lucide-circle-check"
       :title="$t('接続できました')"
       :description="$t('使えるモデル：{count}件', { count: result.models.length })"
@@ -38,13 +37,12 @@ const onCheck = async () => {
     <UAlert
       v-else-if="result"
       color="error"
-      variant="subtle"
       icon="i-lucide-circle-x"
       :title="$t('接続できませんでした')"
       :description="result.detail"
     />
     <div v-if="result?.ok && result.models.length" class="flex max-h-48 flex-wrap gap-1 overflow-y-auto">
-      <UBadge v-for="name in result.models" :key="name" color="neutral" variant="subtle">{{ name }}</UBadge>
+      <UBadge v-for="name in result.models" :key="name" color="neutral">{{ name }}</UBadge>
     </div>
   </div>
 </template>

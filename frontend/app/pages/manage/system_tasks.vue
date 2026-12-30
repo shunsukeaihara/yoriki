@@ -31,12 +31,7 @@ const onCreated = (task: TaskDetail) => navigateTo(`/tasks/${task.id}`)
 
 <template>
   <UContainer>
-    <ListPageTitle
-      :title="$t('システムのタスク')"
-      :description="
-        $t('システムのSkillを使うタスクです。業務画面の一覧には出しません。中身はタスクの画面で編集・実行します')
-      "
-    >
+    <ListPageHeader :description="$t('システムのSkillを使うタスクです。業務画面には出ません')">
       <template #end>
         <TaskCreateDialog :scopes="[TaskScope.SYSTEM]" @created="onCreated">
           <template #trigger="{ on }">
@@ -44,7 +39,7 @@ const onCreated = (task: TaskDetail) => navigateTo(`/tasks/${task.id}`)
           </template>
         </TaskCreateDialog>
       </template>
-    </ListPageTitle>
+    </ListPageHeader>
 
     <TableSearchForm :reload="reload" :clear="clearParams">
       <DTextField v-model="params.name" :label="$t('名前')" />
@@ -52,9 +47,9 @@ const onCreated = (task: TaskDetail) => navigateTo(`/tasks/${task.id}`)
 
     <DDataTable v-model:reload-key="reloadKey" :columns="columns" :fetch="api.tasks().list" :params="params">
       <template #name-cell="{ row }">
-        <div class="flex flex-wrap items-center gap-1.5">
+        <div class="flex flex-wrap items-center gap-2">
           <NuxtLink :to="`/tasks/${row.original.id}`" class="text-primary">{{ row.original.name }}</NuxtLink>
-          <UBadge v-if="row.original.suspended" color="error" variant="subtle" size="sm">{{ $t('停止中') }}</UBadge>
+          <UBadge v-if="row.original.suspended" color="error">{{ $t('停止中') }}</UBadge>
         </div>
       </template>
       <template #version-cell="{ row }">{{ $t('版 {number}', { number: row.original.version }) }}</template>

@@ -71,14 +71,7 @@ const onCreated = (connector: Connector) => {
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('Connector')"
-        :description="
-          $t(
-            '社内DBのうち、エージェントが読み取れる範囲です。接続先の上で公開する表・ビューを決めます。部門のConnectorはその部門の社員が、全社のConnectorは全社員が会話で使い、システムのConnectorはシステムのタスクだけが使います。表や上限を変えて保存すると新しい版になります',
-          )
-        "
-      >
+      <ListPageHeader :description="$t('社内DBのうち、エージェントが読み取れる表・ビューと、使える人を決めます')">
         <template #end>
           <!-- 作成はサーバー側でも権限を確認し、なければ403になる -->
           <ConnectorDialog v-if="hasPermission(PermissionCode.ADD_CONNECTOR)" @saved="onCreated">
@@ -87,7 +80,7 @@ const onCreated = (connector: Connector) => {
             </template>
           </ConnectorDialog>
         </template>
-      </ListPageTitle>
+      </ListPageHeader>
 
       <TableSearchForm :reload="reload" :clear="clearParams">
         <DTextField v-model="params.name" :label="$t('名前')" />
@@ -120,7 +113,7 @@ const onCreated = (connector: Connector) => {
           <NuxtLink :to="`/manage/connectors/${row.original.id}`" class="text-primary">
             {{ row.original.name }}
           </NuxtLink>
-          <UBadge v-if="row.original.isSensitive" color="warning" variant="subtle" size="sm" class="ml-2">
+          <UBadge v-if="row.original.isSensitive" color="warning" class="ml-2">
             {{ $t('機密') }}
           </UBadge>
         </template>
@@ -144,7 +137,7 @@ const onCreated = (connector: Connector) => {
           {{ $t('{count}件', { count: row.original.tables?.length ?? 0 }) }}
         </template>
         <template #isActive-cell="{ row }">
-          <UBadge :color="row.original.isActive ? 'success' : 'neutral'" variant="subtle">
+          <UBadge :color="row.original.isActive ? 'success' : 'neutral'">
             {{ row.original.isActive ? $t('有効') : $t('無効') }}
           </UBadge>
         </template>

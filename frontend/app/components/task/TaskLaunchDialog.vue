@@ -57,7 +57,7 @@ const unknown = (values: TaskRunInputs) => {
     <template #content>
       <template v-if="props.task">
         <p v-if="props.task.description" class="mb-2 text-sm whitespace-pre-wrap">{{ props.task.description }}</p>
-        <ul class="mb-4 grid list-disc gap-1 ps-5 text-sm text-muted">
+        <ul class="mb-4 grid list-disc gap-1 ps-6 text-sm text-muted">
           <li>{{ $t('タスクの今の版（版 {number}）で、あなたの権限で動かします', { number: props.task.version }) }}</li>
           <li>{{ $t('この会話の内容は渡しません。タスクに渡すのは下の入力だけです') }}</li>
           <li>{{ $t('結果はこの会話にカードで出します（タスクに通知先があれば、そこにも送ります）') }}</li>

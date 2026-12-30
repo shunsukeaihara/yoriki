@@ -36,7 +36,6 @@ const onCreated = (value: ManageUserCreated) => {
         <UAlert
           v-else
           color="info"
-          variant="subtle"
           :description="
             $t(
               'SSOが有効なので、招待のリンクはありません。本人がSSOで初めてログインしたときに、このアカウントに紐付きます',

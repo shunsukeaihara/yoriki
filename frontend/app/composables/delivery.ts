@@ -29,7 +29,7 @@ export const deliveryStatusColor = (status: DeliveryStatusEnum) => {
     case DeliveryStatus.CANCELLED:
       return 'neutral'
     default:
-      return 'primary'
+      return 'info'
   }
 }
 

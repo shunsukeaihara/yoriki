@@ -36,13 +36,8 @@ const columns: TableColumn<ChannelConnection>[] = [
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('連携の接続')"
-        :description="
-          $t(
-            'SlackのアプリのWorkspace、DiscordのBotのサーバーごとの資格情報です。エージェントには見せません。この接続の上に、質問と報告を投稿するチャネルを「出口」として登録します',
-          )
-        "
+      <ListPageHeader
+        :description="$t('SlackのWorkspaceやDiscordのサーバーの資格情報です。エージェントには見せません')"
       >
         <template #end>
           <!-- 作成はサーバー側でも権限を確認し、なければ403になる -->
@@ -52,7 +47,7 @@ const columns: TableColumn<ChannelConnection>[] = [
             </template>
           </ChannelConnectionDialog>
         </template>
-      </ListPageTitle>
+      </ListPageHeader>
 
       <TableSearchForm :reload="reload" :clear="clearParams">
         <DTextField v-model="params.search" :label="$t('名前')" />
@@ -76,7 +71,7 @@ const columns: TableColumn<ChannelConnection>[] = [
           <div class="font-mono text-xs text-muted">{{ row.original.workspaceId }}</div>
         </template>
         <template #suspended-cell="{ row }">
-          <UBadge :color="row.original.suspended ? 'error' : 'success'" variant="subtle">
+          <UBadge :color="row.original.suspended ? 'error' : 'success'">
             {{ row.original.suspended ? $t('停止中') : $t('動いている') }}
           </UBadge>
         </template>

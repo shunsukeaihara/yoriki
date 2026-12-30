@@ -258,7 +258,7 @@ export const EvaluationVerdict = {
 export const MAX_CASES_PER_EVALUATION = 10
 
 export const evaluationStatusColor = (status: EvaluationStatusEnum) =>
-  status === EvaluationStatus.RUNNING ? 'primary' : status === EvaluationStatus.FINISHED ? 'success' : 'neutral'
+  status === EvaluationStatus.RUNNING ? 'info' : status === EvaluationStatus.FINISHED ? 'success' : 'neutral'
 
 export const evaluationVerdictColor = (verdict: EvaluationVerdictEnum | null | undefined) => {
   if (verdict === EvaluationVerdict.BETTER) return 'success' as const

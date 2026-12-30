@@ -30,16 +30,16 @@ const onOpen = async (open: boolean) => {
       <div v-else class="grid gap-6">
         <p v-if="revision.changeReason" class="whitespace-pre-wrap text-sm">{{ revision.changeReason }}</p>
         <section v-if="revision.base" class="grid gap-3">
-          <h3 class="text-sm font-semibold text-muted">
+          <h3 class="text-sm font-semibold text-highlighted">
             {{ $t('版 {number} からの変更', { number: revision.base }) }}
           </h3>
           <TaskRevisionChanges :changes="revision.changes" />
         </section>
         <section class="grid gap-3">
-          <h3 class="text-sm font-semibold text-muted">{{ $t('中身') }}</h3>
+          <h3 class="text-sm font-semibold text-highlighted">{{ $t('中身') }}</h3>
           <div v-for="content in revision.contents" :key="content.field" class="grid min-w-0 gap-1">
-            <h4 class="text-sm font-semibold">{{ taskRevisionFieldLabel(content.field, $t) }}</h4>
-            <p v-if="!content.values.length" class="text-sm text-dimmed">—</p>
+            <h4 class="text-sm font-semibold text-highlighted">{{ taskRevisionFieldLabel(content.field, $t) }}</h4>
+            <p v-if="!content.values.length" class="text-sm text-muted">—</p>
             <template v-else-if="content.isText">
               <pre
                 v-for="value in content.values"
@@ -47,7 +47,7 @@ const onOpen = async (open: boolean) => {
                 class="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-elevated p-2 text-xs"
                 >{{ value }}</pre>
             </template>
-            <ul v-else class="grid gap-0.5 text-sm">
+            <ul v-else class="grid gap-1 text-sm">
               <li v-for="value in content.values" :key="value" class="break-words">{{ value }}</li>
             </ul>
           </div>

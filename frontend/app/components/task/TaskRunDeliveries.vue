@@ -109,12 +109,12 @@ const retry = async (delivery: Delivery) => {
 
 <template>
   <div class="grid gap-3">
-    <p v-if="!loading && items.length === 0" class="text-sm text-dimmed">{{ $t('配信はありません') }}</p>
+    <p v-if="!loading && items.length === 0" class="text-sm text-muted">{{ $t('配信はありません') }}</p>
     <UCard v-for="delivery in items" :key="delivery.id" :ui="{ body: 'grid gap-2 p-3 sm:p-3' }">
       <div class="flex flex-wrap items-center gap-2">
         <UIcon :name="kindIcon(delivery.destination)" class="size-4 shrink-0 text-muted" />
         <span class="min-w-0 truncate text-sm font-medium">{{ delivery.destination.name }}</span>
-        <span class="text-xs text-dimmed">
+        <span class="text-xs text-muted">
           {{
             $t('{event}の通知・版 {number}', {
               event: eventLabels.get(delivery.eventType) ?? delivery.eventType,
@@ -122,7 +122,7 @@ const retry = async (delivery: Delivery) => {
             })
           }}
         </span>
-        <UBadge :color="deliveryStatusColor(delivery.status)" variant="subtle" size="sm" class="ms-auto">
+        <UBadge :color="deliveryStatusColor(delivery.status)" class="ms-auto">
           {{ delivery.statusDisplay }}
         </UBadge>
       </div>
@@ -143,7 +143,7 @@ const retry = async (delivery: Delivery) => {
           <dd class="break-all whitespace-pre-wrap text-error">{{ delivery.lastError }}</dd>
         </template>
       </dl>
-      <p v-if="delivery.status === DeliveryStatus.DELIVERED" class="text-xs text-dimmed">
+      <p v-if="delivery.status === DeliveryStatus.DELIVERED" class="text-xs text-muted">
         {{ $t('送り先が受け取ったことを表します。送り先での後の処理が終わったことは表しません') }}
       </p>
       <p v-else-if="delivery.status === DeliveryStatus.UNKNOWN" class="text-xs text-warning">
@@ -152,7 +152,7 @@ const retry = async (delivery: Delivery) => {
 
       <div class="flex flex-wrap items-center gap-2">
         <UCollapsible>
-          <DBtn variant="link" color="neutral" size="xs" class="px-0" trailing-icon="i-lucide-chevron-down">
+          <DBtn variant="link" color="neutral" size="sm" class="px-0" trailing-icon="i-lucide-chevron-down">
             {{ $t('送った内容') }}
           </DBtn>
           <template #content>
@@ -162,20 +162,20 @@ const retry = async (delivery: Delivery) => {
           </template>
         </UCollapsible>
         <UCollapsible v-if="delivery.attempts.length">
-          <DBtn variant="link" color="neutral" size="xs" class="px-0" trailing-icon="i-lucide-chevron-down">
+          <DBtn variant="link" color="neutral" size="sm" class="px-0" trailing-icon="i-lucide-chevron-down">
             {{ $t('送信の記録（{n}回）', { n: delivery.attempts.length }) }}
           </DBtn>
           <template #content>
-            <ol class="mt-1 grid gap-1.5 text-xs">
+            <ol class="mt-1 grid gap-2 text-xs">
               <li v-for="attempt in delivery.attempts" :key="attempt.number" class="rounded-md bg-muted p-2">
                 <div class="flex flex-wrap gap-x-2">
                   <span class="font-medium">{{ $t('{n}回目', { n: attempt.number }) }}</span>
                   <span>{{ attempt.outcomeDisplay ?? $t('送信中') }}</span>
                   <span v-if="attempt.httpStatus" class="text-muted">HTTP {{ attempt.httpStatus }}</span>
-                  <span class="text-dimmed">{{ formatDatetime(attempt.started) }}</span>
+                  <span class="text-muted">{{ formatDatetime(attempt.started) }}</span>
                 </div>
-                <p v-if="attempt.error" class="mt-0.5 break-all whitespace-pre-wrap text-error">{{ attempt.error }}</p>
-                <ul v-if="attempt.fileFetches.length" class="mt-1 grid gap-0.5 text-muted">
+                <p v-if="attempt.error" class="mt-1 break-all whitespace-pre-wrap text-error">{{ attempt.error }}</p>
+                <ul v-if="attempt.fileFetches.length" class="mt-1 grid gap-1 text-muted">
                   <li v-for="(fetch, index) in attempt.fileFetches" :key="index">
                     {{
                       $t('{file}：{state}・{ip}・{time}', {
@@ -193,10 +193,10 @@ const retry = async (delivery: Delivery) => {
         </UCollapsible>
         <DBtn
           v-if="isRetryableDelivery(delivery)"
-          size="xs"
+          size="sm"
           color="primary"
           variant="outline"
-          icon="i-lucide-rotate-cw"
+          icon="i-lucide-refresh-cw"
           class="ms-auto"
           :loading="retrying === delivery.id"
           :disabled="retrying !== null"

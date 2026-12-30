@@ -78,7 +78,7 @@ const groups = computed(() => [
               label: skill.name,
               suffix: scopeLabel(skill),
               description: reason ?? modelHint(skill) ?? skill.description ?? undefined,
-              icon: skill.sensitive ? 'i-lucide-shield' : 'i-lucide-sparkles',
+              icon: skill.sensitive ? 'i-lucide-shield' : 'i-lucide-book-open-check',
               disabled: Boolean(reason),
               onSelect: choose(() => emit('select', skill)),
             }
@@ -133,10 +133,9 @@ const groups = computed(() => [
 <template>
   <UPopover v-model:open="open" :content="{ side: 'top', align: 'start' }">
     <DBtn
-      icon="i-lucide-sparkles"
+      icon="i-lucide-book-open-check"
       variant="ghost"
       color="neutral"
-      size="sm"
       :disabled="disabled"
       :aria-label="$t('Skillを指定')"
     />

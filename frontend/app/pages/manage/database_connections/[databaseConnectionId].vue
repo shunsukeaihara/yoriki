@@ -41,7 +41,6 @@ const onDelete = async () => {
         <UAlert
           v-if="connection?.connectorCount"
           color="info"
-          variant="subtle"
           icon="i-lucide-info"
           :description="
             $t('{count}件のConnectorが使っています。変更は、それらの次の操作から効きます', {
@@ -58,7 +57,7 @@ const onDelete = async () => {
       <!-- 削除はサーバー側でも権限を確認し、権限がなければ403になる -->
       <DBtn
         v-if="hasPermission(PermissionCode.DELETE_DATABASE_CONNECTION)"
-        color="error"
+        color="neutral"
         variant="ghost"
         @click="onDelete"
       >

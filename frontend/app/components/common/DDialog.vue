@@ -8,6 +8,7 @@ const openDialog = () => (open.value = true)
 const closeDialog = () => (open.value = false)
 defineExpose({ openDialog, closeDialog })
 defineOptions({ inheritAttrs: false })
+provide(fieldFullWidthKey, true)
 </script>
 
 <template>

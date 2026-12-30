@@ -49,8 +49,7 @@ const columns: TableColumn<Destination>[] = [
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('出口（通知先）')"
+      <ListPageHeader
         :description="
           $t(
             'タスクの結果を送る先と、作業中の質問に答えてもらうSlackのチャネル（対話の出口）です。タスクを管理する人は、タスクの範囲で使ってよい出口から選ぶだけで、送り先は変えられません。送り先や機密の扱いを変えて保存すると新しい版になります',
@@ -65,7 +64,7 @@ const columns: TableColumn<Destination>[] = [
             </template>
           </DestinationDialog>
         </template>
-      </ListPageTitle>
+      </ListPageHeader>
 
       <TableSearchForm :reload="reload" :clear="clearParams">
         <DTextField v-model="params.search" :label="$t('名前')" />
@@ -90,7 +89,7 @@ const columns: TableColumn<Destination>[] = [
           <NuxtLink :to="`/manage/destinations/${row.original.id}`" class="text-primary">
             {{ row.original.name }}
           </NuxtLink>
-          <UBadge v-if="row.original.allowsSensitiveResults" color="warning" variant="subtle" size="sm" class="ml-2">
+          <UBadge v-if="row.original.allowsSensitiveResults" color="warning" class="ml-2">
             {{ $t('機密可') }}
           </UBadge>
         </template>
@@ -109,7 +108,7 @@ const columns: TableColumn<Destination>[] = [
           <span v-else class="font-mono text-xs">{{ row.original.urlDisplay || '-' }}</span>
         </template>
         <template #suspended-cell="{ row }">
-          <UBadge :color="row.original.suspended ? 'error' : 'success'" variant="subtle">
+          <UBadge :color="row.original.suspended ? 'error' : 'success'">
             {{ row.original.suspended ? $t('停止中') : $t('動いている') }}
           </UBadge>
         </template>

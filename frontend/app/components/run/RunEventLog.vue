@@ -162,7 +162,7 @@ const formatArguments = (call: ToolCallInfo) => JSON.stringify(call.arguments, n
       </div>
       <RunScriptCalls v-else-if="entry.kind === 'scripts'" :calls="entry.scripts" />
       <p v-else class="flex items-start gap-2 text-sm text-muted">
-        <UIcon :name="entry.icon" class="mt-1 size-4 shrink-0" />
+        <UIcon :name="entry.icon" class="h-5 w-4 shrink-0" />
         <span class="whitespace-pre-wrap">
           {{ entry.count > 1 ? $t('{text}（{count}回）', { text: entry.text, count: entry.count }) : entry.text }}
         </span>

@@ -85,11 +85,10 @@ const onAnswered = async () => {
     class="grid gap-3"
     data-testid="task-run-clarifications"
   >
-    <h3 class="text-xs font-semibold text-muted">{{ $t('質問と回答') }}</h3>
+    <h3 class="text-sm font-semibold text-highlighted">{{ $t('質問と回答') }}</h3>
     <div v-if="open.length" class="grid gap-3">
       <UAlert
         color="warning"
-        variant="subtle"
         icon="i-lucide-message-circle-question"
         :title="$t('エージェントが回答を待っています')"
         :description="$t('ここで答えると、作業を再開します。対話の出口のSlackのスレッドからも答えられます')"
@@ -105,9 +104,9 @@ const onAnswered = async () => {
     </div>
     <UCard v-for="clarification in answered" :key="clarification.id" :ui="{ body: 'grid gap-2 p-3 sm:p-3' }">
       <dl class="grid gap-2 text-sm">
-        <div v-for="(question, index) in clarification.questions" :key="index" class="grid gap-0.5">
+        <div v-for="(question, index) in clarification.questions" :key="index" class="grid gap-1">
           <dt class="flex flex-wrap items-center gap-2">
-            <UBadge v-if="question.header" color="neutral" variant="subtle" size="sm">{{ question.header }}</UBadge>
+            <UBadge v-if="question.header" color="neutral">{{ question.header }}</UBadge>
             <span class="whitespace-pre-wrap text-muted">{{ question.question }}</span>
           </dt>
           <dd class="whitespace-pre-wrap">{{ answerText(clarification, index) }}</dd>
@@ -116,7 +115,7 @@ const onAnswered = async () => {
       <p v-if="clarification.comment" class="text-sm whitespace-pre-wrap">
         {{ $t('補足：{comment}', { comment: clarification.comment }) }}
       </p>
-      <p class="text-xs text-dimmed">
+      <p class="text-xs text-muted">
         {{ answeredLabel(clarification)
         }}<template v-if="clarification.answered">・{{ formatDatetime(clarification.answered) }}</template>
       </p>

@@ -22,10 +22,7 @@ const columns: TableColumn<SSOProvider>[] = [
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('SSOの設定')"
-        :description="$t('社員がログインに使う社内SSOの認証基盤を登録します。種別ごとに1つ登録できます')"
-      >
+      <ListPageHeader :description="$t('社員がログインに使う社内SSOの認証基盤を登録します。種別ごとに1つ登録できます')">
         <template #end>
           <SsoProviderDialog v-if="hasPermission(PermissionCode.ADD_SSO_PROVIDER)" @saved="reload">
             <template #trigger="{ on }">
@@ -33,7 +30,7 @@ const columns: TableColumn<SSOProvider>[] = [
             </template>
           </SsoProviderDialog>
         </template>
-      </ListPageTitle>
+      </ListPageHeader>
 
       <DDataTable
         v-model:reload-key="reloadKey"
@@ -51,7 +48,7 @@ const columns: TableColumn<SSOProvider>[] = [
         </template>
         <template #allowedEmailDomains-cell="{ row }">{{ row.original.allowedEmailDomains.join('、') }}</template>
         <template #isActive-cell="{ row }">
-          <UBadge :color="row.original.isActive ? 'success' : 'neutral'" variant="subtle">
+          <UBadge :color="row.original.isActive ? 'success' : 'neutral'">
             {{ row.original.isActive ? $t('有効') : $t('無効') }}
           </UBadge>
         </template>

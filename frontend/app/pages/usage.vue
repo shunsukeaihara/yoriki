@@ -34,13 +34,7 @@ const statusOf = (usage: BudgetUsage) => budgets.value?.find((b) => keyOf(b) ===
     </template>
     <template #body>
       <UContainer>
-        <p class="mb-4 text-sm text-muted">
-          {{
-            $t(
-              'LLMの利用額を、部門ごととシステムの枠で月ごとに数えます。会話は会話で選んだ部門、タスクはタスクの部門（全社・システムのタスクはシステムの枠）に入ります。上限に達すると、新しい依頼を受け付けず、動いている作業もまとめて止めます。月の実行回数と同時実行数にも上限があり、達すると新しい依頼を受け付けません。上限の8割を超えたときと上限に達したときは、通知でお知らせします',
-            )
-          }}
-        </p>
+        <ListPageHeader :description="$t('LLMの利用額と実行回数です。上限の8割と上限に達したときに通知します')" />
         <div class="mb-4 max-w-48">
           <DSelect v-model="month" :items="monthItems" :label="$t('月')" />
         </div>
@@ -53,7 +47,7 @@ const statusOf = (usage: BudgetUsage) => budgets.value?.find((b) => keyOf(b) ===
             <template #header>
               <div class="flex flex-wrap items-center gap-2">
                 <span class="font-semibold">{{ usage.budget.department?.name ?? $t('システムの枠') }}</span>
-                <UBadge v-if="usage.joined" color="neutral" variant="subtle" size="sm">{{ $t('所属') }}</UBadge>
+                <UBadge v-if="usage.joined" color="neutral">{{ $t('所属') }}</UBadge>
                 <BudgetUsageExportButton
                   class="ms-auto"
                   :download="() => api.account.exportBudgetUsage(keyOf(usage.budget), month ?? undefined)"

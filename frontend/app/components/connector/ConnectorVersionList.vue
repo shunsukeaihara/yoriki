@@ -18,7 +18,7 @@ watch(reloadKey, fetchAll, { immediate: true })
     <UCard v-for="v in versions" :key="v.id" :ui="{ body: 'p-3 sm:p-3' }">
       <div class="flex items-center justify-between gap-2">
         <span class="font-semibold">{{ $t('版 {number}', { number: v.number }) }}</span>
-        <UBadge v-if="v.isSensitive" color="warning" variant="subtle" size="sm">{{ $t('機密') }}</UBadge>
+        <UBadge v-if="v.isSensitive" color="warning">{{ $t('機密') }}</UBadge>
         <div class="flex-1" />
         <span class="text-xs text-muted">{{ formatDatetime(v.created) }}</span>
       </div>

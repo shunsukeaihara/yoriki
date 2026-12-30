@@ -16,30 +16,42 @@ const connectorResults = computed(() => props.items.filter((a) => a.kind === Art
 <template>
   <div class="grid gap-6">
     <section>
-      <h3 class="mb-1 px-2 text-xs font-semibold text-muted">{{ $t('成果物') }}</h3>
+      <h3 class="mb-2 text-sm font-semibold text-highlighted">{{ $t('成果物') }}</h3>
       <ul v-if="outputs.length">
         <li v-for="artifact in outputs" :key="artifact.id">
-          <ArtifactLink :conversation-id="conversationId" :run-id="runId" :artifact="artifact" show-path />
-          <p class="px-2 pb-1 ps-8 text-xs text-dimmed">{{ formatDatetime(artifact.created) }}</p>
+          <ArtifactLink
+            class="-mx-2"
+            :conversation-id="conversationId"
+            :run-id="runId"
+            :artifact="artifact"
+            show-path
+          />
+          <p class="pb-2 ps-6 text-xs text-muted">{{ formatDatetime(artifact.created) }}</p>
         </li>
       </ul>
-      <p v-else-if="!loading" class="px-2 text-sm text-dimmed">{{ $t('まだありません') }}</p>
+      <p v-else-if="!loading" class="text-sm text-muted">{{ $t('まだありません') }}</p>
     </section>
     <section>
-      <h3 class="mb-1 px-2 text-xs font-semibold text-muted">{{ $t('添付') }}</h3>
+      <h3 class="mb-2 text-sm font-semibold text-highlighted">{{ $t('添付') }}</h3>
       <ul v-if="attachments.length">
         <li v-for="artifact in attachments" :key="artifact.id">
-          <ArtifactLink :conversation-id="conversationId" :run-id="runId" :artifact="artifact" show-path />
+          <ArtifactLink
+            class="-mx-2"
+            :conversation-id="conversationId"
+            :run-id="runId"
+            :artifact="artifact"
+            show-path
+          />
         </li>
       </ul>
-      <p v-else-if="!loading" class="px-2 text-sm text-dimmed">{{ $t('まだありません') }}</p>
+      <p v-else-if="!loading" class="text-sm text-muted">{{ $t('まだありません') }}</p>
     </section>
     <section v-if="connectorResults.length">
-      <h3 class="mb-1 px-2 text-xs font-semibold text-muted">{{ $t('Connectorの結果') }}</h3>
+      <h3 class="mb-2 text-sm font-semibold text-highlighted">{{ $t('Connectorの結果') }}</h3>
       <ul>
         <li v-for="artifact in connectorResults" :key="artifact.id">
-          <ArtifactLink :conversation-id="conversationId" :run-id="runId" :artifact="artifact" />
-          <p class="px-2 pb-1 ps-8 text-xs text-dimmed">{{ formatDatetime(artifact.created) }}</p>
+          <ArtifactLink class="-mx-2" :conversation-id="conversationId" :run-id="runId" :artifact="artifact" />
+          <p class="pb-2 ps-6 text-xs text-muted">{{ formatDatetime(artifact.created) }}</p>
         </li>
       </ul>
     </section>

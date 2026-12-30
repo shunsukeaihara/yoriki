@@ -26,8 +26,7 @@ const columns: TableColumn<Department>[] = [
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('部門')"
+      <ListPageHeader
         :description="
           $t(
             '部門は人の集まりで、部門のSkill・Connectorを使える人を決めます。部門の中で何ができるか（編集・公開等）は、Group（permissionの集まり）で決まります',
@@ -41,7 +40,7 @@ const columns: TableColumn<Department>[] = [
             </template>
           </DepartmentDialog>
         </template>
-      </ListPageTitle>
+      </ListPageHeader>
 
       <TableSearchForm :reload="reload" :clear="clearParams">
         <DTextField v-model="params.search" :label="$t('名前')" />

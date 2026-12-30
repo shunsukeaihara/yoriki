@@ -102,7 +102,7 @@ const onEffort = (value: unknown) => {
 
 <template>
   <div class="flex items-center gap-2">
-    <UBadge v-if="conversation.handlesSensitiveData" color="warning" variant="subtle" icon="i-lucide-shield">
+    <UBadge v-if="conversation.handlesSensitiveData" color="warning" icon="i-lucide-shield">
       {{ $t('機密') }}
     </UBadge>
     <DBtn
@@ -110,7 +110,6 @@ const onEffort = (value: unknown) => {
       icon="i-lucide-shield"
       variant="ghost"
       color="neutral"
-      size="sm"
       :disabled="saving"
       :aria-label="$t('機密にする')"
       :title="$t('個人情報・機密情報を扱う会話にする')"
@@ -124,7 +123,6 @@ const onEffort = (value: unknown) => {
       item-description="description"
       :disabled="saving"
       class="w-44 sm:w-48"
-      size="sm"
       @update:model-value="(v) => v && v !== conversation.modelProfile && save({ modelProfile: String(v) })"
     />
     <DSelect
@@ -137,7 +135,6 @@ const onEffort = (value: unknown) => {
       :disabled="saving"
       :title="$t('予算を計上する部門')"
       class="w-32 sm:w-40"
-      size="sm"
       @update:model-value="
         (v) =>
           v &&
@@ -153,7 +150,6 @@ const onEffort = (value: unknown) => {
       :items="effortItems"
       :disabled="saving"
       class="w-32 sm:w-36"
-      size="sm"
       @update:model-value="onEffort"
     />
   </div>

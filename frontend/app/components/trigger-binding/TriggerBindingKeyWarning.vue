@@ -24,7 +24,6 @@ const description = computed(() => {
 <template>
   <UAlert
     color="warning"
-    variant="subtle"
     icon="i-lucide-key-round"
     :title="signature ? $t('署名の秘密の作り直しを確かめてください') : $t('鍵の作り直しを確かめてください')"
     :description="description"

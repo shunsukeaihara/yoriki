@@ -65,7 +65,7 @@ const unknown = () => {
                   })
             }}
           </p>
-          <ul v-if="props.fromRunId" class="grid list-disc gap-1 ps-5">
+          <ul v-if="props.fromRunId" class="grid list-disc gap-1 ps-6">
             <li>
               {{ $t('前の実行の入力のファイルと入口の本文は、同じものを渡します。外したファイルは付け直してください') }}
             </li>

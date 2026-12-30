@@ -131,19 +131,19 @@ const remove = (index: number) => {
               ? 'i-lucide-shield'
               : isFiles(declaration.connector)
                 ? 'i-lucide-folder'
-                : 'i-lucide-database'
+                : 'i-lucide-cable'
           "
         />
         <span class="font-semibold">{{ nameOf(declaration.connector) }}</span>
-        <UBadge v-if="isSensitive(declaration.connector)" color="warning" variant="subtle" size="sm">
+        <UBadge v-if="isSensitive(declaration.connector)" color="warning">
           {{ $t('機密') }}
         </UBadge>
-        <UBadge v-if="details[declaration.connector] === null" color="error" variant="subtle" size="sm">
+        <UBadge v-if="details[declaration.connector] === null" color="error">
           {{ $t('使えません') }}
         </UBadge>
         <DBtn
           class="ml-auto"
-          size="xs"
+          size="sm"
           color="neutral"
           variant="ghost"
           icon="i-lucide-x"

@@ -28,13 +28,8 @@ const columns: TableColumn<PythonPackage>[] = [
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('Pythonのpackage')"
-        :description="
-          $t(
-            'エージェントが作業環境に追加してよいPythonのpackageです。ここにあるpackageだけを追加でき、依存するpackageは一緒に入ります。イメージに入っているライブラリで足りるものは登録しなくてかまいません',
-          )
-        "
+      <ListPageHeader
+        :description="$t('エージェントが作業環境に追加してよいPythonのpackageです。依存するpackageは一緒に入ります')"
       >
         <template #end>
           <PythonPackageDialog v-if="hasPermission(PermissionCode.ADD_PYTHON_PACKAGE)" @saved="reload">
@@ -43,7 +38,7 @@ const columns: TableColumn<PythonPackage>[] = [
             </template>
           </PythonPackageDialog>
         </template>
-      </ListPageTitle>
+      </ListPageHeader>
 
       <TableSearchForm :reload="reload" :clear="clearParams">
         <DTextField v-model="params.name" :label="$t('名前')" />
@@ -66,7 +61,7 @@ const columns: TableColumn<PythonPackage>[] = [
           <span v-else class="text-muted">{{ $t('どの版も') }}</span>
         </template>
         <template #isActive-cell="{ row }">
-          <UBadge :color="row.original.isActive ? 'success' : 'neutral'" variant="subtle">
+          <UBadge :color="row.original.isActive ? 'success' : 'neutral'">
             {{ row.original.isActive ? $t('有効') : $t('無効') }}
           </UBadge>
         </template>

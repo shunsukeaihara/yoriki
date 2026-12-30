@@ -12,7 +12,6 @@ defineProps<{ listener: ChannelListenerStatus }>()
     <UAlert
       v-if="listener.error"
       color="error"
-      variant="subtle"
       icon="i-lucide-plug-zap"
       :title="$t('つなげません')"
       :description="listener.error"
@@ -20,7 +19,6 @@ defineProps<{ listener: ChannelListenerStatus }>()
     <UAlert
       v-else-if="!listener.active"
       color="warning"
-      variant="subtle"
       icon="i-lucide-circle-pause"
       :title="$t('受信していません')"
       :description="

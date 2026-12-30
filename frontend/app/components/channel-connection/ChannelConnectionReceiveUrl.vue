@@ -21,11 +21,11 @@ const onCopy = async () => {
     <span class="text-muted">{{ $t('チャットツールのアプリに設定するURL') }}</span>
     <div class="flex min-w-0 items-center gap-2">
       <code
-        class="min-w-0 flex-1 rounded bg-elevated px-2 py-1.5 text-xs break-all"
+        class="min-w-0 flex-1 rounded-sm bg-elevated px-2 py-1 text-xs break-all"
         data-testid="channel-receive-url"
         >{{ absolute }}</code
       >
-      <DBtn size="xs" color="neutral" variant="outline" icon="i-lucide-copy" class="shrink-0" @click="onCopy">
+      <DBtn size="sm" color="neutral" variant="outline" icon="i-lucide-copy" class="shrink-0" @click="onCopy">
         {{ $t('コピー') }}
       </DBtn>
     </div>

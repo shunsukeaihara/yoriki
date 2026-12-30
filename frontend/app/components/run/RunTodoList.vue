@@ -19,7 +19,7 @@ const icon = (status: Todo['status']) => {
     <li v-for="(todo, index) in todos" :key="index" class="flex items-start gap-2">
       <UIcon
         :name="icon(todo.status)"
-        :class="['mt-0.5 size-4 shrink-0', todo.status === TodoStatus.IN_PROGRESS ? 'text-primary' : 'text-muted']"
+        :class="['h-5 w-4 shrink-0', todo.status === TodoStatus.IN_PROGRESS ? 'text-info' : 'text-muted']"
       />
       <span
         :class="{

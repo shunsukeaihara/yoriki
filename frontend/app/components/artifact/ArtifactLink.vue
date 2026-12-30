@@ -16,12 +16,11 @@ const url = computed(() =>
   <a
     :href="url"
     download
-    class="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-elevated"
+    class="flex min-w-0 items-center h-8 gap-2 rounded-md px-2 text-sm hover:bg-elevated"
     :title="showPath && artifact.path ? artifact.path : artifact.name"
   >
     <UIcon :name="fileIcon(artifact.contentType)" class="size-4 shrink-0 text-muted" />
     <span class="min-w-0 flex-1 truncate">{{ showPath && artifact.path ? artifact.path : artifact.name }}</span>
-    <span class="shrink-0 text-xs text-dimmed">{{ formatFileSize(artifact.size) }}</span>
-    <UIcon name="i-lucide-download" class="size-3.5 shrink-0 text-dimmed" />
+    <span class="shrink-0 text-xs text-muted">{{ formatFileSize(artifact.size) }}</span>
   </a>
 </template>

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { ADMIN_AUTH_FILE, runStatus, SEED, sendWith, uniqueWord } from './support'
+import { ADMIN_AUTH_FILE, chooseMenu, runStatus, SEED, sendWith, uniqueWord } from './support'
 
 // 確認用の全社の担当が、接続先・Connector・出口を画面で作って変え、使ってから削除する。作ったものは削除するので、
 // 流すたびに一覧が長くならない（途中で失敗したときは残るが、名前が毎回違うので次の実行には影響しない）
@@ -78,11 +78,11 @@ const deleteTask = async (page: Page, name: string, webhook: string) => {
   await page.getByRole('tab', { name: '入口' }).click()
   await page.getByRole('link', { name: webhook }).click()
   await expect(page.getByRole('heading', { name: webhook, level: 1 })).toBeVisible()
-  await page.getByRole('button', { name: '削除', exact: true }).click()
+  await chooseMenu(page, '削除')
   await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
   await expect(page).toHaveURL(/\/tasks\/[^/]+\?tab=triggers$/)
   await expect(page.getByRole('link', { name: webhook })).toBeHidden()
-  await page.getByRole('button', { name: '削除', exact: true }).click()
+  await chooseMenu(page, '削除')
   await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
   await expect(page).toHaveURL(/\/tasks$/)
   await expect(page.getByRole('link', { name, exact: true })).toBeHidden()

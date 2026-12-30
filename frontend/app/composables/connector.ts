@@ -18,7 +18,7 @@ export const ConnectorScope = {
 /** 入力欄で Connector に付けるアイコン。機密は盾、個人（本人のファイル）はフォルダ、社内DBはDB */
 export const connectorIcon = (connector: Pick<AppConnector, 'isSensitive' | 'scope'>) => {
   if (connector.isSensitive) return 'i-lucide-shield'
-  return connector.scope === ConnectorScope.PERSONAL ? 'i-lucide-folder' : 'i-lucide-database'
+  return connector.scope === ConnectorScope.PERSONAL ? 'i-lucide-folder' : 'i-lucide-cable'
 }
 
 /** 範囲の選択肢（作成と検索条件）。一覧の表示はサーバーの scopeDisplay を使う */

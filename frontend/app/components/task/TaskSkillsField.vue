@@ -66,10 +66,10 @@ const remove = (index: number) => (modelValue.value = modelValue.value.filter((_
         class="flex flex-wrap items-center gap-2 rounded-md border border-default px-3 py-2"
       >
         <span class="min-w-0 flex-1 truncate font-medium">{{ nameOf(entry.skill) }}</span>
-        <UBadge v-if="unavailable(entry.skill)" color="error" variant="subtle" size="sm">
+        <UBadge v-if="unavailable(entry.skill)" color="error">
           {{ $t('このタスクでは使えません') }}
         </UBadge>
-        <UBadge v-else-if="isOld(entry)" color="warning" variant="subtle" size="sm">
+        <UBadge v-else-if="isOld(entry)" color="warning">
           {{ $t('新しい版があります') }}
         </UBadge>
         <DSelect
@@ -79,7 +79,7 @@ const remove = (index: number) => (modelValue.value = modelValue.value.filter((_
           :items="versionItems(entry)"
           class="w-44"
         />
-        <DBtn color="error" variant="ghost" icon="i-lucide-x" :aria-label="$t('外す')" @click="remove(index)" />
+        <DBtn color="neutral" variant="ghost" icon="i-lucide-x" :aria-label="$t('外す')" @click="remove(index)" />
       </div>
       <DSelect
         v-if="modelValue.length < max"

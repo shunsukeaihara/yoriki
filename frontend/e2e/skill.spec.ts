@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
+  chooseMenu,
   ADMIN_AUTH_FILE,
   AUTH_FILE,
   expectFinished,
@@ -111,7 +112,7 @@ test('個人の Skill を作り、評価して公開し、会話で直して削�
   await expect(page.getByText('偽のLLMが直した説明').first()).toBeVisible()
 
   // 削除すると一覧から消える
-  await page.getByRole('button', { name: '削除', exact: true }).click()
+  await chooseMenu(page, '削除')
   await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
   await expect(page).toHaveURL(/\/skills$/)
   await expect(page.getByRole('link', { name, exact: true })).toBeHidden()
@@ -188,7 +189,7 @@ test.describe('公開の前に必須の評価ケース', () => {
     await publishDraft(page, '必須のケースを通過')
     await expect(page.getByText('版 1 を公開中')).toBeVisible()
 
-    await page.getByRole('button', { name: '削除', exact: true }).click()
+    await chooseMenu(page, '削除')
     await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
     await expect(page).toHaveURL(/\/skills$/)
     await expect(page.getByRole('link', { name, exact: true })).toBeHidden()

@@ -18,22 +18,22 @@ const failed = computed(() => props.subagent.status === SubagentStatus.FAILED)
     <DBtn
       variant="link"
       color="neutral"
-      size="xs"
+      size="sm"
       class="px-0"
       icon="i-lucide-bot"
       trailing-icon="i-lucide-chevron-down"
     >
       <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-left">
         <span>{{ $t('サブエージェント「{description}」', { description: subagent.description }) }}</span>
-        <UBadge :color="subagentStatusColor(subagent.status)" variant="subtle" size="sm">
+        <UBadge :color="subagentStatusColor(subagent.status)">
           {{ subagent.statusDisplay }}
         </UBadge>
         <UChatShimmer v-if="live" :text="$t('作業しています')" />
       </span>
     </DBtn>
     <template #content>
-      <div class="mt-1 grid gap-2 border-l-2 border-default pl-3">
-        <p class="text-xs text-dimmed">
+      <div class="mt-1 grid gap-2 border-l border-default pl-4">
+        <p class="text-xs text-muted">
           {{ subagent.modelProfileName }}<template v-if="subagent.effort"> · {{ subagent.effort }}</template> ·
           {{ $t('{n}ステップ', { n: subagent.stepCount }) }}
         </p>

@@ -107,7 +107,6 @@ defineExpose({ onSubmit, loading, canPost })
       <!-- 送ってよいデータかはソフトウェアでは判定できないので、利用者に案内する（design.md §4冒頭） -->
       <UAlert
         color="info"
-        variant="subtle"
         icon="i-lucide-shield-alert"
         :description="$t('個人情報や機密情報を扱う場合は、ローカルLLMの利用を推奨します')"
       />

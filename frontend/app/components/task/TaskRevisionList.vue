@@ -29,9 +29,9 @@ const columns: TableColumn<TaskRevision>[] = [
     :params="params"
   >
     <template #number-cell="{ row }">
-      <div class="flex items-center gap-1.5">
+      <div class="flex items-center gap-2">
         <span>{{ $t('版 {number}', { number: row.original.number }) }}</span>
-        <UBadge v-if="row.original.number === props.current" color="primary" variant="subtle" size="sm">
+        <UBadge v-if="row.original.number === props.current" color="success">
           {{ $t('今の版') }}
         </UBadge>
       </div>

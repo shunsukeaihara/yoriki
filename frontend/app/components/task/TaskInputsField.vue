@@ -33,7 +33,7 @@ const placeholderExample = (name: string) => `{{ inputs.${name || t('名前')} }
       })
     "
   >
-    <UAlert v-if="fieldErrors.length" color="error" variant="subtle" :description="fieldErrors.join('、')" />
+    <UAlert v-if="fieldErrors.length" color="error" :description="fieldErrors.join('、')" />
     <div
       v-for="(row, index) in modelValue"
       :key="index"
@@ -45,7 +45,7 @@ const placeholderExample = (name: string) => `{{ inputs.${name || t('名前')} }
         required
         :hint="placeholderExample(row.name)"
         :error-messages="rowErrorsOf(errors, index, 'name')"
-        class="font-mono"
+        :ui="{ base: 'font-mono' }"
       />
       <DTextField
         v-model="row.label"
@@ -101,11 +101,17 @@ const placeholderExample = (name: string) => `{{ inputs.${name || t('名前')} }
           :disabled="index === modelValue.length - 1"
           @click="move(index, 1)"
         />
-        <DBtn color="error" variant="ghost" icon="i-lucide-trash-2" @click="remove(index)">{{ $t('外す') }}</DBtn>
+        <DBtn color="neutral" variant="ghost" icon="i-lucide-trash-2" @click="remove(index)">{{ $t('外す') }}</DBtn>
       </div>
     </div>
     <div>
-      <DBtn variant="outline" icon="i-lucide-plus" :disabled="modelValue.length >= MAX_TASK_INPUTS" @click="add">
+      <DBtn
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-plus"
+        :disabled="modelValue.length >= MAX_TASK_INPUTS"
+        @click="add"
+      >
         {{ $t('項目を足す') }}
       </DBtn>
     </div>

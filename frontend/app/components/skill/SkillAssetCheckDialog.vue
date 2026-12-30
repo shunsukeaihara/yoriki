@@ -52,7 +52,7 @@ const infoLines = computed(() => {
     <template #content>
       <div class="grid gap-4">
         <div class="flex flex-wrap items-center gap-2">
-          <UBadge :color="state.color" variant="subtle" :icon="state.icon">{{ state.label }}</UBadge>
+          <UBadge :color="state.color" :icon="state.icon">{{ state.label }}</UBadge>
           <span v-for="line in infoLines" :key="line" class="text-xs text-muted">{{ line }}</span>
         </div>
         <p v-if="!validation?.format" class="text-sm text-muted">
@@ -61,32 +61,25 @@ const infoLines = computed(() => {
         <UAlert
           v-if="validation?.errors?.length"
           color="error"
-          variant="subtle"
           icon="i-lucide-circle-x"
           :title="$t('誤り（直すまで公開できません）')"
         >
           <template #description>
-            <ul class="grid list-disc gap-0.5 pl-4">
+            <ul class="grid list-disc gap-1 pl-4">
               <li v-for="error in validation.errors" :key="error">{{ error }}</li>
             </ul>
           </template>
         </UAlert>
-        <UAlert
-          v-if="validation?.warnings?.length"
-          color="warning"
-          variant="subtle"
-          icon="i-lucide-triangle-alert"
-          :title="$t('注意')"
-        >
+        <UAlert v-if="validation?.warnings?.length" color="warning" icon="i-lucide-triangle-alert" :title="$t('注意')">
           <template #description>
-            <ul class="grid list-disc gap-0.5 pl-4">
+            <ul class="grid list-disc gap-1 pl-4">
               <li v-for="warning in validation.warnings" :key="warning">{{ warning }}</li>
             </ul>
           </template>
         </UAlert>
 
         <section class="grid gap-2">
-          <h3 class="text-sm font-semibold text-muted">{{ $t('{base}との差分', { base: baseLabel }) }}</h3>
+          <h3 class="text-sm font-semibold text-highlighted">{{ $t('{base}との差分', { base: baseLabel }) }}</h3>
           <p v-if="!diff" class="text-sm text-muted">
             {{ $t('比べる前の版がありません（新しく加えた資料か、{base}と同じ原本です）', { base: baseLabel }) }}
           </p>
@@ -115,7 +108,7 @@ const infoLines = computed(() => {
                 <tbody>
                   <tr v-for="(row, i) in diff.rows" :key="i" class="border-t border-default align-top">
                     <td class="px-2 py-1">
-                      <UBadge :color="changeColor(row.change)" variant="subtle" size="sm">
+                      <UBadge :color="changeColor(row.change)">
                         {{ changeLabel(row.change) }}
                       </UBadge>
                     </td>
@@ -141,7 +134,7 @@ const infoLines = computed(() => {
             <!-- PPTX -->
             <div v-for="slide in diff.slides ?? []" :key="`${slide.change}-${slide.slide}`" class="grid gap-1">
               <div class="flex flex-wrap items-center gap-2 text-sm">
-                <UBadge :color="changeColor(slide.change)" variant="subtle" size="sm">
+                <UBadge :color="changeColor(slide.change)">
                   {{ changeLabel(slide.change) }}
                 </UBadge>
                 <span class="font-medium">{{ $t('{n}枚目', { n: slide.slide }) }}</span>
@@ -153,7 +146,7 @@ const infoLines = computed(() => {
                 </span>
                 <span v-else class="text-xs text-muted">{{ slide.layoutAfter ?? slide.layoutBefore }}</span>
               </div>
-              <div v-for="(text, i) in slide.texts" :key="i" class="grid gap-0.5 pl-4 text-xs">
+              <div v-for="(text, i) in slide.texts" :key="i" class="grid gap-1 pl-4 text-xs">
                 <span class="text-muted">{{ text.shape }}</span>
                 <span v-if="text.before !== null" class="whitespace-pre-wrap text-error line-through">{{
                   text.before

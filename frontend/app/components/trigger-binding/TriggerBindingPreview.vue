@@ -52,7 +52,7 @@ defineExpose({ onSubmit })
       v-model="sample"
       :label="$t('サンプルのpayload（JSON）')"
       :rows="10"
-      class="font-mono"
+      :ui="{ base: 'font-mono' }"
       placeholder='{"event": {"id": "evt-1"}, "data": {"vendor_name": "ACME"}}'
       :hint="
         $t(
@@ -74,7 +74,6 @@ defineExpose({ onSubmit })
       <UAlert
         v-if="result.formatError"
         color="error"
-        variant="subtle"
         icon="i-lucide-circle-x"
         :title="$t('payloadを読めません（受付では断ります）')"
         :description="result.formatError"
@@ -84,7 +83,6 @@ defineExpose({ onSubmit })
         <UAlert
           v-if="result.outcome === TriggerPreviewOutcome.REFUSED"
           color="error"
-          variant="subtle"
           icon="i-lucide-circle-x"
           :title="$t('この要求は、受付で断ります')"
         >
@@ -101,8 +99,7 @@ defineExpose({ onSubmit })
         <UAlert
           v-else-if="result.outcome === TriggerPreviewOutcome.UNCONFIRMED"
           color="warning"
-          variant="subtle"
-          icon="i-lucide-circle-help"
+          icon="i-lucide-message-circle-question"
           :title="$t('ほかに断る理由はありませんが、受け付けるかは確かめられません')"
         >
           <template #description>
@@ -117,18 +114,11 @@ defineExpose({ onSubmit })
             </p>
           </template>
         </UAlert>
-        <UAlert
-          v-else
-          color="success"
-          variant="subtle"
-          icon="i-lucide-circle-check"
-          :title="$t('この要求は受け付けられます')"
-        />
+        <UAlert v-else color="success" icon="i-lucide-circle-check" :title="$t('この要求は受け付けられます')" />
 
         <UAlert
           v-if="result.duplicate"
           color="info"
-          variant="subtle"
           icon="i-lucide-copy"
           :title="$t('前に受け付けた要求と同じです。送ると前のRunを返し、新しいRunは作りません')"
         />

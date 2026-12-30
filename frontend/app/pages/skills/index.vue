@@ -85,15 +85,11 @@ const onCreated = (skill: Skill) => navigateTo(`/skills/${skill.id}`)
     </template>
     <template #body>
       <UContainer>
-        <p class="mb-4 text-sm text-muted">
-          {{
-            $t(
-              '業務の手順・判断の基準・資料をまとめたものです。会話の入力欄の / で指定するか、エージェントが依頼に合うものを選んで使います',
-            )
-          }}
-        </p>
+        <ListPageHeader
+          :description="$t('業務の手順・判断の基準・資料をまとめたものです。会話で / を入力して指定できます')"
+        />
         <div class="mb-4 flex flex-wrap items-center gap-4">
-          <DSelectButton v-model="scopeTab" :label="$t('範囲')" :show-label="false" :items="scopeTabs" />
+          <DSelectButton v-model="scopeTab" :label="$t('範囲')" :show-label="false" :items="scopeTabs" class="w-auto" />
           <DSelect
             v-if="params.scope === SkillScope.DEPARTMENT"
             v-model="params.department"
@@ -105,7 +101,7 @@ const onCreated = (skill: Skill) => navigateTo(`/skills/${skill.id}`)
             class="w-56"
             @update:model-value="reload"
           />
-          <DCheckbox v-model="editableOnly" :label="$t('編集できるものだけ')" />
+          <DCheckbox v-model="editableOnly" :label="$t('編集できるものだけ')" class="w-auto" />
         </div>
         <TableSearchForm :reload="reload" :clear="clearParams">
           <DTextField v-model="params.name" :label="$t('名前')" />
@@ -114,11 +110,11 @@ const onCreated = (skill: Skill) => navigateTo(`/skills/${skill.id}`)
 
         <DDataTable v-model:reload-key="reloadKey" :columns="columns" :fetch="api.skills().list" :params="params">
           <template #name-cell="{ row }">
-            <div class="flex flex-wrap items-center gap-1.5">
+            <div class="flex flex-wrap items-center gap-2">
               <NuxtLink :to="`/skills/${row.original.id}`" class="text-primary">{{ row.original.name }}</NuxtLink>
-              <UBadge v-if="row.original.suspended" color="error" variant="subtle" size="sm">{{ $t('停止中') }}</UBadge>
-              <UBadge v-if="row.original.sensitive" color="warning" variant="subtle" size="sm">{{ $t('機密') }}</UBadge>
-              <UBadge v-if="row.original.draft" color="warning" variant="subtle" size="sm">{{ $t('編集中') }}</UBadge>
+              <UBadge v-if="row.original.suspended" color="error">{{ $t('停止中') }}</UBadge>
+              <UBadge v-if="row.original.sensitive" color="warning">{{ $t('機密') }}</UBadge>
+              <UBadge v-if="row.original.draft" color="warning">{{ $t('編集中') }}</UBadge>
             </div>
           </template>
           <template #scopeDisplay-cell="{ row }">
@@ -129,7 +125,7 @@ const onCreated = (skill: Skill) => navigateTo(`/skills/${skill.id}`)
           </template>
           <template #version-cell="{ row }">
             <span v-if="row.original.version">{{ $t('版 {number}', { number: row.original.version }) }}</span>
-            <UBadge v-else color="neutral" variant="subtle" size="sm">{{ $t('未公開') }}</UBadge>
+            <UBadge v-else color="neutral">{{ $t('未公開') }}</UBadge>
           </template>
           <template #description-cell="{ row }">
             <p class="line-clamp-2 max-w-md whitespace-normal text-sm text-muted">{{ row.original.description }}</p>

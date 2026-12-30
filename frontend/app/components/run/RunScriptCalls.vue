@@ -44,7 +44,7 @@ const outcome = (call: ScriptCall) => {
     <DBtn
       variant="link"
       color="neutral"
-      size="xs"
+      size="sm"
       class="px-0"
       icon="i-lucide-database"
       trailing-icon="i-lucide-chevron-down"
@@ -52,12 +52,12 @@ const outcome = (call: ScriptCall) => {
       {{ summary }}
     </DBtn>
     <template #content>
-      <ul class="mt-1 grid gap-2 border-l-2 border-default pl-3 text-xs">
+      <ul class="mt-1 grid gap-2 border-l border-default pl-4 text-xs">
         <li v-for="call in shown" :key="call.id" class="grid gap-1">
           <p class="flex flex-wrap items-center gap-x-2">
             <UIcon
               :name="call.status === ToolStatus.FAILED ? 'i-lucide-triangle-alert' : 'i-lucide-database'"
-              :class="['size-3.5 shrink-0', call.status === ToolStatus.FAILED ? 'text-error' : 'text-muted']"
+              :class="['size-4 shrink-0', call.status === ToolStatus.FAILED ? 'text-error' : 'text-muted']"
             />
             <span>{{ toolLabel({ name: call.operation, arguments: { connector: call.connector } }, t) }}</span>
             <span :class="call.status === ToolStatus.FAILED ? 'text-error' : 'text-muted'">{{ outcome(call) }}</span>
@@ -68,7 +68,7 @@ const outcome = (call: ScriptCall) => {
           <p v-if="call.error" class="whitespace-pre-wrap text-muted">{{ call.error }}</p>
         </li>
         <li v-if="calls.length > limit">
-          <DBtn variant="link" color="neutral" size="xs" class="px-0" @click="limit += PAGE">
+          <DBtn variant="link" color="neutral" size="sm" class="px-0" @click="limit += PAGE">
             {{ $t('さらに表示（残り {n}件）', { n: calls.length - limit }) }}
           </DBtn>
         </li>

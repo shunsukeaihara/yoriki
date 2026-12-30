@@ -23,10 +23,10 @@ const onCopy = async () => {
     </div>
     <p class="text-muted">{{ description }}</p>
     <div class="flex min-w-0 items-center gap-2">
-      <code class="min-w-0 flex-1 truncate rounded bg-default px-2 py-1.5 text-xs" data-testid="issued-secret">
+      <code class="min-w-0 flex-1 truncate rounded-sm bg-default px-2 py-1 text-xs" data-testid="issued-secret">
         {{ value }}
       </code>
-      <DBtn size="xs" color="neutral" variant="outline" icon="i-lucide-copy" class="shrink-0" @click="onCopy">
+      <DBtn size="sm" color="neutral" variant="outline" icon="i-lucide-copy" class="shrink-0" @click="onCopy">
         {{ $t('コピー') }}
       </DBtn>
     </div>

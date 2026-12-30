@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { AUTH_FILE, fireSchedule, MEMBER, runStatus, SEED, sendWith, uniqueWord } from './support'
+import { AUTH_FILE, chooseMenu, fireSchedule, MEMBER, runStatus, SEED, sendWith, uniqueWord } from './support'
 
 // 個人Connector（本人のファイル）。seed_dev の偽の連携先（Google・Microsoft。docs/development.md §6.3）で、同意の画面
 // から接続し、会話と個人のタスク（手動実行・スケジュール）でファイルを読んで、切断する。seed_dev が確認用の社員の接続を
@@ -126,7 +126,7 @@ test('個人のタスクの手動実行とスケジュールで、個人Connecto
 
   // タスクを削除する（入口も一緒に消える）
   await page.goto(taskPath)
-  await page.getByRole('button', { name: '削除', exact: true }).click()
+  await chooseMenu(page, '削除')
   await page.getByRole('dialog').getByRole('button', { name: '削除', exact: true }).click()
   await expect(page).toHaveURL(/\/tasks$/)
   await expect(page.getByRole('link', { name, exact: true })).toBeHidden()

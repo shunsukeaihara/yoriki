@@ -15,7 +15,7 @@ const runPath = computed(() => `/tasks/${props.run.task}/runs/${props.run.id}`)
     <div class="flex flex-wrap items-center gap-2 text-sm">
       <UIcon name="i-lucide-workflow" class="size-4 shrink-0 text-muted" />
       <span class="min-w-0 font-medium break-words">{{ $t('タスク「{name}」', { name: run.taskName }) }}</span>
-      <UBadge v-if="run.deleted" color="neutral" variant="subtle">{{ $t('削除されました') }}</UBadge>
+      <UBadge v-if="run.deleted" color="neutral">{{ $t('削除されました') }}</UBadge>
       <RunStatusBadge v-else :run="run" />
       <span
         v-if="!run.deleted && !failed && run.endReasonDisplay && run.endReasonDisplay !== run.statusDisplay"
@@ -27,7 +27,6 @@ const runPath = computed(() => `/tasks/${props.run.task}/runs/${props.run.id}`)
     <UAlert
       v-if="!run.deleted && failed"
       color="error"
-      variant="subtle"
       icon="i-lucide-circle-x"
       :title="run.endReasonDisplay || run.statusDisplay"
     />

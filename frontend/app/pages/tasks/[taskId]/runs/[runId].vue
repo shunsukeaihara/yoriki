@@ -221,6 +221,13 @@ const remove = async () => {
     deleting.value = false
   }
 }
+
+const menuItems = computed(() => [
+  { label: t('読み直す'), icon: 'i-lucide-refresh-cw', onSelect: () => reload() },
+  ...(canDelete.value
+    ? [{ label: t('削除'), icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => remove() }]
+    : []),
+])
 </script>
 
 <template>
@@ -237,15 +244,13 @@ const remove = async () => {
           />
         </template>
         <template #right>
-          <DBtn color="neutral" variant="ghost" icon="i-lucide-refresh-cw" :aria-label="$t('読み直す')" @click="reload">
-            <span class="hidden sm:inline">{{ $t('読み直す') }}</span>
-          </DBtn>
           <UTooltip
             v-if="run?.canFixChat"
             :text="$t('この実行の入力で修正チャットを始め、作業を見ながら直します（結果は通知先に送りません）')"
           >
             <DBtn
               icon="i-lucide-messages-square"
+              color="neutral"
               variant="outline"
               :loading="opening === 'fix'"
               :aria-label="$t('修正チャットで直す')"
@@ -266,6 +271,7 @@ const remove = async () => {
           <DBtn
             v-if="run?.canRerun"
             icon="i-lucide-repeat"
+            color="neutral"
             variant="outline"
             :loading="opening === 'rerun'"
             :aria-label="$t('再実行')"
@@ -284,8 +290,8 @@ const remove = async () => {
           />
           <DBtn
             v-if="run && isCancellable(run)"
-            color="error"
-            variant="ghost"
+            color="neutral"
+            variant="outline"
             icon="i-lucide-square"
             :loading="stopping"
             :aria-label="$t('停止')"
@@ -293,23 +299,13 @@ const remove = async () => {
           >
             <span class="hidden sm:inline">{{ $t('停止') }}</span>
           </DBtn>
-          <DBtn
-            v-if="canDelete"
-            color="error"
-            variant="ghost"
-            icon="i-lucide-trash-2"
-            :loading="deleting"
-            :aria-label="$t('削除')"
-            @click="remove"
-          >
-            <span class="hidden sm:inline">{{ $t('削除') }}</span>
-          </DBtn>
+          <DMoreMenu v-if="run" :items="menuItems" :loading="deleting" />
         </template>
       </UDashboardNavbar>
     </template>
 
     <template #body>
-      <div v-if="run" class="mx-auto grid w-full max-w-6xl min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div v-if="run" class="grid w-full max-w-6xl min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <!-- 狭い画面では概要・通知・ファイルを先に、広い画面では右の欄に出す -->
         <!-- 確認（質問）と回答は、狭い画面でも先に出す（回答待ちを見落とさないように） -->
         <TaskRunClarifications
@@ -345,12 +341,12 @@ const remove = async () => {
                     v-else-if="item.message.role === MessageRole.SYSTEM"
                     class="flex items-start gap-2 text-sm whitespace-pre-wrap text-muted"
                   >
-                    <UIcon name="i-lucide-info" class="mt-0.5 size-4 shrink-0" />
+                    <UIcon name="i-lucide-info" class="h-5 w-4 shrink-0" />
                     <span>{{ item.message.body }}</span>
                   </p>
                   <!-- 最初の依頼（タスクの依頼文に入力の値を埋め込んだもの。埋め込んだ値は目立たせる） -->
                   <p v-else><TaskPromptText :text="item.message.body" /></p>
-                  <ul v-if="item.message.attachmentsInfo.length" class="mt-1 grid gap-0.5">
+                  <ul v-if="item.message.attachmentsInfo.length" class="mt-1 grid gap-1">
                     <li v-for="artifact in item.message.attachmentsInfo" :key="artifact.id">
                       <ArtifactLink :run-id="runId" :artifact="artifact" />
                     </li>
@@ -363,8 +359,8 @@ const remove = async () => {
 
         <aside class="order-1 grid min-w-0 content-start gap-6 lg:order-2">
           <section class="grid gap-2">
-            <h3 class="text-xs font-semibold text-muted">{{ $t('概要') }}</h3>
-            <div class="flex flex-wrap items-center gap-1.5">
+            <h3 class="text-sm font-semibold text-highlighted">{{ $t('概要') }}</h3>
+            <div class="flex flex-wrap items-center gap-2">
               <RunStatusBadge :run="run" />
               <span
                 v-if="run.endReasonDisplay && run.endReasonDisplay !== run.statusDisplay"
@@ -415,7 +411,7 @@ const remove = async () => {
 
           <!-- 対話の出口のスレッド（design.md §4.7）。Webから回答できる人と同じ人に見せる -->
           <section v-if="thread" class="grid gap-2">
-            <h3 class="text-xs font-semibold text-muted">{{ $t('対話のスレッド') }}</h3>
+            <h3 class="text-sm font-semibold text-highlighted">{{ $t('対話のスレッド') }}</h3>
             <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
               <dt class="text-muted">{{ $t('出口') }}</dt>
               <dd class="min-w-0 break-words">{{ thread.destinationName }}</dd>
@@ -436,8 +432,8 @@ const remove = async () => {
           </section>
 
           <section v-if="run.inputs.length" class="grid gap-2">
-            <h3 class="text-xs font-semibold text-muted">{{ $t('入力') }}</h3>
-            <dl class="grid gap-1.5 text-sm">
+            <h3 class="text-sm font-semibold text-highlighted">{{ $t('入力') }}</h3>
+            <dl class="grid gap-2 text-sm">
               <div v-for="input in run.inputs" :key="input.name">
                 <dt class="text-xs text-muted">{{ input.label }}</dt>
                 <dd class="break-words whitespace-pre-wrap">{{ formatValue(input.value) }}</dd>
@@ -446,12 +442,12 @@ const remove = async () => {
           </section>
 
           <section v-if="canViewLogs" class="grid gap-2">
-            <h3 class="text-xs font-semibold text-muted">{{ $t('通知') }}</h3>
+            <h3 class="text-sm font-semibold text-highlighted">{{ $t('通知') }}</h3>
             <TaskRunDeliveries ref="deliveriesRef" :task-id="taskId" :run-id="runId" />
           </section>
 
           <section class="grid gap-2">
-            <h3 class="text-xs font-semibold text-muted">{{ $t('添付と成果物') }}</h3>
+            <h3 class="text-sm font-semibold text-highlighted">{{ $t('添付と成果物') }}</h3>
             <ConversationFiles :run-id="runId" :items="files" :loading="filesLoading" />
           </section>
         </aside>

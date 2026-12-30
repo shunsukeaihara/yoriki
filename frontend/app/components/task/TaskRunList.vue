@@ -15,7 +15,6 @@ const props = withDefaults(defineProps<{ taskId?: string; params?: TaskRunHistor
 const reloadKey = defineModel<number>('reloadKey', { default: 0 })
 const api = useAPI()
 const { t } = useI18n()
-const reload = () => (reloadKey.value = Date.now())
 // 今のページのまま、表示を保って読み直す。ほかの人・入口からのRunの状態は通知が届かないので、表示している間は定期的に
 // 読む。隠れている間は止め、また見えたときにすぐ読む
 const table = ref<{ refresh: () => Promise<void> } | null>(null)
@@ -47,7 +46,6 @@ const columns: TableColumn<TaskRun>[] = [
   { accessorKey: 'launch', header: t('起動') },
   { accessorKey: 'status', header: t('状態') },
   { accessorKey: 'deliveriesInfo', header: t('通知') },
-  { accessorKey: 'modelProfileName', header: t('モデル') },
   { accessorKey: 'cost', header: t('利用額') },
   { accessorKey: 'finished', header: t('終了') },
 ]
@@ -57,9 +55,6 @@ const launchedBy = (run: TaskRun) =>
 </script>
 
 <template>
-  <div class="mb-2 flex justify-end">
-    <DBtn color="neutral" variant="ghost" icon="i-lucide-refresh-cw" @click="reload">{{ $t('読み直す') }}</DBtn>
-  </div>
   <DDataTable ref="table" v-model:reload-key="reloadKey" :columns="columns" :fetch="fetch" :params="props.params">
     <template #created-cell="{ row }">
       <NuxtLink :to="`/tasks/${row.original.task}/runs/${row.original.id}`" class="text-primary">
@@ -79,8 +74,8 @@ const launchedBy = (run: TaskRun) =>
       </div>
     </template>
     <template #status-cell="{ row }">
-      <div class="flex flex-wrap items-center gap-1.5">
-        <UBadge :color="runStatusColor(row.original.status)" variant="subtle" size="sm">
+      <div class="flex flex-wrap items-center gap-2">
+        <UBadge :color="runStatusColor(row.original.status)">
           {{ row.original.statusDisplay }}
         </UBadge>
         <!-- 完了のときの終わり方（完了）は状態と同じなので出さない -->
@@ -93,24 +88,20 @@ const launchedBy = (run: TaskRun) =>
       </div>
     </template>
     <template #deliveriesInfo-cell="{ row }">
-      <ul v-if="row.original.deliveriesInfo.length" class="grid gap-0.5">
-        <li v-for="delivery in row.original.deliveriesInfo" :key="delivery.id" class="flex items-center gap-1.5">
-          <UBadge :color="deliveryStatusColor(delivery.status)" variant="subtle" size="sm">
+      <ul v-if="row.original.deliveriesInfo.length" class="grid gap-1">
+        <li v-for="delivery in row.original.deliveriesInfo" :key="delivery.id" class="flex items-center gap-2">
+          <UBadge :color="deliveryStatusColor(delivery.status)">
             {{ delivery.statusDisplay }}
           </UBadge>
           <span class="truncate text-xs text-muted">{{ delivery.destinationName }}</span>
         </li>
       </ul>
-      <span v-else class="text-dimmed">—</span>
-    </template>
-    <template #modelProfileName-cell="{ row }">
-      <!-- 結果だけを見られる行（チャットから起動した人）では、モデル設定はログなので空 -->
-      {{ row.original.modelProfileName || '—' }}
+      <span v-else class="text-muted">—</span>
     </template>
     <template #cost-cell="{ row }">
       <!-- 利用額もログなので、結果だけを見られる行では空 -->
       <RunCost v-if="row.original.cost !== null" :cost="row.original.cost" :estimated="row.original.costEstimated" />
-      <span v-else class="text-dimmed">—</span>
+      <span v-else class="text-muted">—</span>
     </template>
     <template #finished-cell="{ row }">
       {{ row.original.finished ? formatDatetime(row.original.finished) : '—' }}

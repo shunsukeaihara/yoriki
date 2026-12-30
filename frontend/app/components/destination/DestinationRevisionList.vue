@@ -18,7 +18,7 @@ watch(reloadKey, fetchAll, { immediate: true })
     <UCard v-for="r in revisions" :key="r.id" :ui="{ body: 'p-3 sm:p-3' }">
       <div class="flex flex-wrap items-center gap-2">
         <span class="font-semibold">{{ $t('版 {number}', { number: r.number }) }}</span>
-        <UBadge v-if="r.allowsSensitiveResults" color="warning" variant="subtle" size="sm">
+        <UBadge v-if="r.allowsSensitiveResults" color="warning">
           {{ $t('機密の結果を送ってよい') }}
         </UBadge>
         <div class="flex-1" />

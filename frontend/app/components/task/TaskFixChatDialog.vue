@@ -71,7 +71,7 @@ const unknown = (values: TaskRunInputs) => {
     </template>
     <template #content>
       <template v-if="props.task">
-        <ul class="mb-4 grid list-disc gap-1 ps-5 text-sm text-muted">
+        <ul class="mb-4 grid list-disc gap-1 ps-6 text-sm text-muted">
           <li>
             {{
               $t('タスクの今の版（版 {number}）の依頼文と指示で、タスクの範囲で動かします', {

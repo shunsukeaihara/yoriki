@@ -33,6 +33,8 @@ defineOptions({ inheritAttrs: false })
       :max="max"
       :step="step"
       :format-options="formatOptions"
+      :increment="{ color: 'neutral' }"
+      :decrement="{ color: 'neutral' }"
       class="w-full"
       v-bind="$attrs"
       @update:model-value="onUpdate"

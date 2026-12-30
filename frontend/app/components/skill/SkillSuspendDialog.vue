@@ -3,42 +3,39 @@
  * 緊急停止と再開。停止すると、新しい実行でも、進行中の実行の次の呼出しでも使わせない（design.md §11.7）。
  * 公開の権限が要る（サーバーでも確かめる）
  */
-import DDialog from '../common/DDialog.vue'
-
 const props = defineProps<{ skill: Skill }>()
 const emit = defineEmits<{ updated: [value: Skill] }>()
 const api = useAPI()
 const toast = useToast()
 const { t } = useI18n()
-const dialog = ref<InstanceType<typeof DDialog> | null>(null)
+const open = defineModel<boolean>('open', { default: false })
 // 開いたときの状態で、停止か再開かを決める（送った後に表示が切り替わらないように）
 const resuming = ref(false)
 
 const form = ref({ reason: '' })
-const onOpen = (open: boolean) => {
-  if (!open) return
-  resuming.value = props.skill.suspended
-  form.value = { reason: '' }
-  errors.value = {}
-}
 
 const { onSubmit, loading, errors } = createSubmit({
   form,
   fn: (data) => (resuming.value ? api.skills(props.skill.id).resume(data) : api.skills(props.skill.id).suspend(data)),
   onSuccess: (result) => {
     emit('updated', result)
-    dialog.value?.closeDialog()
+    open.value = false
     toast.add({ title: result.suspended ? t('停止しました') : t('再開しました'), color: 'success' })
   },
   onError: (err) => toast.add({ title: t('エラー'), description: makeErrorMsg(err), color: 'error' }),
 })
+
+// 開くたびに、今のSkillの状態から始める
+watch(open, (value) => {
+  if (!value) return
+  resuming.value = props.skill.suspended
+  form.value = { reason: '' }
+  errors.value = {}
+})
 </script>
 
 <template>
-  <DDialog ref="dialog" @update:open="onOpen">
-    <template #trigger="{ on }">
-      <slot name="trigger" :on="on" />
-    </template>
+  <DDialog v-model:open="open">
     <template #header>{{ resuming ? $t('Skillを再開') : $t('Skillを停止') }}</template>
     <template #content>
       <DFormStack>

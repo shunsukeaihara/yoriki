@@ -66,7 +66,6 @@ const formatBytes = (bytes: number) =>
       <UAlert
         v-if="described && !described.ok"
         color="error"
-        variant="subtle"
         icon="i-lucide-circle-x"
         :title="$t('読み込めませんでした')"
         :description="described.detail"
@@ -77,7 +76,7 @@ const formatBytes = (bytes: number) =>
       <UCard v-for="table in described?.tables ?? []" :key="tableLabel(table)" :ui="{ body: 'p-3 sm:p-3' }">
         <div class="flex items-center gap-2">
           <span class="font-mono text-sm font-semibold">{{ tableLabel(table) }}</span>
-          <UBadge v-if="table.kind === 'view'" color="neutral" variant="subtle" size="sm">{{ $t('ビュー') }}</UBadge>
+          <UBadge v-if="table.kind === 'view'" color="neutral">{{ $t('ビュー') }}</UBadge>
         </div>
         <p v-if="table.description" class="mt-1 text-sm whitespace-pre-wrap">{{ table.description }}</p>
         <dl class="mt-2 grid grid-cols-[auto_auto_1fr] gap-x-3 gap-y-1 text-xs">
@@ -104,7 +103,7 @@ const formatBytes = (bytes: number) =>
         :hint="$t('引数の場所は ? で書きます')"
         placeholder="SELECT code, name FROM vendors WHERE code = ?"
         :error-messages="errors.sql"
-        class="font-mono"
+        :ui="{ base: 'font-mono' }"
       />
       <DTextField
         v-model="form.paramsText"
@@ -112,7 +111,7 @@ const formatBytes = (bytes: number) =>
         :hint="$t('JSONの配列で書きます。引数がなければ空欄にします')"
         placeholder='["A01"]'
         :error-messages="paramsErrors.length ? paramsErrors : undefined"
-        class="font-mono"
+        :ui="{ base: 'font-mono' }"
       />
       <div>
         <DBtn
@@ -128,7 +127,6 @@ const formatBytes = (bytes: number) =>
       <UAlert
         v-if="result && !result.ok"
         color="error"
-        variant="subtle"
         icon="i-lucide-circle-x"
         :title="$t('実行できませんでした')"
         :description="result.detail"
@@ -146,12 +144,11 @@ const formatBytes = (bytes: number) =>
         <UAlert
           v-if="result.truncated"
           color="warning"
-          variant="subtle"
           icon="i-lucide-scissors"
           :title="$t('行数・サイズの上限で打ち切りました')"
         />
         <UCollapsible>
-          <DBtn color="neutral" variant="link" size="xs" icon="i-lucide-chevron-down" class="px-0">
+          <DBtn color="neutral" variant="link" size="sm" icon="i-lucide-chevron-down" class="px-0">
             {{ $t('実行したSQL') }}
           </DBtn>
           <template #content>

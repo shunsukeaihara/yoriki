@@ -42,7 +42,7 @@ const { onSubmit, loading, errors } = createSubmit({
   <div class="flex min-h-svh items-center justify-center p-4">
     <UCard class="w-full max-w-sm">
       <template #header>
-        <h1 class="text-xl font-bold">Yoriki</h1>
+        <h1 class="text-xl font-semibold">Yoriki</h1>
         <p v-if="invitation" class="mt-1 text-sm text-muted">
           {{
             invitation.purpose === InvitationPurpose.INVITE
@@ -53,7 +53,7 @@ const { onSubmit, loading, errors } = createSubmit({
       </template>
 
       <div v-if="invalidMessage" class="grid gap-3">
-        <UAlert color="error" variant="subtle" :title="invalidMessage" />
+        <UAlert color="error" :title="invalidMessage" />
         <DBtn to="/login" color="neutral" variant="outline" block>{{ $t('ログイン画面へ') }}</DBtn>
       </div>
       <form v-else-if="invitation" class="grid gap-3" @submit.prevent="onSubmit">

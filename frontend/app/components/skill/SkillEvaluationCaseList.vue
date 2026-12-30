@@ -52,10 +52,10 @@ const onDelete = async (item: SkillEvaluationCase) => {
         <div class="grid min-w-0 flex-1 gap-1">
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-sm font-semibold">{{ item.name }}</span>
-            <UBadge v-if="item.required" color="warning" variant="subtle" size="sm" icon="i-lucide-shield-check">
+            <UBadge v-if="item.required" color="warning" icon="i-lucide-shield-check">
               {{ $t('公開の前に必須') }}
             </UBadge>
-            <UBadge v-if="item.expectedResult != null" color="neutral" variant="subtle" size="sm">
+            <UBadge v-if="item.expectedResult != null" color="neutral">
               {{ $t('期待する業務結果あり') }}
             </UBadge>
           </div>
@@ -72,7 +72,7 @@ const onDelete = async (item: SkillEvaluationCase) => {
           </SkillEvaluationCaseDialog>
           <DBtn
             size="sm"
-            color="error"
+            color="neutral"
             variant="ghost"
             icon="i-lucide-trash-2"
             :aria-label="$t('削除')"

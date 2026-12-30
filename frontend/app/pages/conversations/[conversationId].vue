@@ -360,9 +360,7 @@ const menuItems = computed(() => [
               :aria-label="$t('添付と成果物')"
               @click="toggleFiles"
             />
-            <UDropdownMenu :items="menuItems">
-              <DBtn icon="i-lucide-ellipsis" variant="ghost" color="neutral" :aria-label="$t('メニュー')" />
-            </UDropdownMenu>
+            <DMoreMenu :items="menuItems" />
             <ConversationRenameDialog
               v-if="conversation"
               v-model:open="renameOpen"
@@ -389,7 +387,7 @@ const menuItems = computed(() => [
               {{ fixTask.name }}
             </NuxtLink>
             <span v-else class="min-w-0 truncate">{{ $t('{name}（削除済み）', { name: fixTask.name }) }}</span>
-            <UBadge color="neutral" variant="subtle" size="sm">{{ fixTask.scopeDisplay }}</UBadge>
+            <UBadge color="neutral">{{ fixTask.scopeDisplay }}</UBadge>
           </div>
           <DBtn
             icon="i-lucide-play"
@@ -404,12 +402,11 @@ const menuItems = computed(() => [
       </template>
 
       <template #body>
-        <UContainer class="flex max-w-3xl flex-1 flex-col gap-4 pt-4 sm:gap-6">
+        <UContainer class="mx-auto flex max-w-3xl flex-1 flex-col gap-6 px-4 pt-4 sm:px-4 lg:px-4">
           <UAlert
             v-if="conversation?.archived"
             icon="i-lucide-archive"
             color="neutral"
-            variant="subtle"
             :title="$t('アーカイブした会話です')"
             :description="
               $t('作業ファイルは消えています。発言するとアーカイブを解除し、空の作業ファイルから再開します。')
@@ -452,25 +449,16 @@ const menuItems = computed(() => [
                     v-else-if="item.message.role === MessageRole.SYSTEM"
                     class="flex items-start gap-2 text-sm whitespace-pre-wrap text-muted"
                   >
-                    <UIcon name="i-lucide-info" class="mt-0.5 size-4 shrink-0" />
+                    <UIcon name="i-lucide-info" class="h-5 w-4 shrink-0" />
                     <span>{{ item.message.body }}</span>
                   </p>
                   <template v-else>
-                    <UBadge
-                      v-if="taskRunOf(item.message)"
-                      color="info"
-                      variant="subtle"
-                      size="sm"
-                      icon="i-lucide-workflow"
-                      class="mb-1"
-                    >
+                    <UBadge v-if="taskRunOf(item.message)" color="info" icon="i-lucide-workflow" class="mb-1">
                       {{ $t('タスクを動かしました（版 {number}）', { number: taskRunOf(item.message)?.number }) }}
                     </UBadge>
                     <UBadge
                       v-if="item.message.skillEdit"
                       color="warning"
-                      variant="subtle"
-                      size="sm"
                       :icon="item.message.skillEdit.id ? 'i-lucide-pencil' : 'i-lucide-plus'"
                       class="mb-1"
                     >
@@ -482,14 +470,14 @@ const menuItems = computed(() => [
                     </UBadge>
                     <ul v-if="item.message.skillsInfo.length" class="mb-1 flex flex-wrap gap-1">
                       <li v-for="skill in item.message.skillsInfo" :key="skill.id">
-                        <UBadge color="primary" variant="subtle" size="sm" icon="i-lucide-sparkles">
+                        <UBadge color="neutral" icon="i-lucide-book-open-check">
                           {{ skill.name }}
                         </UBadge>
                       </li>
                     </ul>
                     <ul v-if="item.message.connectorsInfo.length" class="mb-1 flex flex-wrap gap-1">
                       <li v-for="connector in item.message.connectorsInfo" :key="connector.id">
-                        <UBadge color="info" variant="subtle" size="sm" icon="i-lucide-database">
+                        <UBadge color="info" icon="i-lucide-cable">
                           {{ connector.name }}
                         </UBadge>
                       </li>
@@ -500,7 +488,7 @@ const menuItems = computed(() => [
                     </p>
                     <p v-else-if="item.message.body" class="whitespace-pre-wrap">{{ item.message.body }}</p>
                   </template>
-                  <ul v-if="item.message.attachmentsInfo.length" class="mt-1 grid gap-0.5">
+                  <ul v-if="item.message.attachmentsInfo.length" class="mt-1 grid gap-1">
                     <li v-for="artifact in item.message.attachmentsInfo" :key="artifact.id">
                       <ArtifactLink :conversation-id="conversationId" :artifact="artifact" />
                     </li>
@@ -509,7 +497,6 @@ const menuItems = computed(() => [
                     v-if="item.message.instruction"
                     :color="isWaitingNextRequest(item.message) ? 'warning' : 'neutral'"
                     variant="outline"
-                    size="sm"
                     class="mt-2"
                   >
                     {{ instructionLabel(item.message) }}

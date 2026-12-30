@@ -1,38 +1,35 @@
 <script setup lang="ts">
 /** Skillの名前を変える（公開の権限が要る。サーバーでも確かめる） */
-import DDialog from '../common/DDialog.vue'
-
 const props = defineProps<{ skill: Skill }>()
 const emit = defineEmits<{ updated: [value: Skill] }>()
 const api = useAPI()
 const toast = useToast()
 const { t } = useI18n()
-const dialog = ref<InstanceType<typeof DDialog> | null>(null)
+const open = defineModel<boolean>('open', { default: false })
 
 const form = ref({ name: '' })
-const onOpen = (open: boolean) => {
-  if (!open) return
-  form.value = { name: props.skill.name }
-  errors.value = {}
-}
 
 const { onSubmit, loading, errors } = createSubmit({
   form,
   fn: (data) => api.skills(props.skill.id).patch(data),
   onSuccess: (result) => {
     emit('updated', result)
-    dialog.value?.closeDialog()
+    open.value = false
     toast.add({ title: t('保存しました'), color: 'success' })
   },
   onError: (err) => toast.add({ title: t('エラー'), description: makeErrorMsg(err), color: 'error' }),
 })
+
+// 開くたびに、今のSkillの状態から始める
+watch(open, (value) => {
+  if (!value) return
+  form.value = { name: props.skill.name }
+  errors.value = {}
+})
 </script>
 
 <template>
-  <DDialog ref="dialog" @update:open="onOpen">
-    <template #trigger="{ on }">
-      <slot name="trigger" :on="on" />
-    </template>
+  <DDialog v-model:open="open">
     <template #header>{{ $t('名前を変更') }}</template>
     <template #content>
       <DFormStack>

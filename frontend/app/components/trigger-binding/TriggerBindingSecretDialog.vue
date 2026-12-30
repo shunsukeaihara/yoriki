@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import DDialog from '../common/DDialog.vue'
-
 /**
  * 署名の入口の秘密の作り直し（design.md §4.2）。送り元が作った秘密を貼るか、空のままにしてYorikiに作らせる（作った秘密は
  * 応答で一度だけ返る）。前の秘密はすぐに使えなくなる
@@ -11,15 +9,8 @@ const api = useAPI()
 const toast = useToast()
 const { t } = useI18n()
 
-const dialog = ref<InstanceType<typeof DDialog> | null>(null)
+const open = defineModel<boolean>('open', { default: false })
 const form = ref({ secret: '' })
-
-const onOpen = (open: boolean) => {
-  if (open) {
-    form.value = { secret: '' }
-    errors.value = {}
-  }
-}
 
 const { onSubmit, loading, errors } = createSubmit({
   form,
@@ -31,17 +22,21 @@ const { onSubmit, loading, errors } = createSubmit({
   onSuccess: (result) => {
     emit('rotated', result)
     toast.add({ title: t('署名の秘密を作り直しました'), color: 'success' })
-    dialog.value?.closeDialog()
+    open.value = false
   },
   onError: (err) => toast.add({ title: t('エラー'), description: makeErrorMsg(err), color: 'error' }),
+})
+
+// 開くたびに空の欄から始める
+watch(open, (value) => {
+  if (!value) return
+  form.value = { secret: '' }
+  errors.value = {}
 })
 </script>
 
 <template>
-  <DDialog ref="dialog" :dismissible="!loading" :close="!loading" @update:open="onOpen">
-    <template #trigger="{ on }">
-      <slot name="trigger" :on="on" />
-    </template>
+  <DDialog v-model:open="open" :dismissible="!loading" :close="!loading">
     <template #header>{{ $t('署名の秘密を作り直す') }}</template>
     <template #content>
       <DFormStack>

@@ -27,11 +27,10 @@ const onStarted = async (conversation: Conversation, _message: Message | null, e
       <UDashboardNavbar :title="$t('新しい会話')" />
     </template>
     <template #body>
-      <UContainer class="max-w-3xl py-8">
+      <UContainer class="mx-auto max-w-3xl py-8">
         <UAlert
           v-if="!models.length"
           color="warning"
-          variant="subtle"
           icon="i-lucide-triangle-alert"
           :title="$t('使えるモデルがありません。基盤管理者に問い合わせてください。')"
         />

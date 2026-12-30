@@ -55,13 +55,8 @@ const onSettings = (value: BudgetSettings) => {
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('予算')"
-        :description="
-          $t(
-            'LLMの利用額の月の上限です。会話は会話で選んだ部門、タスクはタスクの部門（全社・システムのタスクはシステムの枠）に入ります。上限に達すると、新しい依頼を受け付けず、動いている作業もまとめて止めます。月の実行回数と同時実行数の上限も決められ、達すると新しい依頼を受け付けません（動いている作業は止めません）。月の区切りは組織のタイムゾーンです',
-          )
-        "
+      <ListPageHeader
+        :description="$t('LLMの利用額と実行回数の、月の上限です。上限に達すると、新しい依頼を受け付けません')"
       />
 
       <div v-if="settings" class="mb-8 grid gap-6 md:grid-cols-2">

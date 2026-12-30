@@ -29,7 +29,7 @@ const columns: TableColumn<ManageUser>[] = [
 <template>
   <div>
     <UContainer>
-      <ListPageTitle :title="$t('ユーザー')" :description="$t('社員のアカウントとGroupを管理します')">
+      <ListPageHeader :description="$t('社員のアカウントとGroupを管理します')">
         <template #end>
           <ManageUserDialog v-if="hasPermission(PermissionCode.ADD_USER)" @saved="reload">
             <template #trigger="{ on }">
@@ -37,7 +37,7 @@ const columns: TableColumn<ManageUser>[] = [
             </template>
           </ManageUserDialog>
         </template>
-      </ListPageTitle>
+      </ListPageHeader>
 
       <TableSearchForm :reload="reload" :clear="clearParams">
         <DTextField v-model="params.search" :label="$t('メールアドレス・表示名')" />
@@ -47,14 +47,14 @@ const columns: TableColumn<ManageUser>[] = [
       <DDataTable v-model:reload-key="reloadKey" :columns="columns" :fetch="api.manage.users().list" :params="params">
         <template #email-cell="{ row }">
           <NuxtLink :to="`/manage/users/${row.original.id}`" class="text-primary">{{ row.original.email }}</NuxtLink>
-          <UBadge v-if="!row.original.canChange" class="ml-2" color="neutral" variant="subtle" size="sm">
+          <UBadge v-if="!row.original.canChange" class="ml-2" color="neutral">
             {{ $t('変更できません') }}
           </UBadge>
         </template>
         <template #groups-cell="{ row }">{{ row.original.groups?.join('、') }}</template>
         <template #ssoProviders-cell="{ row }">{{ loginMethodLabel(row.original, t) }}</template>
         <template #isActive-cell="{ row }">
-          <UBadge :color="row.original.isActive ? 'success' : 'neutral'" variant="subtle">
+          <UBadge :color="row.original.isActive ? 'success' : 'neutral'">
             {{ row.original.isActive ? $t('有効') : $t('無効') }}
           </UBadge>
         </template>

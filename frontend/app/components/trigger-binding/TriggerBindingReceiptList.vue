@@ -63,18 +63,13 @@ const columns = computed<TableColumn<TriggerReceipt>[]>(() =>
     </template>
     <template #runStatus-cell="{ row }">
       <div v-if="row.original.failure" class="grid gap-1">
-        <UBadge color="warning" variant="subtle" size="sm" class="w-fit">{{ $t('始めませんでした') }}</UBadge>
+        <UBadge color="warning" class="w-fit">{{ $t('始めませんでした') }}</UBadge>
         <span class="text-xs text-muted">{{ row.original.failure }}</span>
       </div>
-      <UBadge
-        v-else-if="row.original.runStatus !== null"
-        :color="runStatusColor(row.original.runStatus)"
-        variant="subtle"
-        size="sm"
-      >
+      <UBadge v-else-if="row.original.runStatus !== null" :color="runStatusColor(row.original.runStatus)">
         {{ row.original.runStatusDisplay }}
       </UBadge>
-      <UBadge v-else color="neutral" variant="subtle" size="sm">{{ $t('削除されました') }}</UBadge>
+      <UBadge v-else color="neutral">{{ $t('削除されました') }}</UBadge>
     </template>
   </DDataTable>
 </template>

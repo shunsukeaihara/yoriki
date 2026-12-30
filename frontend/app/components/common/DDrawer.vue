@@ -3,6 +3,7 @@
 const open = defineModel<boolean>('open', { default: false })
 defineProps<{ title?: string; description?: string }>()
 defineOptions({ inheritAttrs: false })
+provide(fieldFullWidthKey, true)
 </script>
 
 <template>

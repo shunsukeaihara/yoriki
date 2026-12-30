@@ -153,7 +153,6 @@ defineExpose({ onSubmit, loading, canPost, loadOnce, reset })
     <DFormAlert :errors="{ nonFieldErrors: [...(errors.nonFieldErrors ?? []), ...tableErrors] }" />
     <UAlert
       color="info"
-      variant="subtle"
       icon="i-lucide-shield-check"
       :description="
         $t(
@@ -182,7 +181,6 @@ defineExpose({ onSubmit, loading, canPost, loadOnce, reset })
       <UAlert
         v-if="dbError"
         color="error"
-        variant="subtle"
         icon="i-lucide-circle-x"
         :title="$t('接続先の表・ビューを読み込めませんでした')"
         :description="dbError"
@@ -194,17 +192,17 @@ defineExpose({ onSubmit, loading, canPost, loadOnce, reset })
       <div class="grid gap-3">
         <div class="flex items-center gap-2">
           <span class="font-mono text-sm font-semibold">{{ tableLabel(entry) }}</span>
-          <UBadge v-if="dbTableMap.get(keyOf(entry))?.kind === 'view'" color="neutral" variant="subtle" size="sm">
+          <UBadge v-if="dbTableMap.get(keyOf(entry))?.kind === 'view'" color="neutral">
             {{ $t('ビュー') }}
           </UBadge>
-          <UBadge v-else-if="dbTables && !dbTableMap.has(keyOf(entry))" color="warning" variant="subtle" size="sm">
+          <UBadge v-else-if="dbTables && !dbTableMap.has(keyOf(entry))" color="warning">
             {{ $t('接続先に見つかりません') }}
           </UBadge>
           <div class="flex-1" />
           <DBtn
             color="neutral"
             variant="ghost"
-            size="xs"
+            size="sm"
             icon="i-lucide-x"
             :aria-label="$t('公開をやめる')"
             @click="removeTable(index)"
@@ -212,7 +210,7 @@ defineExpose({ onSubmit, loading, canPost, loadOnce, reset })
         </div>
         <DTextField v-model="entry.description" :label="$t('表の説明')" :hint="$t('エージェントに見せます')" />
         <UCollapsible v-if="columnsOf(entry).length">
-          <DBtn color="neutral" variant="link" size="xs" icon="i-lucide-chevron-down" class="px-0">
+          <DBtn color="neutral" variant="link" size="sm" icon="i-lucide-chevron-down" class="px-0">
             {{
               $t('列の説明（{count}列のうち{described}列）', {
                 count: columnsOf(entry).length,

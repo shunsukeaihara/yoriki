@@ -56,10 +56,9 @@ const groups = computed(() => [
 <template>
   <UPopover v-model:open="open" :content="{ side: 'top', align: 'start' }">
     <DBtn
-      icon="i-lucide-database"
+      icon="i-lucide-cable"
       variant="ghost"
       color="neutral"
-      size="sm"
       :disabled="disabled"
       :aria-label="$t('Connectorを指定')"
     />

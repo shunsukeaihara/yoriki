@@ -313,7 +313,8 @@ defineExpose({ onSubmit, loading, canPost, dirty, reset, restore })
           })
         "
         :error-messages="errors.promptTemplate"
-        class="max-w-none font-mono"
+        class="max-w-none"
+        :ui="{ base: 'font-mono' }"
       />
     </DFormSection>
 
@@ -382,7 +383,8 @@ defineExpose({ onSubmit, loading, canPost, dirty, reset, restore })
         "
         :rows="4"
         :error-messages="outputSchema.error ? [outputSchema.error] : errors.outputSchema"
-        class="max-w-none font-mono"
+        class="max-w-none"
+        :ui="{ base: 'font-mono' }"
       />
     </DFormSection>
 

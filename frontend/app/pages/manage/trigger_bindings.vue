@@ -41,14 +41,7 @@ const columns: TableColumn<TriggerBindingListItem>[] = [
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('入口（Webhook）')"
-        :description="
-          $t(
-            '発行済みの入口の一覧です。入口は、そのタスクを管理できる人がタスクの画面で作り、設定します。鍵・署名の秘密を作った人がタスクを管理できなくなった入口には警告を出します',
-          )
-        "
-      />
+      <ListPageHeader :description="$t('発行済みの入口の一覧です。作成と設定は、タスクの画面で行います')" />
 
       <TableSearchForm :reload="reload" :clear="clearParams">
         <DTextField v-model="params.search" :label="$t('名前・タスクの名前')" />
@@ -83,12 +76,12 @@ const columns: TableColumn<TriggerBindingListItem>[] = [
           >
           <span v-else-if="!row.original.keyPrefix" class="text-muted">—</span>
           <code v-else class="text-xs text-muted">{{ row.original.keyPrefix }}…</code>
-          <UBadge v-if="row.original.keyNeedsRotation" color="warning" variant="subtle" size="sm" class="ml-2">
+          <UBadge v-if="row.original.keyNeedsRotation" color="warning" class="ml-2">
             {{ isSignatureAuth(row.original.auth) ? $t('秘密の確認') : $t('鍵の確認') }}
           </UBadge>
         </template>
         <template #suspended-cell="{ row }">
-          <UBadge :color="row.original.suspended ? 'error' : 'success'" variant="subtle">
+          <UBadge :color="row.original.suspended ? 'error' : 'success'">
             {{ row.original.suspended ? $t('停止中') : $t('動いている') }}
           </UBadge>
         </template>

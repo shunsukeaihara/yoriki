@@ -135,19 +135,14 @@ const onSubmit = () => {
     <template v-if="attachments?.length || selectedSkills.length || selectedConnectors.length || skillEdit" #header>
       <div class="grid gap-2">
         <div v-if="skillEdit" class="flex flex-wrap items-center gap-2">
-          <UBadge
-            color="warning"
-            variant="subtle"
-            :icon="skillEdit.skill ? 'i-lucide-pencil' : 'i-lucide-plus'"
-            class="gap-1"
-          >
+          <UBadge color="warning" :icon="skillEdit.skill ? 'i-lucide-pencil' : 'i-lucide-plus'" class="gap-1">
             {{ skillEdit.skill ? $t('Skillの編集：{name}', { name: skillEdit.skill.name }) : $t('新しいSkillを作る') }}
             <DBtn
               icon="i-lucide-x"
-              size="xs"
+              size="sm"
               variant="link"
               color="neutral"
-              class="-me-1 p-0.5"
+              class="-me-1 p-0"
               :aria-label="$t('Skillの編集をやめる')"
               @click="skillEdit = null"
             />
@@ -158,14 +153,14 @@ const onSubmit = () => {
         </div>
         <ul v-if="selectedSkills.length" class="flex flex-wrap gap-2">
           <li v-for="skill in selectedSkills" :key="skill.id">
-            <UBadge color="primary" variant="subtle" icon="i-lucide-sparkles" class="gap-1">
+            <UBadge color="neutral" icon="i-lucide-book-open-check" class="gap-1">
               {{ skill.name }}
               <DBtn
                 icon="i-lucide-x"
-                size="xs"
+                size="sm"
                 variant="link"
                 color="neutral"
-                class="-me-1 p-0.5"
+                class="-me-1 p-0"
                 :aria-label="$t('Skillの指定を外す')"
                 @click="removeSkill(skill.id)"
               />
@@ -174,14 +169,14 @@ const onSubmit = () => {
         </ul>
         <ul v-if="selectedConnectors.length" class="flex flex-wrap gap-2">
           <li v-for="connector in selectedConnectors" :key="connector.id">
-            <UBadge color="info" variant="subtle" :icon="connectorIcon(connector)" class="gap-1">
+            <UBadge color="info" :icon="connectorIcon(connector)" class="gap-1">
               {{ connector.name }}
               <DBtn
                 icon="i-lucide-x"
-                size="xs"
+                size="sm"
                 variant="link"
                 color="neutral"
-                class="-me-1 p-0.5"
+                class="-me-1 p-0"
                 :aria-label="$t('Connectorの指定を外す')"
                 @click="removeConnector(connector.id)"
               />
@@ -202,7 +197,6 @@ const onSubmit = () => {
           icon="i-lucide-paperclip"
           variant="ghost"
           color="neutral"
-          size="sm"
           :disabled="disabled"
           :aria-label="$t('ファイルを添付')"
           @click="picker.open()"

@@ -95,20 +95,13 @@ const columns: TableColumn<AuditLog>[] = [
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('監査ログ')"
-        :description="
-          $t(
-            '設定・定義・会話などの作成・変更・削除の記録です。行を開くと、変わった項目を前と後で表示します。API key・パスワード等の秘密の値は記録していません',
-          )
-        "
-      >
+      <ListPageHeader :description="$t('設定・定義・会話などの作成・変更・削除の記録です。秘密の値は記録していません')">
         <template #end>
           <DBtn icon="i-lucide-download" color="neutral" variant="outline" :loading="exporting" @click="exportCsv()">
             {{ $t('CSVで書き出す') }}
           </DBtn>
         </template>
-      </ListPageTitle>
+      </ListPageHeader>
 
       <TableSearchForm :reload="reload" :clear="clearParams">
         <DSelect
@@ -156,7 +149,7 @@ const columns: TableColumn<AuditLog>[] = [
           <span class="whitespace-nowrap">{{ formatDatetime(row.original.timestamp) }}</span>
         </template>
         <template #action-cell="{ row }">
-          <UBadge :color="actionColors[row.original.action]" variant="subtle">
+          <UBadge :color="actionColors[row.original.action]">
             {{ actionLabels[row.original.action] }}
           </UBadge>
         </template>

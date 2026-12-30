@@ -12,7 +12,7 @@ const diff = computed(() => {
 
 <template>
   <div class="flex flex-wrap items-center gap-2 text-xs">
-    <UBadge :color="state.color" variant="subtle" size="sm" :icon="state.icon">{{ state.label }}</UBadge>
+    <UBadge :color="state.color" :icon="state.icon">{{ state.label }}</UBadge>
     <span v-if="diff" class="text-muted">{{ diff }}</span>
   </div>
 </template>

@@ -35,14 +35,7 @@ const columns: TableColumn<DatabaseConnection>[] = [
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('接続先')"
-        :description="
-          $t(
-            '社内DBのホスト・DB名と資格情報です。エージェントには見せません。1つの接続先の上に、公開する表と使える人の違うConnectorを複数作れます',
-          )
-        "
-      >
+      <ListPageHeader :description="$t('社内DBのホスト・DB名と資格情報です。エージェントには見せません')">
         <template #end>
           <!-- 作成はサーバー側でも権限を確認し、なければ403になる -->
           <DatabaseConnectionDialog v-if="hasPermission(PermissionCode.ADD_DATABASE_CONNECTION)" @saved="reload">
@@ -51,7 +44,7 @@ const columns: TableColumn<DatabaseConnection>[] = [
             </template>
           </DatabaseConnectionDialog>
         </template>
-      </ListPageTitle>
+      </ListPageHeader>
 
       <p v-if="!canView" class="text-sm text-muted">
         {{ $t('一覧を見るには、接続先を閲覧か変更する権限が要ります') }}
@@ -85,7 +78,7 @@ const columns: TableColumn<DatabaseConnection>[] = [
             </NuxtLink>
           </template>
           <template #isActive-cell="{ row }">
-            <UBadge :color="row.original.isActive ? 'success' : 'neutral'" variant="subtle">
+            <UBadge :color="row.original.isActive ? 'success' : 'neutral'">
               {{ row.original.isActive ? $t('有効') : $t('無効') }}
             </UBadge>
           </template>

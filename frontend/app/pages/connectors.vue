@@ -100,7 +100,7 @@ const columns: TableColumn<AppConnector>[] = [
               <template #header>
                 <div class="flex items-center gap-2">
                   <span class="font-semibold">{{ entry.connector?.name ?? entry.serviceDisplay }}</span>
-                  <UBadge :color="statusOf(entry).color" variant="subtle" size="sm">
+                  <UBadge :color="statusOf(entry).color">
                     {{ statusOf(entry).label }}
                   </UBadge>
                 </div>
@@ -120,14 +120,12 @@ const columns: TableColumn<AppConnector>[] = [
                 <UAlert
                   v-if="entry.status === OAuthTokenStatus.REAUTH_REQUIRED"
                   color="warning"
-                  variant="subtle"
                   icon="i-lucide-triangle-alert"
                   :description="$t('接続の許可が取り消されたか、期限が切れました。接続し直してください')"
                 />
                 <UAlert
                   v-else-if="!entry.available"
                   color="neutral"
-                  variant="subtle"
                   icon="i-lucide-info"
                   :description="$t('このサービスの連携先が無効になっています。管理者に確かめてください')"
                 />
@@ -138,7 +136,8 @@ const columns: TableColumn<AppConnector>[] = [
                     v-if="entry.available"
                     :icon="entry.status === null ? 'i-lucide-link' : 'i-lucide-refresh-cw'"
                     :loading="connecting === entry.service"
-                    :variant="entry.usable ? 'outline' : 'solid'"
+                    color="neutral"
+                    variant="outline"
                     @click="connect(entry)"
                   >
                     {{ entry.status === null ? $t('接続') : $t('接続し直す') }}
@@ -150,7 +149,7 @@ const columns: TableColumn<AppConnector>[] = [
                   </PersonalConnectorEditDialog>
                   <DBtn
                     v-if="entry.status !== null"
-                    color="error"
+                    color="neutral"
                     variant="ghost"
                     icon="i-lucide-unlink"
                     @click="disconnect(entry)"
@@ -171,9 +170,9 @@ const columns: TableColumn<AppConnector>[] = [
           </p>
           <DDataTable v-model:reload-key="reloadKey" :columns="columns" :fetch="api.connectors.list" :params="params">
             <template #name-cell="{ row }">
-              <div class="flex flex-wrap items-center gap-1.5">
+              <div class="flex flex-wrap items-center gap-2">
                 <span>{{ row.original.name }}</span>
-                <UBadge v-if="row.original.isSensitive" color="warning" variant="subtle" size="sm">
+                <UBadge v-if="row.original.isSensitive" color="warning">
                   {{ $t('機密') }}
                 </UBadge>
               </div>

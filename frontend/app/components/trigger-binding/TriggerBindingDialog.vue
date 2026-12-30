@@ -155,7 +155,7 @@ const openSettings = () => {
         <p v-else class="text-sm">{{ $t('貼り付けた秘密で署名を確かめます。秘密は保存した後は表示しません') }}</p>
         <div class="grid gap-1 text-sm">
           <span class="text-muted">{{ $t('送り元に設定するURL') }}</span>
-          <code class="break-all rounded bg-elevated px-2 py-1.5 text-xs">{{ hookUrl(created.url) }}</code>
+          <code class="break-all rounded-sm bg-elevated px-2 py-1 text-xs">{{ hookUrl(created.url) }}</code>
         </div>
       </div>
       <DFormStack v-else>

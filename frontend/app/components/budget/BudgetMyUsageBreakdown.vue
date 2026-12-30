@@ -29,7 +29,7 @@ const label = (item: MyUsage['items'][number]): string =>
               {{ label(item) }}
             </ULink>
             <span v-else :class="item.id ? '' : 'text-muted'">{{ label(item) }}</span>
-            <UBadge v-if="item.category === 'task'" color="neutral" variant="subtle" size="sm" class="ms-2">
+            <UBadge v-if="item.category === 'task'" color="neutral" class="ms-2">
               {{ $t('タスク') }}
             </UBadge>
           </td>

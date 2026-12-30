@@ -29,7 +29,7 @@
 | `usePermission`、`PermissionCode` | `frontend/app/composables/permission.ts`（frontend-conventions.md §6） |
 | 管理画面のlayoutとメニュー | `frontend/app/layouts/manage.vue`、`frontend/app/composables/manage.ts`、`frontend/app/middleware/manage.ts`、`frontend/app/pages/manage.vue` |
 | エラー画面 | `frontend/app/error.vue`、`frontend/app/plugins/error-handler.ts` |
-| `ListPageTitle`、`TableSearchForm` | `frontend/app/components/common/` |
+| `ListPageHeader`、`TableSearchForm` | `frontend/app/components/common/` |
 | `formatDatetime` | `frontend/app/composables/date.ts` |
 | 管理画面のCRUDの実装例（例1と同じ形） | `frontend/app/pages/manage/llm_connections.vue`、`model_profiles.vue`、`frontend/app/components/llm-connection/`、`model-profile/` |
 | `useEventStream`、`useUserEvents` | `frontend/app/composables/stream.ts`（[realtime.md](realtime.md) §5） |
@@ -245,7 +245,7 @@ const columns: TableColumn<Destination>[] = [
 
 <template>
   <UContainer>
-    <ListPageTitle :title="$t('通知先')">
+    <ListPageHeader :description="$t('タスクの結果を送る先です')">
       <template #end>
         <!-- 追加はサーバー側でも権限を確認し、権限がなければ403になる -->
         <DestinationDialog v-if="hasPermission(PermissionCode.ADD_DESTINATION)" @saved="reload">
@@ -254,7 +254,7 @@ const columns: TableColumn<Destination>[] = [
           </template>
         </DestinationDialog>
       </template>
-    </ListPageTitle>
+    </ListPageHeader>
 
     <TableSearchForm :reload="reload" :clear="clearParams">
       <DTextField v-model="params.name" :label="$t('名前')" />
@@ -273,7 +273,7 @@ const columns: TableColumn<Destination>[] = [
         </NuxtLink>
       </template>
       <template #isActive-cell="{ row }">
-        <UBadge :color="row.original.isActive ? 'success' : 'neutral'" variant="subtle">
+        <UBadge :color="row.original.isActive ? 'success' : 'neutral'">
           {{ row.original.isActive ? $t('有効') : $t('無効') }}
         </UBadge>
       </template>
@@ -383,7 +383,7 @@ const columns: TableColumn<Run>[] = [
 
 <template>
   <UContainer>
-    <ListPageTitle :title="$t('実行履歴')" />
+    <ListPageHeader :description="$t('管理できるタスクの実行と、チャットから起動した実行です')" />
     <TableSearchForm :reload="reload" :clear="() => { params.status = undefined; reload() }">
       <DSelect v-model="params.status" :label="$t('状態')" :items="runStatusItems(t)" clearable />
     </TableSearchForm>

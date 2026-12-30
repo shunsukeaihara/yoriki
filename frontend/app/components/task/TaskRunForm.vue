@@ -211,7 +211,7 @@ defineExpose({ onSubmit, loading, canPost })
           <span class="min-w-0 flex-1 truncate">{{ inherited.value.split('/').pop() }}</span>
           <span class="shrink-0 text-xs text-muted">{{ $t('前の実行のファイル') }}</span>
           <DBtn
-            size="xs"
+            size="sm"
             color="neutral"
             variant="ghost"
             icon="i-lucide-x"

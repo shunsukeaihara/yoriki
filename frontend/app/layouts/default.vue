@@ -1,15 +1,32 @@
 <script setup lang="ts">
 // 社員の画面の layout。サイドバーに会話の一覧を出す
-const account = useAccountStore()
+import type { NavigationMenuItem } from '@nuxt/ui'
+
+const { t } = useI18n()
+const route = useRoute()
 // 管理画面のメニューに表示できる項目があるときだけ、管理画面への入口を出す
 const { links: manageLinks } = useManageMenu()
+
+// 今いる画面の項目を示す（詳細の画面でも、その一覧の項目を示す）
+const items = computed<NavigationMenuItem[]>(() =>
+  [
+    { label: t('Skill'), icon: 'i-lucide-book-open-check', to: '/skills' },
+    { label: t('タスク'), icon: 'i-lucide-workflow', to: '/tasks' },
+    { label: t('Connector'), icon: 'i-lucide-cable', to: '/connectors' },
+    { label: t('実行履歴'), icon: 'i-lucide-history', to: '/runs' },
+    { label: t('利用量'), icon: 'i-lucide-wallet', to: '/usage' },
+  ].map((item) => ({ ...item, active: route.path === item.to || route.path.startsWith(`${item.to}/`) })),
+)
 </script>
 
 <template>
   <UDashboardGroup>
-    <UDashboardSidebar collapsible resizable :ui="{ footer: 'border-t border-default' }">
+    <UDashboardSidebar collapsible resizable :default-size="18" :ui="{ footer: 'border-t border-default' }">
       <template #header="{ collapsed }">
-        <NuxtLink to="/conversations" class="font-bold">{{ collapsed ? 'Y' : 'Yoriki' }}</NuxtLink>
+        <NuxtLink to="/conversations" class="px-3 font-semibold text-highlighted">
+          {{ collapsed ? 'Y' : 'Yoriki' }}
+        </NuxtLink>
+        <NotificationBell v-if="!collapsed" class="ms-auto" />
       </template>
 
       <template #default="{ collapsed }">
@@ -17,64 +34,21 @@ const { links: manageLinks } = useManageMenu()
           to="/conversations"
           icon="i-lucide-square-pen"
           :label="collapsed ? undefined : $t('新しい会話')"
-          variant="soft"
-          block
-          :class="collapsed ? undefined : 'justify-start'"
-        />
-        <DBtn
-          to="/skills"
-          icon="i-lucide-book-open-check"
-          :label="collapsed ? undefined : $t('Skill')"
-          variant="ghost"
+          :aria-label="$t('新しい会話')"
           color="neutral"
+          variant="outline"
           block
+          active-color="neutral"
+          active-variant="outline"
           :class="collapsed ? undefined : 'justify-start'"
         />
-        <DBtn
-          to="/tasks"
-          icon="i-lucide-workflow"
-          :label="collapsed ? undefined : $t('タスク')"
-          variant="ghost"
-          color="neutral"
-          block
-          :class="collapsed ? undefined : 'justify-start'"
-        />
-        <DBtn
-          to="/connectors"
-          icon="i-lucide-cable"
-          :label="collapsed ? undefined : $t('Connector')"
-          variant="ghost"
-          color="neutral"
-          block
-          :class="collapsed ? undefined : 'justify-start'"
-        />
-        <DBtn
-          to="/runs"
-          icon="i-lucide-history"
-          :label="collapsed ? undefined : $t('実行履歴')"
-          variant="ghost"
-          color="neutral"
-          block
-          :class="collapsed ? undefined : 'justify-start'"
-        />
-        <DBtn
-          to="/usage"
-          icon="i-lucide-wallet"
-          :label="collapsed ? undefined : $t('利用量')"
-          variant="ghost"
-          color="neutral"
-          block
-          :class="collapsed ? undefined : 'justify-start'"
-        />
-        <NotificationBell :collapsed="collapsed" />
+        <NotificationBell v-if="collapsed" />
+        <UNavigationMenu :items="items" :collapsed="collapsed" orientation="vertical" tooltip />
         <ConversationList :collapsed="collapsed" />
       </template>
 
       <template #footer="{ collapsed }">
-        <div class="flex w-full flex-col gap-1">
-          <span v-if="account.user && !collapsed" class="truncate px-2.5 text-sm text-muted">
-            {{ account.user.displayName || account.user.email }}
-          </span>
+        <SidebarFooter :collapsed="collapsed">
           <DBtn
             v-if="manageLinks.length > 0"
             to="/manage"
@@ -82,19 +56,11 @@ const { links: manageLinks } = useManageMenu()
             color="neutral"
             icon="i-lucide-settings"
             :label="collapsed ? undefined : $t('管理')"
+            :aria-label="$t('管理')"
             block
-            class="justify-start"
+            :class="collapsed ? undefined : 'justify-start'"
           />
-          <DBtn
-            variant="ghost"
-            color="neutral"
-            icon="i-lucide-log-out"
-            :label="collapsed ? undefined : $t('ログアウト')"
-            block
-            class="justify-start"
-            @click="account.logout()"
-          />
-        </div>
+        </SidebarFooter>
       </template>
     </UDashboardSidebar>
 

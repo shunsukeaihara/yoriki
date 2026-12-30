@@ -186,7 +186,7 @@ defineExpose({ onSubmit, loading, canPost, reset, settings })
           <span class="text-sm font-medium">{{ $t('項目の取り出し') }}</span>
           <div class="flex-1" />
           <DBtn
-            size="xs"
+            size="sm"
             color="neutral"
             variant="outline"
             icon="i-lucide-plus"

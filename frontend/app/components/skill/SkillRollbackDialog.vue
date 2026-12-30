@@ -59,7 +59,6 @@ const { onSubmit, loading, errors } = createSubmit({
         <UAlert
           v-if="skill.draft"
           color="warning"
-          variant="subtle"
           icon="i-lucide-triangle-alert"
           :title="$t('編集中のDraftは、公開中の版が変わるので公開できなくなります（破棄して開き直します）')"
         />

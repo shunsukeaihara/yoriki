@@ -46,6 +46,7 @@ const emit = defineEmits<{
   unselected: [item: Item]
 }>()
 defineOptions({ inheritAttrs: false })
+const defaultPlaceholder = inject(selectPlaceholderKey, null)
 
 const api = useAPI()
 const menu = useTemplateRef('menu')
@@ -173,7 +174,7 @@ defineExpose({ clear, setItem, reload: search })
       :loading="loading"
       ignore-filter
       :search-input="{ placeholder: $t('検索') }"
-      :placeholder="placeholder ?? $t('選択してください')"
+      :placeholder="placeholder ?? defaultPlaceholder ?? $t('選択してください')"
       class="w-full"
       v-bind="$attrs"
       @update:open="onOpen"

@@ -93,11 +93,10 @@ const state = (worker: WorkerInfo): { label: string; color: 'success' | 'neutral
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('Worker')"
+      <ListPageHeader
         :description="
           $t(
-            'エージェントを動かすqclusterの一覧です。drainすると新しい実行を始めなくなり、動いている実行は次の区切りで保存して順番待ちに戻ります。更新やサーバーの再起動の前に使います。2分記録のないものは止まったと見なし、1日記録がなければ一覧から消えます',
+            'エージェントを動かすqclusterです。更新や再起動の前にdrainすると、動いている実行を保存して順番待ちに戻します',
           )
         "
       >
@@ -105,18 +104,17 @@ const state = (worker: WorkerInfo): { label: string; color: 'success' | 'neutral
           <DBtn v-if="drain.active" :loading="busy === 'all'" @click="stopDrainAll">
             {{ $t('すべてのdrainを解除') }}
           </DBtn>
-          <DBtn v-else color="error" variant="outline" :loading="busy === 'all'" @click="startDrainAll">
+          <DBtn v-else color="neutral" variant="outline" :loading="busy === 'all'" @click="startDrainAll">
             {{ $t('すべてをdrain') }}
           </DBtn>
         </template>
-      </ListPageTitle>
+      </ListPageHeader>
 
       <UAlert
         v-if="drain?.active"
         class="mb-4"
         color="warning"
-        variant="subtle"
-        icon="i-lucide-pause-circle"
+        icon="i-lucide-circle-pause"
         :title="$t('すべてのWorkerがdrain中です')"
         :description="
           $t('{at}から、新しい実行を始めていません。順番待ちの実行は、解除すると動き出します', {
@@ -130,7 +128,7 @@ const state = (worker: WorkerInfo): { label: string; color: 'success' | 'neutral
           <span class="font-mono">{{ row.original.name }}</span>
         </template>
         <template #alive-cell="{ row }">
-          <UBadge :color="state(row.original).color" variant="subtle">{{ state(row.original).label }}</UBadge>
+          <UBadge :color="state(row.original).color">{{ state(row.original).label }}</UBadge>
         </template>
         <template #lastSeen-cell="{ row }">
           {{ formatDatetime(row.original.lastSeen) }}
@@ -151,7 +149,7 @@ const state = (worker: WorkerInfo): { label: string; color: 'success' | 'neutral
             <DBtn
               v-else
               size="sm"
-              color="error"
+              color="neutral"
               variant="outline"
               :loading="busy === row.original.id"
               @click="drainWorker(row.original)"

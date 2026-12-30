@@ -25,13 +25,7 @@ const launchItems = computed(() => taskRunLaunchItems(t))
     </template>
     <template #body>
       <UContainer>
-        <p class="mb-4 text-sm text-muted">
-          {{
-            $t(
-              'タスクの実行を新しい順に並べます。管理できるタスクの実行と、チャットから起動した実行（結果だけ）が出ます。修正チャットの実行は修正チャットで見ます',
-            )
-          }}
-        </p>
+        <ListPageHeader :description="$t('管理できるタスクの実行と、チャットから起動した実行です')" />
         <TableSearchForm :reload="reload" :clear="clearParams">
           <DTextField v-model="params.taskName" :label="$t('タスクの名前')" />
           <DSelect v-model="params.status" :label="$t('状態')" :items="statusItems" clearable />

@@ -58,10 +58,10 @@ const onRemove = async (asset: SkillDraftAsset) => {
         :key="asset.key"
         class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-default px-3 py-2"
       >
-        <div class="grid min-w-0 flex-1 gap-0.5">
+        <div class="grid min-w-0 flex-1 gap-1">
           <div class="flex items-center gap-2">
             <span class="font-mono text-sm font-semibold">{{ asset.key }}</span>
-            <UBadge color="neutral" variant="subtle" size="sm">{{ asset.roleDisplay }}</UBadge>
+            <UBadge color="neutral">{{ asset.roleDisplay }}</UBadge>
           </div>
           <p v-if="asset.description" class="text-xs text-muted">{{ asset.description }}</p>
           <SkillFileLink :skill-id="skillId" :file="asset.fileInfo" />
@@ -106,7 +106,7 @@ const onRemove = async (asset: SkillDraftAsset) => {
           </SkillAssetDialog>
           <DBtn
             size="sm"
-            color="error"
+            color="neutral"
             variant="ghost"
             icon="i-lucide-trash-2"
             :aria-label="$t('外す')"

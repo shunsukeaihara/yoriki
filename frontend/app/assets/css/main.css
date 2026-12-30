@@ -74,27 +74,33 @@
   --color-sumi-200: #e2dccf;
   --color-sumi-300: #cfc7b6;
   --color-sumi-400: #a8a196;
-  --color-moss-50: #eff7f2;
-  --color-moss-100: #dbede2;
-  --color-moss-200: #b9dbc7;
-  --color-moss-300: #8cc6a6;
-  --color-moss-400: #4fb57e;
-  --color-moss-500: #2f8a5b;
-  --color-moss-600: #26714a;
-  --color-moss-700: #215b3e;
-  --color-moss-800: #1d4933;
-  --color-moss-900: #193c2b;
-  --color-moss-950: #0c2117;
-
   --color-sumi-500: #807a70;
   --color-sumi-600: #5f5a52;
   --color-sumi-700: #4b463f;
   --color-sumi-800: #2d2a25;
   --color-sumi-900: #1c1a17;
   --color-sumi-950: #121110;
+
+  /* 角丸は3段。sm はバッジ・チェックボックス、md は操作するもの（ボタン・入力欄・メニューの項目）、lg は面（カード・ダイアログ） */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+
+  /* 影は1段だけ。画面の上に浮くもの（メニュー・ポップオーバー・ダイアログ・ドロワー）に付け、面は枠線で分ける */
+  --shadow-lg: 0 2px 4px rgb(28 26 23 / 0.06), 0 12px 32px rgb(28 26 23 / 0.14);
 }
 
 :root:not(.dark) {
   /* 明るい表示の地はLPの面の色（--surface）。白より少し暖かい。暗い表示は Nuxt UI の既定（neutral-900） */
   --ui-bg: #fffdf8;
+  /*
+   * 文字の色。Nuxt UI の既定（muted が 500、dimmed が 400）は、生成り色の地では読みにくい（コントラスト比 4.5 未満）ので
+   * 1段ずつ濃くする。dimmed は入力欄のプレースホルダと飾りだけに使い、読ませる文には muted を使う
+   */
+  --ui-text-dimmed: var(--color-sumi-500);
+  --ui-text-muted: var(--color-sumi-600);
+  --ui-text-toned: var(--color-sumi-700);
+  /* 状態の色は、薄い同じ色の地に小さい文字で載せるので、500 では足りない */
+  --ui-success: var(--color-moss-600);
+  --ui-warning: var(--color-kincha-600);
 }

@@ -29,10 +29,7 @@ const columns: TableColumn<LLMConnection>[] = [
 <template>
   <div>
     <UContainer>
-      <ListPageTitle
-        :title="$t('LLMの接続')"
-        :description="$t('Agentが使うLLMのプロバイダと、そのAPI keyを登録します')"
-      >
+      <ListPageHeader :description="$t('LLMのプロバイダと、そのAPI keyです')">
         <template #end>
           <LlmConnectionDialog v-if="hasPermission(PermissionCode.ADD_LLM_CONNECTION)" @saved="reload">
             <template #trigger="{ on }">
@@ -40,7 +37,7 @@ const columns: TableColumn<LLMConnection>[] = [
             </template>
           </LlmConnectionDialog>
         </template>
-      </ListPageTitle>
+      </ListPageHeader>
 
       <TableSearchForm :reload="reload" :clear="clearParams">
         <DTextField v-model="params.name" :label="$t('名前')" />
@@ -64,7 +61,7 @@ const columns: TableColumn<LLMConnection>[] = [
           <span v-else class="text-muted">{{ $t('なし') }}</span>
         </template>
         <template #isActive-cell="{ row }">
-          <UBadge :color="row.original.isActive ? 'success' : 'neutral'" variant="subtle">
+          <UBadge :color="row.original.isActive ? 'success' : 'neutral'">
             {{ row.original.isActive ? $t('有効') : $t('無効') }}
           </UBadge>
         </template>

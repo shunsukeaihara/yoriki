@@ -49,7 +49,7 @@ const onRemove = async (membership: DepartmentMembership) => {
       <h3 class="font-semibold">{{ $t('所属') }}</h3>
       <DepartmentMemberDialog v-if="canChange" :department-id="departmentId" @saved="onSaved">
         <template #trigger="{ on }">
-          <DBtn icon="i-lucide-plus" variant="outline" v-on="on">{{ $t('所属を追加') }}</DBtn>
+          <DBtn icon="i-lucide-plus" color="neutral" variant="outline" v-on="on">{{ $t('所属を追加') }}</DBtn>
         </template>
       </DepartmentMemberDialog>
     </div>
@@ -67,7 +67,7 @@ const onRemove = async (membership: DepartmentMembership) => {
         <div v-if="canChange" class="flex justify-end gap-1">
           <DBtn
             size="sm"
-            color="error"
+            color="neutral"
             variant="ghost"
             icon="i-lucide-user-minus"
             :aria-label="$t('外す')"

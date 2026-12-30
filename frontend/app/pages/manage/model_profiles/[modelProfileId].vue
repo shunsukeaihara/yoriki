@@ -80,11 +80,10 @@ const tabs = computed(() => [
             <UAlert
               v-if="conflicted"
               color="warning"
-              variant="subtle"
               icon="i-lucide-refresh-cw"
               :title="$t('編集の間に、他の人が新しい版を作りました')"
               :actions="[
-                { label: $t('最新の状態を読み込む'), color: 'warning', variant: 'outline', onClick: reloadLatest },
+                { label: $t('最新の状態を読み込む'), color: 'neutral', variant: 'outline', onClick: reloadLatest },
               ]"
             />
             <ModelProfileForm ref="formRef" v-model="profile" @updated="onUpdated" @failed="onFailed" />
@@ -99,7 +98,7 @@ const tabs = computed(() => [
     </template>
     <template #footer>
       <!-- 削除はサーバー側でも権限を確認し、権限がなければ403になる -->
-      <DBtn v-if="hasPermission(PermissionCode.DELETE_MODEL_PROFILE)" color="error" variant="ghost" @click="onDelete">
+      <DBtn v-if="hasPermission(PermissionCode.DELETE_MODEL_PROFILE)" color="neutral" variant="ghost" @click="onDelete">
         {{ $t('削除') }}
       </DBtn>
       <div class="flex-1" />

@@ -101,7 +101,7 @@ export const runStatusColor = (status: RunStatusEnum) => {
     case RunStatus.CANCELLED:
       return 'neutral'
     default:
-      return 'primary'
+      return 'info'
   }
 }
 
@@ -179,7 +179,7 @@ export const subagentStatusColor = (status: SubagentStatusEnum) => {
     case SubagentStatus.CANCELLED:
       return 'neutral'
     default:
-      return 'primary'
+      return 'info'
   }
 }
 
